@@ -249,17 +249,45 @@ impl Enemy {
         draw: &mut DrawList,
         cam_x: f32,
         cam_y: f32,
-        slime: Option<crate::tiles::TileView>,
-        slime_frames: u32,
-        zombie: Option<crate::npc::NpcView>,
-        zombie_cell: (u32, u32),
-        eye: Option<crate::npc::NpcView>,
-        eye_cell: (u32, u32),
+        slime: Option<crate::sprite_sheet::CharacterSheet>,
+        zombie: Option<crate::sprite_sheet::CharacterSheet>,
+        eye: Option<crate::sprite_sheet::CharacterSheet>,
     ) {
         match self.kind {
-            EnemyKind::Zombie => self.draw_humanoid(draw, cam_x, cam_y, zombie, zombie_cell),
-            EnemyKind::DemonEye => self.draw_eye(draw, cam_x, cam_y, eye, eye_cell),
-            EnemyKind::BlueSlime => self.draw_slime(draw, cam_x, cam_y, slime, slime_frames),
+            EnemyKind::Zombie => self.draw_sheet(draw, cam_x, cam_y, zombie, Self::walk_frame),
+            EnemyKind::DemonEye => self.draw_sheet(draw, cam_x, cam_y, eye, Self::eye_frame),
+            EnemyKind::BlueSlime => self.draw_sheet(draw, cam_x, cam_y, slime, Self::slime_frame),
+        }
+    }
+
+    fn walk_frame(&self, frames: u32) -> u32 {
+        let frames = frames.max(1);
+        if frames <= 1 || self.vx.abs() <= 1.0 {
+            0
+        } else {
+            (((self.bob * 3.0).floor() as i32).rem_euclid(frames as i32)) as u32
+        }
+    }
+
+    fn eye_frame(&self, frames: u32) -> u32 {
+        let frames = frames.max(1);
+        if frames <= 1 {
+            0
+        } else if self.bob.sin() > 0.0 {
+            0
+        } else {
+            1.min(frames - 1)
+        }
+    }
+
+    fn slime_frame(&self, frames: u32) -> u32 {
+        let frames = frames.max(1);
+        if frames <= 1 {
+            0
+        } else if self.bob.sin() > 0.25 {
+            1.min(frames - 1)
+        } else {
+            0
         }
     }
 
@@ -283,163 +311,62 @@ impl Enemy {
         );
     }
 
-    fn draw_humanoid(
+    fn draw_sheet(
         &self,
         draw: &mut DrawList,
         cam_x: f32,
         cam_y: f32,
-        view: Option<crate::npc::NpcView>,
-        cell: (u32, u32),
+        sheet: Option<crate::sprite_sheet::CharacterSheet>,
+        frame_of: impl FnOnce(&Self, u32) -> u32,
     ) {
         let bw = screen_len(self.kind.width());
         let bh = screen_len(self.kind.height());
         let sx = self.screen_x(cam_x);
-        let sy = screen_of(self.y, cam_y);
-        let flash = self.hurt_cd > 0.0 || self.windup_t > 0.0;
-        if let Some(view) = view {
-            let mut uv = view.uv;
-            // 行走时在竖条帧间切换（`npcFrameCount`）。
-            let frames = crate::sheets::npc_frame_count(tr_core::NpcId::ZOMBIE).max(1);
-            if frames > 1 {
-                let fh = uv.h;
-                let frame = if self.vx.abs() > 1.0 {
-                    (((self.bob * 3.0).floor() as i32).rem_euclid(frames as i32)) as u32
-                } else {
-                    0
-                };
-                uv.y = frame as f32 * fh;
-                uv.h = fh;
-            }
-            if self.facing < 0.0 {
-                uv.x += uv.w;
-                uv.w = -uv.w;
-            }
-            let sprite_w = screen_len(cell.0 as f32);
-            let sprite_h = screen_len(cell.1 as f32);
-            let ox = sx + bw * 0.5 - sprite_w * 0.5;
-            let oy = sy + bh - sprite_h;
-            let tint = if flash {
-                Color::rgb(1.0, 0.72, 0.72)
-            } else {
-                Color::rgba(1.0, 1.0, 1.0, 1.0)
-            };
-            draw.tex_rect(view.tex, Rect::new(ox, oy, sprite_w, sprite_h), uv, tint);
+        let bob = if matches!(self.kind, EnemyKind::DemonEye) {
+            screen_len(self.bob.sin() * 6.0)
         } else {
-            let body = if flash {
-                Color::rgb(0.95, 0.55, 0.55)
-            } else {
-                self.kind.body()
-            };
-            draw.fill_rect(Rect::new(sx, sy, bw, bh), body);
-        }
-        self.draw_hp_bar(draw, sx, sy, bw);
-    }
-
-    fn draw_eye(
-        &self,
-        draw: &mut DrawList,
-        cam_x: f32,
-        cam_y: f32,
-        view: Option<crate::npc::NpcView>,
-        cell: (u32, u32),
-    ) {
-        let bw = screen_len(self.kind.width());
-        let bh = screen_len(self.kind.height());
-        let sx = self.screen_x(cam_x);
-        let bob = screen_len(self.bob.sin() * 6.0);
+            0.0
+        };
         let sy = screen_of(self.y, cam_y) + bob;
         let flash = self.hurt_cd > 0.0 || self.windup_t > 0.0;
-        if let Some(view) = view {
-            let mut uv = view.uv;
-            let frames = crate::sheets::npc_frame_count(tr_core::NpcId::DEMON_EYE).max(1);
-            if frames > 1 {
-                let fh = uv.h;
-                let frame = if self.bob.sin() > 0.0 { 0u32 } else { 1.min(frames - 1) };
-                uv.y = frame as f32 * fh;
-                uv.h = fh;
-            }
-            if self.facing < 0.0 {
-                uv.x += uv.w;
-                uv.w = -uv.w;
-            }
-            let sprite_w = screen_len(cell.0 as f32);
-            let sprite_h = screen_len(cell.1 as f32);
-            let ox = sx + bw * 0.5 - sprite_w * 0.5;
-            let oy = sy + bh * 0.5 - sprite_h * 0.5;
-            let tint = if flash {
-                Color::rgb(1.0, 0.65, 0.65)
-            } else {
-                // `NPC_2` 已是着色图，不再乘身份色。
-                Color::rgba(1.0, 1.0, 1.0, 1.0)
-            };
-            draw.tex_rect(view.tex, Rect::new(ox, oy, sprite_w, sprite_h), uv, tint);
-        } else {
-            let body = if flash {
-                Color::rgb(0.95, 0.45, 0.45)
-            } else {
-                self.kind.body()
-            };
-            draw.fill_rect(Rect::new(sx, sy, bw, bh), body);
-        }
-        self.draw_hp_bar(draw, sx, sy, bw);
-    }
 
-    fn draw_slime(
-        &self,
-        draw: &mut DrawList,
-        cam_x: f32,
-        cam_y: f32,
-        slime: Option<crate::tiles::TileView>,
-        slime_frames: u32,
-    ) {
-        let sx = self.screen_x(cam_x);
-        let sy = screen_of(self.y, cam_y);
-        let flash = self.hurt_cd > 0.0 || self.windup_t > 0.0;
-        let hit_w = screen_len(SLIME_W);
-        let hit_h = screen_len(SLIME_H);
-
-        if let Some(view) = slime {
-            let frames = slime_frames.max(1);
-            let mut uv = view.uv;
-            let fh = uv.h;
-            // 弹跳相位切帧（`npcFrameCount[BlueSlime]=2`）。
-            let frame = if self.bob.sin() > 0.25 {
-                1u32.min(frames - 1)
-            } else {
-                0
-            };
-            uv.y = frame as f32 * fh;
-            uv.h = fh;
-            // 按贴图像素尺寸绘制，不拉伸进碰撞盒。
-            let cell_w = 32.0;
-            let cell_h = 26.0;
-            let sprite_w = screen_len(cell_w);
-            let sprite_h = screen_len(cell_h);
-            let ox = sx + hit_w * 0.5 - sprite_w * 0.5;
-            let oy = sy + hit_h - sprite_h;
-            let body = self.kind.body();
-            let tint = if flash {
-                Color::rgb(1.0, 0.72, 0.88)
-            } else {
-                // `NPC_1` 为灰度，乘蓝史莱姆色。
-                Color::rgba(body.r, body.g, body.b, 1.0)
-            };
+        if let Some(sheet) = sheet {
+            let frame = frame_of(self, sheet.frames);
+            let mut uv = sheet.frame_uv(frame);
             if self.facing < 0.0 {
-                uv.x += uv.w;
-                uv.w = -uv.w;
+                uv = crate::sprite_sheet::CharacterSheet::flip_uv_x(uv);
             }
-            draw.tex_rect(view.tex, Rect::new(ox, oy, sprite_w, sprite_h), uv, tint);
-            self.draw_hp_bar(draw, ox, oy, sprite_w);
+            let dest = sheet.dest_rect(sx, sy, bw, bh);
+            let tint = match self.kind {
+                EnemyKind::BlueSlime => {
+                    let body = self.kind.body();
+                    if flash {
+                        Color::rgb(1.0, 0.72, 0.88)
+                    } else {
+                        // `NPC_1` 为灰度，乘蓝史莱姆色。
+                        Color::rgba(body.r, body.g, body.b, 1.0)
+                    }
+                }
+                _ => {
+                    if flash {
+                        Color::rgb(1.0, 0.72, 0.72)
+                    } else {
+                        Color::rgba(1.0, 1.0, 1.0, 1.0)
+                    }
+                }
+            };
+            draw.tex_rect(sheet.tex, dest, uv, tint);
+            self.draw_hp_bar(draw, dest.x, dest.y, dest.w);
             return;
         }
 
         let body = if flash {
-            Color::rgb(0.95, 0.55, 0.75)
+            Color::rgb(0.95, 0.55, 0.55)
         } else {
             self.kind.body()
         };
-        draw.fill_rect(Rect::new(sx, sy, hit_w, hit_h), body);
-        self.draw_hp_bar(draw, sx, sy, hit_w);
+        draw.fill_rect(Rect::new(sx, sy, bw, bh), body);
+        self.draw_hp_bar(draw, sx, sy, bw);
     }
 }
 

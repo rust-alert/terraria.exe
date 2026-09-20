@@ -1050,12 +1050,9 @@ impl TerrariaApp {
                 draw,
                 self.cam_x,
                 self.cam_y,
-                self.tile_atlas.slime(),
-                crate::sheets::npc_frame_count(tr_core::NpcId::BLUE_SLIME),
+                self.npc_atlas.slime(),
                 self.npc_atlas.zombie(),
-                self.npc_atlas.cell_size(),
                 self.npc_atlas.demon_eye(),
-                self.npc_atlas.demon_eye_cell(),
             );
         }
         crate::weapon::draw_projectiles(&self.projectiles, draw, self.cam_x, self.cam_y);
