@@ -1,16 +1,19 @@
 //! 像素精灵绘制（与碰撞盒分离）。
+//!
+//! 正版路径：各部位图层合成横条后封装为 [`CharacterSheet`]。
+//! 缺任一契约图层则整套回退程序化条带，禁止半真半假混合。
 
 use spark_core::{Color, Rect};
-use spark_renderer::{DrawList, TextureId};
+use spark_renderer::DrawList;
 
 use crate::player::{HIT_H, HIT_W, Player};
-use crate::world::{DISPLAY_SCALE, TILE, screen_len, screen_of, wrap_delta_x};
+use crate::sprite_sheet::{CharacterSheet, SpriteAnchor};
+use crate::world::{TILE, screen_len, screen_of, wrap_delta_x};
 
 const SPRITE_W: usize = 11;
 const SPRITE_H: usize = 24;
 /// idle / walk×3 / jump / fall
 const SPRITE_FRAMES: usize = 6;
-const SPRITE_SCALE: f32 = TILE * (DISPLAY_SCALE as f32) * 3.0 / SPRITE_H as f32;
 
 /// 玩家动画态（四态 + 步行子帧）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,28 +40,35 @@ impl Player {
             PlayerAnim::Idle
         }
     }
+
+    /// 合成横条上的帧列（与 `SPRITE_FRAMES` 对齐）。
+    pub fn sheet_frame(&self) -> u32 {
+        match self.anim_state() {
+            PlayerAnim::Idle => 0,
+            PlayerAnim::Walk(f) => 1 + f as u32,
+            PlayerAnim::Jump => 4,
+            PlayerAnim::Fall => 5,
+        }
+    }
 }
 
 /// 正版竖条单帧尺寸。
 const VANILLA_CELL_W: u32 = 40;
 const VANILLA_CELL_H: u32 = 56;
 
-/// 玩家图集：已合成的横条（每帧一列），或回退像素条。
+/// 合成契约所需的全部图层。缺一则整套回退，不混用程序化补层。
+const REQUIRED_LAYERS: &[u8] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 100];
+
+/// 玩家图集：已合成的 [`CharacterSheet`]，或回退像素条。
 pub struct PlayerAtlas {
-    tex: Option<TextureId>,
-    cell_w: u32,
-    cell_h: u32,
-    columns: u32,
+    sheet: Option<CharacterSheet>,
     ready: bool,
 }
 
 impl PlayerAtlas {
     pub fn new() -> Self {
         Self {
-            tex: None,
-            cell_w: SPRITE_W as u32,
-            cell_h: SPRITE_H as u32,
-            columns: SPRITE_FRAMES as u32,
+            sheet: None,
             ready: false,
         }
     }
@@ -80,10 +90,8 @@ impl PlayerAtlas {
         draw: &mut DrawList,
         assets: &crate::content_boot::ContentAssets,
     ) -> bool {
-        // 需要加载的部位；100 = 发型。
-        const NEEDED: &[u8] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 15, 100];
         let mut by_id: [Option<crate::xnb::RgbaTexture>; 101] = std::array::from_fn(|_| None);
-        for &id in NEEDED {
+        for &id in REQUIRED_LAYERS {
             if id == 100 {
                 if let Some(path) = find_hair_layer(assets) {
                     if let Ok(tex) = crate::xnb::decode_texture_file(path) {
@@ -107,15 +115,15 @@ impl PlayerAtlas {
             }
             by_id[id as usize] = Some(tex);
         }
-        let has_head = by_id[0].is_some();
-        let has_torso = by_id[3].is_some() || by_id[6].is_some();
-        let has_legs = by_id[10].is_some() || by_id[11].is_some() || by_id[12].is_some();
-        if !has_head || !has_torso || !has_legs {
+        let missing: Vec<u8> = REQUIRED_LAYERS
+            .iter()
+            .copied()
+            .filter(|&id| by_id[id as usize].is_none())
+            .collect();
+        if !missing.is_empty() {
             tracing::warn!(
-                has_head,
-                has_torso,
-                has_legs,
-                "玩家必要图层不齐，回退像素精灵"
+                ?missing,
+                "玩家图层不齐，整套回退像素精灵（禁止半真半假合成）"
             );
             return false;
         }
@@ -171,14 +179,19 @@ impl PlayerAtlas {
             blit(9, Some(grid_or_strip(&by_id[9], arm, body)));
         }
 
-        let n = by_id.iter().filter(|t| t.is_some()).count();
-        match draw.create_texture(out_w, out_h, rgba) {
+        let n = REQUIRED_LAYERS.len();
+        match draw.create_texture(out_w, out_h, rgba.clone()) {
             Ok(id) => {
-                self.tex = Some(id);
-                self.cell_w = VANILLA_CELL_W;
-                self.cell_h = VANILLA_CELL_H;
-                self.columns = SPRITE_FRAMES as u32;
-                tracing::info!(n, "玩家合成图集已上传（复合叠序）");
+                self.sheet = Some(CharacterSheet::horizontal(
+                    id,
+                    VANILLA_CELL_W,
+                    VANILLA_CELL_H,
+                    SPRITE_FRAMES as u32,
+                    SpriteAnchor::Feet,
+                    &rgba,
+                    out_w,
+                ));
+                tracing::info!(n, "玩家合成图集已上传（完整图层契约）");
                 true
             }
             Err(e) => {
@@ -210,48 +223,47 @@ impl PlayerAtlas {
                 }
             }
         }
-        self.cell_w = SPRITE_W as u32;
-        self.cell_h = SPRITE_H as u32;
-        self.columns = SPRITE_FRAMES as u32;
-        if let Ok(id) = draw.create_texture(w, h, rgba) {
-            self.tex = Some(id);
+        if let Ok(id) = draw.create_texture(w, h, rgba.clone()) {
+            self.sheet = Some(CharacterSheet::horizontal(
+                id,
+                SPRITE_W as u32,
+                SPRITE_H as u32,
+                SPRITE_FRAMES as u32,
+                SpriteAnchor::Feet,
+                &rgba,
+                w,
+            ));
         }
     }
 
     pub(crate) fn paint_icon(&self, draw: &mut DrawList, dest: Rect) {
-        let Some(tex) = self.tex else {
+        let Some(sheet) = self.sheet else {
             return;
         };
-        let uv = self.frame_uv(0);
-        draw.tex_rect(tex, dest, uv, Color::rgb(1.0, 1.0, 1.0));
-    }
-
-    fn frame_uv(&self, frame: u32) -> Rect {
-        let cols = self.columns.max(1);
-        let frame = frame % cols;
-        let w = 1.0 / cols as f32;
-        Rect::new(frame as f32 * w, 0.0, w, 1.0)
+        draw.tex_rect(
+            sheet.tex,
+            dest,
+            sheet.frame_uv(0),
+            Color::rgb(1.0, 1.0, 1.0),
+        );
     }
 }
 
 impl Player {
     pub fn draw(&self, draw: &mut DrawList, cam_x: f32, cam_y: f32, atlas: &PlayerAtlas) {
         let facing_right = self.facing >= 0.0;
-        let walk_frame = match self.anim_state() {
-            PlayerAnim::Idle => 0,
-            PlayerAnim::Walk(f) => 1 + f as i32,
-            PlayerAnim::Jump => 4,
-            PlayerAnim::Fall => 5,
+        let px = cam_x + wrap_delta_x(cam_x, self.x);
+        let hit_sx = screen_of(px, cam_x);
+        let hit_sy = screen_of(self.y, cam_y);
+        let hit_sw = screen_len(HIT_W);
+        let hit_sh = screen_len(HIT_H);
+
+        let Some(sheet) = atlas.sheet else {
+            return;
         };
 
-        let sprite_w = screen_len(atlas.cell_w as f32);
-        let sprite_h = screen_len(atlas.cell_h as f32);
-        let px = cam_x + wrap_delta_x(cam_x, self.x);
-        let origin_x = screen_of(px + HIT_W * 0.5, cam_x) - sprite_w * 0.5;
-        let origin_y = screen_of(self.y + HIT_H, cam_y) - sprite_h;
-        let dest = Rect::new(origin_x, origin_y, sprite_w, sprite_h);
-
-        paint_ground_shadow(draw, self, cam_x, cam_y, sprite_w);
+        let dest = sheet.dest_rect(hit_sx, hit_sy, hit_sw, hit_sh);
+        paint_ground_shadow(draw, self, cam_x, cam_y, dest.w);
 
         // 无敌帧闪烁：跳过若干帧制造受击反馈，不改图集。
         if self.iframes > 0.0 {
@@ -266,39 +278,11 @@ impl Player {
             Color::rgb(1.0, 1.0, 1.0)
         };
 
-        if let Some(tex) = atlas.tex {
-            let frame = walk_frame.max(0) as u32;
-            let mut uv = atlas.frame_uv(frame);
-            if !facing_right {
-                uv.x += uv.w;
-                uv.w = -uv.w;
-            }
-            draw.tex_rect(tex, dest, uv, hurt_tint);
-            return;
+        let mut uv = sheet.frame_uv(self.sheet_frame());
+        if !facing_right {
+            uv = CharacterSheet::flip_uv_x(uv);
         }
-
-        let art = sprite_frame(walk_frame);
-        for gy in 0..SPRITE_H {
-            for gx in 0..SPRITE_W {
-                let src_x = if facing_right { gx } else { SPRITE_W - 1 - gx };
-                let idx = art[gy][src_x];
-                if idx == 0 {
-                    continue;
-                }
-                let mut color = palette(idx);
-                if self.iframes > 0.35 {
-                    color = Color::rgba(
-                        (color.r * 0.55 + 0.45).min(1.0),
-                        color.g * 0.55,
-                        color.b * 0.55,
-                        color.a,
-                    );
-                }
-                let sx = origin_x + gx as f32 * SPRITE_SCALE;
-                let sy = origin_y + gy as f32 * SPRITE_SCALE;
-                draw.fill_rect(Rect::new(sx, sy, SPRITE_SCALE, SPRITE_SCALE), color);
-            }
-        }
+        draw.tex_rect(sheet.tex, dest, uv, hurt_tint);
     }
 }
 
