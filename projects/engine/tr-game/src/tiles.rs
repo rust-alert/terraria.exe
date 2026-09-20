@@ -269,24 +269,36 @@ impl TileAtlas {
         Some(TileView { tex, uv })
     }
 
-    /// 按已写入的帧采样。没有帧时不改用图集上的某一格。
+    /// 按已写入的帧采样。没有帧时用图集上传时的兜底格（正版素材仍采样，不刷品红）。
     pub fn block_framed(&self, world: &World, tx: i32, ty: i32) -> Option<TileView> {
         let id = world.get(tx, ty);
         if let Some(meta) = self.sheets.get(&id.0) {
-            let (fx, fy) = world.frame(tx, ty)?;
-            if fx < 0 || fy < 0 {
-                return None;
+            if let Some((fx, fy)) = world.frame(tx, ty) {
+                if fx >= 0 && fy >= 0 {
+                    if let Some(uv) = tile_frame::frame_to_uv(fx as u16, fy as u16, meta.w, meta.h)
+                    {
+                        return Some(TileView { tex: meta.tex, uv });
+                    }
+                }
             }
-            let uv = tile_frame::frame_to_uv(fx as u16, fy as u16, meta.w, meta.h)?;
-            return Some(TileView { tex: meta.tex, uv });
+            return Some(TileView {
+                tex: meta.tex,
+                uv: meta.fallback_uv,
+            });
         }
         self.block(id)
     }
 
-    /// 图集已绑定，但这格没有可采样的已写入帧。
+    /// 图集已绑定，但这格没有可采样的已写入帧（仍可用兜底格）。
     pub fn missing_block_frame(&self, world: &World, tx: i32, ty: i32) -> bool {
         let id = world.get(tx, ty);
-        self.sheets.contains_key(&id.0) && self.block_framed(world, tx, ty).is_none()
+        if !self.sheets.contains_key(&id.0) {
+            return false;
+        }
+        match world.frame(tx, ty) {
+            Some((fx, fy)) if fx >= 0 && fy >= 0 => false,
+            _ => true,
+        }
     }
 
     pub fn wall(&self, id: WallId) -> Option<TileView> {
@@ -300,29 +312,39 @@ impl TileAtlas {
         Some(TileView { tex, uv: FULL_UV })
     }
 
-    /// 按已写入的墙帧采样。没有帧时不改用图集上的某一格。
+    /// 按已写入的墙帧采样。没有帧时用图集兜底格。
     pub fn wall_framed(&self, world: &World, tx: i32, ty: i32) -> Option<TileView> {
         let id = world.get_wall(tx, ty);
         if id == WallId::NONE {
             return None;
         }
         if let Some(meta) = self.wall_sheets.get(&id.0) {
-            let (fx, fy) = world.wall_frame(tx, ty)?;
-            if fx < 0 || fy < 0 {
-                return None;
+            if let Some((fx, fy)) = world.wall_frame(tx, ty) {
+                if fx >= 0 && fy >= 0 {
+                    if let Some(uv) = tile_frame::frame_to_uv(fx as u16, fy as u16, meta.w, meta.h)
+                    {
+                        return Some(TileView { tex: meta.tex, uv });
+                    }
+                }
             }
-            let uv = tile_frame::frame_to_uv(fx as u16, fy as u16, meta.w, meta.h)?;
-            return Some(TileView { tex: meta.tex, uv });
+            return Some(TileView {
+                tex: meta.tex,
+                uv: meta.fallback_uv,
+            });
         }
         self.wall(id)
     }
 
-    /// 墙图集已绑定，但这格没有可采样的已写入帧。
+    /// 墙图集已绑定，但这格没有可采样的已写入帧（仍可用兜底格）。
     pub fn missing_wall_frame(&self, world: &World, tx: i32, ty: i32) -> bool {
         let id = world.get_wall(tx, ty);
-        id != WallId::NONE
-            && self.wall_sheets.contains_key(&id.0)
-            && self.wall_framed(world, tx, ty).is_none()
+        if id == WallId::NONE || !self.wall_sheets.contains_key(&id.0) {
+            return false;
+        }
+        match world.wall_frame(tx, ty) {
+            Some((fx, fy)) if fx >= 0 && fy >= 0 => false,
+            _ => true,
+        }
     }
 
     pub fn halo(&self) -> Option<TileView> {

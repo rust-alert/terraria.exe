@@ -544,6 +544,13 @@ impl World {
         self.frames.insert((x, y), (frame_x, frame_y));
     }
 
+    /// 清除一格地形帧。
+    pub fn clear_frame(&mut self, x: i32, y: i32) {
+        if self.in_bounds(x, y) {
+            self.frames.remove(&(x, y));
+        }
+    }
+
     /// 已写入的背景墙帧。
     pub fn wall_frame(&self, x: i32, y: i32) -> Option<(i16, i16)> {
         if !self.in_bounds(x, y) {
@@ -558,6 +565,13 @@ impl World {
             return;
         }
         self.wall_frames.insert((x, y), (frame_x, frame_y));
+    }
+
+    /// 清除一格墙帧。
+    pub fn clear_wall_frame(&mut self, x: i32, y: i32) {
+        if self.in_bounds(x, y) {
+            self.wall_frames.remove(&(x, y));
+        }
     }
 
     pub fn y_in_bounds(&self, y: i32) -> bool {
@@ -1389,9 +1403,11 @@ mod tests {
     }
 
     #[test]
-    fn terrain_does_not_invent_frames() {
+    fn terrain_stamps_neighbor_frames() {
+        crate::content_boot::register_play_content();
         let world = World::generate(4);
         let mut dirt = 0;
+        let mut framed = 0;
         for y in 0..WORLD_H {
             for x in 0..WORLD_W {
                 let id = world.get(x, y);
@@ -1408,27 +1424,33 @@ mod tests {
                     continue;
                 }
                 dirt += 1;
-                assert!(world.frame(x, y).is_none(), "地形不得写入猜测帧");
-                assert!(crate::tile_frame::frame_uv_px(&world, x, y).is_none());
+                if world.frame(x, y).is_some() {
+                    framed += 1;
+                }
             }
         }
         assert!(dirt > 0, "应有泥土类地形");
+        assert_eq!(framed, dirt, "地形格都必须写入邻接帧");
     }
 
     #[test]
-    fn walls_do_not_invent_frames() {
+    fn walls_stamp_neighbor_frames() {
+        crate::content_boot::register_play_content();
         let world = World::generate(5);
         let mut walls = 0;
+        let mut framed = 0;
         for y in 0..WORLD_H {
             for x in 0..WORLD_W {
                 if world.get_wall(x, y) == tr_core::WallId::NONE {
                     continue;
                 }
                 walls += 1;
-                assert!(world.wall_frame(x, y).is_none(), "墙不得写入猜测帧");
-                assert!(crate::tile_frame::wall_frame_uv_px(&world, x, y).is_none());
+                if world.wall_frame(x, y).is_some() {
+                    framed += 1;
+                }
             }
         }
         assert!(walls > 0, "应有背景墙");
+        assert_eq!(framed, walls, "墙格都必须写入邻接帧");
     }
 }
