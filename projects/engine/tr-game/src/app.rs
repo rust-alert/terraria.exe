@@ -157,11 +157,6 @@ impl TerrariaApp {
         }
     }
 
-    /// 跳过标题，直接进入地表（调试 / `--play`）。
-    pub fn boot_into_play(&mut self) {
-        self.start_game();
-    }
-
     /// 无驱动竖切：移动 / 挖掘 / 放置后写状态文件并退出。
     pub fn boot_demo(&mut self) {
         self.demo = true;

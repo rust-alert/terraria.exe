@@ -69,15 +69,12 @@ pub use crate::content_export::{extract_content, unpack_content};
 pub struct EmulateOptions {
     /// 正版 Terraria 安装根目录（须含 `Content/`）。
     pub original_path: PathBuf,
-    /// 直接进入游玩（跳过标题）。默认 true。
-    pub boot_play: bool,
 }
 
 impl EmulateOptions {
     pub fn new(original_path: impl Into<PathBuf>) -> Self {
         Self {
             original_path: original_path.into(),
-            boot_play: true,
         }
     }
 }
@@ -132,9 +129,6 @@ pub fn run_emulate(opts: EmulateOptions) -> Result<(), String> {
     let assets = crate::content_boot::boot_content(&opts.original_path)?;
     let mut host = TerrariaApp::new();
     host.content_assets = assets;
-    if opts.boot_play {
-        host.boot_into_play();
-    }
 
     run_game(
         WindowConfig {
