@@ -44,6 +44,7 @@ mod sfx;
 mod sheets;
 mod shop;
 mod sky;
+mod sprite_sheet;
 mod terrain_edges;
 mod tile_frame;
 mod tiles;
