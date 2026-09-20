@@ -117,27 +117,37 @@ fn decode_proof(index: &ImageIndex) -> Result<Vec<RgbaTexture>, String> {
 
 fn log_pixel_grid(tex: &RgbaTexture) {
     let opaque = tex.rgba.chunks_exact(4).filter(|px| px[3] > 0).count();
-    if tex.width % 16 == 0 && tex.height % 16 == 0 {
-        tracing::info!(
-            target: "tr.content",
-            name = %tex.name,
-            w = tex.width,
-            h = tex.height,
-            cols = tex.width / 16,
-            rows = tex.height / 16,
-            opaque,
-            "像素边长可被 16 整除。切片以这张图为准，不套用外部帧表"
-        );
+    let stride = if tex.width >= 18 && tex.height >= 18 {
+        18u32
+    } else if tex.width >= 16 && tex.height >= 16 {
+        16
     } else {
+        0
+    };
+    if stride == 0 {
         tracing::info!(
             target: "tr.content",
             name = %tex.name,
             w = tex.width,
             h = tex.height,
             opaque,
-            "像素边长不能被 16 整除。不按 16 格硬切"
+            "图集小于一格 16×16 画面"
         );
+        return;
     }
+    let cols = (tex.width - 16) / stride + 1;
+    let rows = (tex.height - 16) / stride + 1;
+    tracing::info!(
+        target: "tr.content",
+        name = %tex.name,
+        w = tex.width,
+        h = tex.height,
+        stride,
+        cols,
+        rows,
+        opaque,
+        "图集按画面 16、步长可切。边长不必整除步长"
+    );
 }
 
 /// 只登记玩法模块，不读安装目录。查询物块属性前必须先走到这里。

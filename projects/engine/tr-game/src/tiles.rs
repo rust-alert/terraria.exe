@@ -9,7 +9,7 @@ use spark_image::PixelImage;
 use spark_renderer::{DrawList, TextureId};
 use tr_core::{BlockId, WallId};
 
-use crate::tile_frame::{self, CELL};
+use crate::tile_frame::{self, CELL, STRIDE};
 use crate::world::World;
 
 /// 仅无 PNG 时的程序化兜底边长。
@@ -46,10 +46,6 @@ pub struct TileAtlas {
     halo: Option<TextureId>,
     white: Option<TextureId>,
     crack: Option<TextureId>,
-    slime: Option<TextureId>,
-    slime_uv: Rect,
-    /// 史莱姆竖条帧数（`Main.npcFrameCount`）。
-    slime_frames: u32,
     ready: bool,
 }
 
@@ -64,9 +60,6 @@ impl TileAtlas {
             halo: None,
             white: None,
             crack: None,
-            slime: None,
-            slime_uv: FULL_UV,
-            slime_frames: 1,
             ready: false,
         }
     }
@@ -141,9 +134,6 @@ impl TileAtlas {
             FALLBACK_CELL,
             solid_cell(Color::rgb(1.0, 1.0, 1.0)),
         );
-        self.slime = self
-            .slime
-            .or_else(|| upload_rgba(draw, FALLBACK_CELL, FALLBACK_CELL, paint_slime_rgba()));
 
         tracing::info!(
             blocks = self.blocks.len(),
@@ -182,14 +172,17 @@ impl TileAtlas {
             let h = image.height();
             let framed = def.framed_terrain && w >= CELL && h >= CELL;
             let fallback_uv = if framed {
-                tile_frame::frame_to_uv(18, 18, w, h).unwrap_or(FULL_UV)
+                // 满连接变体通常在 (18,18)，越界则退回原点格。
+                tile_frame::frame_to_uv(STRIDE as u16, STRIDE as u16, w, h)
+                    .or_else(|| tile_frame::frame_to_uv(0, 0, w, h))
+                    .unwrap_or(FULL_UV)
             } else {
                 let Some(uv) = best_cell_uv(&image, id == BlockId::GRASS) else {
                     tracing::info!(
                         file = file_id,
                         w,
                         h,
-                        "方块图集切不出第一格，这块仍用程序化色块"
+                        "方块图集小于一格画面，这块仍用程序化色块"
                     );
                     continue;
                 };
@@ -213,16 +206,6 @@ impl TileAtlas {
                 self.block_uv.insert(id.0, fallback_uv);
             }
             n += 1;
-        }
-        if let Some(file) = crate::sheets::npc_file(tr_core::NpcId::BLUE_SLIME) {
-            if let Some(path) = assets.npc_sheets.get(&file) {
-                let frames = crate::sheets::npc_frame_count(tr_core::NpcId::BLUE_SLIME);
-                if let Some((gpu, uv)) = upload_npc_vertical_frames(draw, path, frames) {
-                    self.slime = Some(gpu);
-                    self.slime_uv = uv;
-                    self.slime_frames = frames.max(1);
-                }
-            }
         }
         n
     }
@@ -252,7 +235,9 @@ impl TileAtlas {
             if w < CELL || h < CELL {
                 continue;
             }
-            let fallback_uv = tile_frame::frame_to_uv(18, 18, w, h).unwrap_or(FULL_UV);
+            let fallback_uv = tile_frame::frame_to_uv(STRIDE as u16, STRIDE as u16, w, h)
+                .or_else(|| tile_frame::frame_to_uv(0, 0, w, h))
+                .unwrap_or(FULL_UV);
             let Some(gpu) = upload_rgba(draw, w, h, image.into_rgba()) else {
                 continue;
             };
@@ -360,47 +345,27 @@ impl TileAtlas {
             uv: FULL_UV,
         })
     }
-
-    pub fn slime(&self) -> Option<TileView> {
-        Some(TileView {
-            tex: self.slime?,
-            uv: self.slime_uv,
-        })
-    }
-
-    /// 史莱姆帧数；无贴图时为 1。
-    pub fn slime_frames(&self) -> u32 {
-        self.slime_frames.max(1)
-    }
 }
 
-fn upload_npc_vertical_frames(
-    draw: &mut DrawList,
-    path: &Path,
-    frames: u32,
-) -> Option<(TextureId, Rect)> {
-    let tex = crate::xnb::decode_texture_file(path).ok()?;
-    let image = PixelImage::from_rgba8(tex.width, tex.height, tex.rgba).ok()?;
-    let frames = frames.max(1);
-    let cell_h = (image.height() / frames).max(1);
-    let uv = Rect::new(0.0, 0.0, 1.0, cell_h as f32 / image.height() as f32);
-    let gpu = upload_rgba(draw, image.width(), image.height(), image.into_rgba())?;
-    Some((gpu, uv))
+fn sheet_stride(w: u32, h: u32) -> Option<u32> {
+    if w < CELL || h < CELL {
+        return None;
+    }
+    // 正版 Tiles_N：画面 16，格间常留 2px（步长 18）。边长不必整除步长。
+    if w >= STRIDE && h >= STRIDE {
+        Some(STRIDE)
+    } else {
+        Some(CELL)
+    }
 }
 
 fn best_cell_uv(image: &PixelImage, grass: bool) -> Option<Rect> {
     let w = image.width();
     let h = image.height();
-    let stride = if w >= 18 && h >= 18 && w % 18 == 0 && h % 18 == 0 {
-        18
-    } else if w >= 16 && h >= 16 && w % 16 == 0 && h % 16 == 0 {
-        16
-    } else {
-        return None;
-    };
-    let cell = 16u32.min(stride);
-    let cols = w / stride;
-    let rows = (h / stride).min(if grass { 40 } else { 12 });
+    let stride = sheet_stride(w, h)?;
+    let cell = CELL;
+    let cols = (w - cell) / stride + 1;
+    let rows = ((h - cell) / stride + 1).min(if grass { 40 } else { 12 });
     let mut best_score = i32::MIN;
     let mut best = None;
     for row in 0..rows {
@@ -416,10 +381,13 @@ fn best_cell_uv(image: &PixelImage, grass: bool) -> Option<Rect> {
             }
         }
     }
-    let (x0, y0) = best?;
-    let sprite =
-        spark_image::Sprite::new(Rect::new(x0 as f32, y0 as f32, cell as f32, cell as f32));
-    sprite.uv(image).ok()
+    if let Some((x0, y0)) = best {
+        let sprite =
+            spark_image::Sprite::new(Rect::new(x0 as f32, y0 as f32, cell as f32, cell as f32));
+        return sprite.uv(image).ok();
+    }
+    // 评分没命中也取左上 16×16：正版家具图集第一帧就在原点。
+    tile_frame::frame_to_uv(0, 0, w, h)
 }
 
 fn score_cell(image: &PixelImage, x0: u32, y0: u32, cell: u32, grass: bool) -> Option<i32> {
@@ -610,45 +578,6 @@ fn paint_cracks_rgba() -> Vec<u8> {
             );
         }
     }
-    rgba
-}
-
-fn paint_slime_rgba() -> Vec<u8> {
-    let mut rgba = vec![0u8; (FALLBACK_CELL * FALLBACK_CELL * 4) as usize];
-    for dy in 0..FALLBACK_CELL {
-        for dx in 0..FALLBACK_CELL {
-            let cx = dx as f32 - 7.5;
-            let cy = dy as f32 - 9.0;
-            let inside = (cx * cx) / 49.0 + (cy * cy) / 25.0 <= 1.0;
-            if !inside {
-                put_px(
-                    &mut rgba,
-                    FALLBACK_CELL,
-                    dx,
-                    dy,
-                    Color::rgba(0.0, 0.0, 0.0, 0.0),
-                );
-                continue;
-            }
-            let highlight = cx < -2.0 && cy < -1.0;
-            let c = if highlight {
-                Color::rgb(0.85, 0.55, 0.9)
-            } else {
-                Color::rgb(0.55, 0.22, 0.55)
-            };
-            put_px(&mut rgba, FALLBACK_CELL, dx, dy, c);
-        }
-    }
-    put_px(&mut rgba, FALLBACK_CELL, 5, 7, Color::rgb(0.95, 0.92, 1.0));
-    put_px(&mut rgba, FALLBACK_CELL, 10, 7, Color::rgb(0.95, 0.92, 1.0));
-    put_px(&mut rgba, FALLBACK_CELL, 5, 8, Color::rgb(0.12, 0.08, 0.14));
-    put_px(
-        &mut rgba,
-        FALLBACK_CELL,
-        10,
-        8,
-        Color::rgb(0.12, 0.08, 0.14),
-    );
     rgba
 }
 
@@ -928,5 +857,45 @@ fn pixel_for(id: BlockId, x: u32, y: u32) -> Color {
             }
         }
         _ => Color::rgb(1.0, 0.0, 1.0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{best_cell_uv, sheet_stride};
+    use crate::tile_frame::{CELL, STRIDE};
+    use spark_image::PixelImage;
+
+    #[test]
+    fn stride_does_not_require_even_sheet_edges() {
+        // 正版火把 / 熔炉一类：边长往往不能被 18 整除，但仍应按 18 步切。
+        assert_eq!(sheet_stride(132, 528), Some(STRIDE));
+        assert_eq!(sheet_stride(54, 456), Some(STRIDE));
+        assert_eq!(sheet_stride(2048, 40), Some(STRIDE));
+        assert_eq!(sheet_stride(16, 16), Some(CELL));
+        assert_eq!(sheet_stride(15, 16), None);
+    }
+
+    #[test]
+    fn furniture_sheet_still_yields_origin_cell() {
+        // 40 高不能被 18 整除；旧逻辑会直接放弃整张图。
+        let w = 54u32;
+        let h = 40u32;
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        for y in 0..CELL {
+            for x in 0..CELL {
+                let i = ((y * w + x) * 4) as usize;
+                rgba[i] = 180;
+                rgba[i + 1] = 120;
+                rgba[i + 2] = 60;
+                rgba[i + 3] = 255;
+            }
+        }
+        let image = PixelImage::from_rgba8(w, h, rgba).expect("rgba");
+        let uv = best_cell_uv(&image, false).expect("应切出第一格");
+        assert!((uv.x - 0.0).abs() < 1e-5);
+        assert!((uv.y - 0.0).abs() < 1e-5);
+        assert!((uv.w - CELL as f32 / w as f32).abs() < 1e-5);
+        assert!((uv.h - CELL as f32 / h as f32).abs() < 1e-5);
     }
 }
