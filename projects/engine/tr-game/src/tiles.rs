@@ -754,7 +754,7 @@ fn pixel_leaf(x: u32, y: u32) -> Color {
 fn pixel_for(id: BlockId, x: u32, y: u32) -> Color {
     use crate::palette::{COPPER, IRON, SAND, SNOW};
 
-    let n = noise(x, y, id.0 * 31);
+    let n = noise(x, y, id.0.wrapping_mul(31));
     match id {
         BlockId::DIRT => pixel_dirt(x, y),
         BlockId::GRASS => pixel_grass(x, y),
