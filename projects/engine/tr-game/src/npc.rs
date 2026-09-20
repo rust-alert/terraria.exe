@@ -1,9 +1,12 @@
-//! 城镇 NPC（向导、商人等）。贴图用 `NPC_N.xnb`。
+//! 城镇 NPC（向导、商人等）与敌怪图集。贴图用 `NPC_N.xnb`。
+//!
+//! 图集上传后以 [`CharacterSheet`] 交给绘制侧，帧数 / 单元尺寸 / 锚点不再在 `draw` 里硬猜。
 
 use spark_core::{Color, Rect};
-use spark_renderer::{DrawList, TextureId};
+use spark_renderer::DrawList;
 
 use crate::housing::HouseSlot;
+use crate::sprite_sheet::{CharacterSheet, SpriteAnchor};
 use crate::world::{TILE, World, screen_len, screen_of, wrap_tx};
 
 /// 城镇 NPC 种类。
@@ -23,11 +26,15 @@ impl TownKind {
         }
     }
 
-    pub fn npc_file(self) -> u32 {
-        let id = match self {
+    pub fn npc_id(self) -> tr_core::NpcId {
+        match self {
             Self::Guide => tr_core::NpcId::GUIDE,
             Self::Merchant => tr_core::NpcId::MERCHANT,
-        };
+        }
+    }
+
+    pub fn npc_file(self) -> u32 {
+        let id = self.npc_id();
         id.texture_file().unwrap_or(id.0)
     }
 
@@ -58,6 +65,8 @@ pub struct TownNpc {
     pub line_i: usize,
     /// 已入住房屋在 `houses` 中的下标。
     pub home: Option<usize>,
+    /// 闲置动画相位（秒）。
+    pub anim_t: f32,
 }
 
 impl TownNpc {
@@ -74,6 +83,7 @@ impl TownNpc {
             facing: -1.0,
             line_i: 0,
             home: None,
+            anim_t: 0.0,
         }
     }
 
@@ -116,27 +126,38 @@ impl TownNpc {
         self.home = Some(house_i);
     }
 
+    pub fn tick(&mut self, dt: f32) {
+        self.anim_t += dt;
+    }
+
+    /// 闲置帧：多帧竖条时在前两格轻切，避免永远钉死第一帧。
+    fn idle_frame(&self, frames: u32) -> u32 {
+        if frames <= 1 {
+            return 0;
+        }
+        if (self.anim_t * 1.35).sin() > 0.72 {
+            1.min(frames - 1)
+        } else {
+            0
+        }
+    }
+
     pub fn draw(&self, draw: &mut DrawList, cam_x: f32, cam_y: f32, atlas: &NpcAtlas) {
-        let (w, h) = (
+        let (hw, hh) = (
             screen_len(TILE * (20.0 / 16.0)),
             screen_len(TILE * (42.0 / 16.0)),
         );
         let sx = screen_of(self.x, cam_x);
         let sy = screen_of(self.y, cam_y);
-        if let Some(view) = atlas.view(self.kind) {
-            let mut uv = view.uv;
+        if let Some(sheet) = atlas.town(self.kind) {
+            let mut uv = sheet.frame_uv(self.idle_frame(sheet.frames));
             if self.facing < 0.0 {
-                uv.x += uv.w;
-                uv.w = -uv.w;
+                uv = CharacterSheet::flip_uv_x(uv);
             }
-            let (cw, ch) = atlas.town_cell(self.kind);
-            let sprite_w = screen_len(cw as f32);
-            let sprite_h = screen_len(ch as f32);
-            let ox = sx + w * 0.5 - sprite_w * 0.5;
-            let oy = sy + h - sprite_h;
+            let dest = sheet.dest_rect(sx, sy, hw, hh);
             draw.tex_rect(
-                view.tex,
-                Rect::new(ox, oy, sprite_w, sprite_h),
+                sheet.tex,
+                dest,
                 uv,
                 Color::rgba(1.0, 1.0, 1.0, 1.0),
             );
@@ -145,33 +166,23 @@ impl TownNpc {
                 TownKind::Guide => Color::rgb(0.55, 0.45, 0.35),
                 TownKind::Merchant => Color::rgb(0.35, 0.45, 0.55),
             };
-            draw.fill_rect(Rect::new(sx, sy, w, h), body);
+            draw.fill_rect(Rect::new(sx, sy, hw, hh), body);
             draw.fill_rect(
-                Rect::new(sx + 4.0, sy + 4.0, w - 8.0, 10.0),
+                Rect::new(sx + 4.0, sy + 4.0, hw - 8.0, 10.0),
                 Color::rgb(0.95, 0.85, 0.7),
             );
         }
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct NpcView {
-    pub tex: TextureId,
-    pub uv: Rect,
-}
-
-/// 城镇 NPC 图集（按种类缓存第一站立帧）+ 敌怪僵尸帧。
+/// 城镇 / 敌怪 NPC 图集：每种一张 [`CharacterSheet`]。
 #[derive(Debug, Default)]
 pub struct NpcAtlas {
-    guide: Option<(TextureId, Rect)>,
-    merchant: Option<(TextureId, Rect)>,
-    guide_cell: (u32, u32),
-    merchant_cell: (u32, u32),
-    zombie: Option<(TextureId, Rect)>,
-    demon_eye: Option<(TextureId, Rect)>,
-    demon_cell: (u32, u32),
-    cell_w: u32,
-    cell_h: u32,
+    guide: Option<CharacterSheet>,
+    merchant: Option<CharacterSheet>,
+    zombie: Option<CharacterSheet>,
+    demon_eye: Option<CharacterSheet>,
+    slime: Option<CharacterSheet>,
     ready: bool,
 }
 
@@ -180,13 +191,9 @@ impl NpcAtlas {
         Self {
             guide: None,
             merchant: None,
-            guide_cell: (40, 56),
-            merchant_cell: (40, 56),
             zombie: None,
             demon_eye: None,
-            demon_cell: (32, 22),
-            cell_w: 40,
-            cell_h: 56,
+            slime: None,
             ready: false,
         }
     }
@@ -196,120 +203,93 @@ impl NpcAtlas {
             return;
         }
         self.ready = true;
+
         for kind in [TownKind::Guide, TownKind::Merchant] {
-            let file = kind.npc_file();
-            let Some(path) = assets.npc_sheets.get(&file) else {
-                tracing::warn!(file, "缺少城镇 NPC 图集");
-                continue;
-            };
-            let Ok(tex) = crate::xnb::decode_texture_file(path) else {
-                continue;
-            };
-            if tex.width == 0 || tex.height < 40 {
-                continue;
-            }
-            let id = match kind {
-                TownKind::Guide => tr_core::NpcId::GUIDE,
-                TownKind::Merchant => tr_core::NpcId::MERCHANT,
-            };
-            let frames = crate::sheets::npc_frame_count(id).max(1);
-            let cell_h = (tex.height / frames).max(1);
-            let uv = Rect::new(0.0, 0.0, 1.0, cell_h as f32 / tex.height as f32);
-            match draw.create_texture(tex.width, tex.height, tex.rgba) {
-                Ok(gpu) => {
-                    let cell = (tex.width, cell_h);
-                    match kind {
-                        TownKind::Guide => {
-                            self.guide_cell = cell;
-                            self.guide = Some((gpu, uv));
-                        }
-                        TownKind::Merchant => {
-                            self.merchant_cell = cell;
-                            self.merchant = Some((gpu, uv));
-                        }
-                    }
-                }
-                Err(e) => tracing::warn!(?e, file, "NPC 纹理上传失败"),
+            let sheet = upload_npc_sheet(
+                draw,
+                assets,
+                kind.npc_id(),
+                SpriteAnchor::Feet,
+            );
+            match kind {
+                TownKind::Guide => self.guide = sheet,
+                TownKind::Merchant => self.merchant = sheet,
             }
         }
-        if let Some(file) = crate::sheets::npc_file(tr_core::NpcId::ZOMBIE) {
-            if let Some(path) = assets.npc_sheets.get(&file) {
-                if let Ok(tex) = crate::xnb::decode_texture_file(path) {
-                    if tex.width > 0 && tex.height >= 40 {
-                        let frames = crate::sheets::npc_frame_count(tr_core::NpcId::ZOMBIE);
-                        let cell_h = (tex.height / frames.max(1)).max(1);
-                        let uv = Rect::new(0.0, 0.0, 1.0, cell_h as f32 / tex.height as f32);
-                        match draw.create_texture(tex.width, tex.height, tex.rgba) {
-                            Ok(id) => {
-                                self.cell_w = tex.width;
-                                self.cell_h = cell_h;
-                                self.zombie = Some((id, uv));
-                            }
-                            Err(e) => tracing::warn!(?e, "僵尸纹理上传失败"),
-                        }
-                    }
-                }
-            }
-        }
-        if let Some(file) = crate::sheets::npc_file(tr_core::NpcId::DEMON_EYE) {
-            if let Some(path) = assets.npc_sheets.get(&file) {
-                if let Ok(tex) = crate::xnb::decode_texture_file(path) {
-                    if tex.width > 0 && tex.height > 0 {
-                        let frames = crate::sheets::npc_frame_count(tr_core::NpcId::DEMON_EYE);
-                        let cell_h = (tex.height / frames.max(1)).max(1);
-                        let uv = Rect::new(0.0, 0.0, 1.0, cell_h as f32 / tex.height as f32);
-                        match draw.create_texture(tex.width, tex.height, tex.rgba) {
-                            Ok(id) => {
-                                self.demon_cell = (tex.width, cell_h);
-                                self.demon_eye = Some((id, uv));
-                            }
-                            Err(e) => tracing::warn!(?e, "恶魔眼纹理上传失败"),
-                        }
-                    }
-                }
-            }
-        }
+
+        self.zombie = upload_npc_sheet(
+            draw,
+            assets,
+            tr_core::NpcId::ZOMBIE,
+            SpriteAnchor::Feet,
+        );
+        self.demon_eye = upload_npc_sheet(
+            draw,
+            assets,
+            tr_core::NpcId::DEMON_EYE,
+            SpriteAnchor::Center,
+        );
+        self.slime = upload_npc_sheet(
+            draw,
+            assets,
+            tr_core::NpcId::BLUE_SLIME,
+            SpriteAnchor::Feet,
+        );
+
         tracing::info!(
             guide = self.guide.is_some(),
             merchant = self.merchant.is_some(),
             zombie = self.zombie.is_some(),
             demon_eye = self.demon_eye.is_some(),
+            slime = self.slime.is_some(),
             "城镇 / 敌怪 NPC 图集已上传"
         );
     }
 
-    pub fn town_cell(&self, kind: TownKind) -> (u32, u32) {
+    pub fn town(&self, kind: TownKind) -> Option<CharacterSheet> {
         match kind {
-            TownKind::Guide => self.guide_cell,
-            TownKind::Merchant => self.merchant_cell,
+            TownKind::Guide => self.guide,
+            TownKind::Merchant => self.merchant,
         }
     }
 
-    pub fn view(&self, kind: TownKind) -> Option<NpcView> {
-        let (tex, uv) = match kind {
-            TownKind::Guide => self.guide?,
-            TownKind::Merchant => self.merchant?,
-        };
-        Some(NpcView { tex, uv })
+    pub fn zombie(&self) -> Option<CharacterSheet> {
+        self.zombie
     }
 
-    pub fn zombie(&self) -> Option<NpcView> {
-        let (tex, uv) = self.zombie?;
-        Some(NpcView { tex, uv })
+    pub fn demon_eye(&self) -> Option<CharacterSheet> {
+        self.demon_eye
     }
 
-    pub fn cell_size(&self) -> (u32, u32) {
-        (self.cell_w, self.cell_h)
+    pub fn slime(&self) -> Option<CharacterSheet> {
+        self.slime
     }
+}
 
-    pub fn demon_eye(&self) -> Option<NpcView> {
-        let (tex, uv) = self.demon_eye?;
-        Some(NpcView { tex, uv })
+fn upload_npc_sheet(
+    draw: &mut DrawList,
+    assets: &crate::content_boot::ContentAssets,
+    id: tr_core::NpcId,
+    anchor: SpriteAnchor,
+) -> Option<CharacterSheet> {
+    let file = crate::sheets::npc_file(id)?;
+    let path = assets.npc_sheets.get(&file)?;
+    let tex = crate::xnb::decode_texture_file(path).ok()?;
+    if tex.width == 0 || tex.height == 0 {
+        return None;
     }
-
-    pub fn demon_eye_cell(&self) -> (u32, u32) {
-        self.demon_cell
-    }
+    let frames = crate::sheets::npc_frame_count(id).max(1);
+    let rgba = tex.rgba;
+    let w = tex.width;
+    let h = tex.height;
+    let gpu = match draw.create_texture(w, h, rgba.clone()) {
+        Ok(id) => id,
+        Err(e) => {
+            tracing::warn!(?e, file, "NPC 纹理上传失败");
+            return None;
+        }
+    };
+    Some(CharacterSheet::vertical(gpu, w, h, frames, anchor, &rgba))
 }
 
 /// 在出生点旁生成向导。
@@ -323,7 +303,6 @@ pub fn assign_homes(
     houses: &mut [HouseSlot],
     npcs: &mut Vec<TownNpc>,
 ) -> Option<String> {
-    // 先让已有 NPC 入住空房。
     for house_i in 0..houses.len() {
         if houses[house_i].occupied.is_some() {
             continue;
@@ -337,7 +316,6 @@ pub fn assign_homes(
         }
     }
 
-    // 仍有空房且尚无商人 → 生成商人并入住。
     let has_merchant = npcs.iter().any(|n| n.kind == TownKind::Merchant);
     let empty = houses.iter().position(|h| h.occupied.is_none());
     if !has_merchant {

@@ -210,6 +210,9 @@ impl TerrariaApp {
                 &self.sfx,
                 &self.audio,
             );
+            for npc in &mut self.town_npcs {
+                npc.tick(frame.dt);
+            }
             crate::fx::tick_floaters(&mut self.damage_fx, frame.dt);
             crate::fx::tick_dust(&mut self.dust_fx, frame.dt);
             if let Some(msg) = crate::weapon::update_projectiles(
