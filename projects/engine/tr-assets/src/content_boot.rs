@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use spark_image::PixelImage;
-use tr_core::{BlockId, ItemId, WallId};
+use tr_types::{BlockId, ItemId, WallId};
 
 use crate::xnb::{RgbaTexture, decode_texture_file};
 
@@ -150,19 +150,6 @@ fn log_pixel_grid(tex: &RgbaTexture) {
     );
 }
 
-/// 只登记玩法模块，不读安装目录。查询物块属性前必须先走到这里。
-pub fn register_play_content() {
-    // 故意打乱输入顺序：依赖排序应先装 tiles / walls，再 items，再 recipes。
-    tr_core::boot_content_modules(&[
-        &crate::content_recipes::BootstrapRecipes,
-        &crate::content_npcs::VanillaNpcs,
-        &crate::content_items::BootstrapItems,
-        &crate::content_tiles::VanillaTiles,
-        &crate::content_items::VanillaWalls,
-    ])
-    .expect("内容图启动");
-}
-
 /// 启动内容。解码证明贴图失败则返回错误，不退回程序化色块冒充正版素材。
 pub fn boot_content(install: &Path) -> Result<ContentAssets, String> {
     let images = install.join("Content").join("Images");
@@ -191,8 +178,8 @@ pub fn boot_content(install: &Path) -> Result<ContentAssets, String> {
         target: "tr.content",
         "内容图由 ContentModule 注册。物块使用公开类型 id，配方走同一注册表"
     );
-    register_play_content();
-    if let Some(c) = tr_core::try_content() {
+    tr_content::register_play_content();
+    if let Some(c) = tr_content::try_content() {
         tracing::info!(
             target: "tr.content",
             hash = format!("{:016x}", c.content_hash()),

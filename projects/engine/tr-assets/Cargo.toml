@@ -1,0 +1,18 @@
+[package]
+name = "tr-assets"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+readme.workspace = true
+description = "Terraria 资源格式解释：XNB、图集帧与安装目录。不含 GPU 上传"
+keywords = ["terraria", "sandbox"]
+categories = ["game-development"]
+publish = false
+
+[dependencies]
+tr-content = { workspace = true }
+tr-types = { workspace = true }
+spark-image = { workspace = true }
+tracing = { workspace = true }
+lzxd = "0.2.7"

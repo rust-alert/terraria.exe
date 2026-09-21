@@ -1,0 +1,21 @@
+#![warn(missing_docs)]
+//! Terraria 专有资源解释。
+//!
+//! 资源句柄、缓存、异步加载和 GPU 上传属于 Spark。
+
+/// 从正版安装目录装载内容索引。
+pub mod content_boot;
+/// 把正版内容解包到调用方指定目录。
+pub mod content_export;
+/// 正版安装根目录检查。
+pub mod install;
+/// 图集名称与编号映射。
+pub mod sheets;
+/// XNB 解码。
+pub mod xnb;
+
+pub use content_boot::{
+    MOD_LOAD_STATUS, ContentAssets, ImageIndex, ModLoad, boot_content, index_images,
+    load_original_mods,
+};
+pub use content_export::{ExportReport, extract_content, unpack_content};
