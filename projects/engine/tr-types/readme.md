@@ -1,3 +1,5 @@
 # `tr-types`
 
-Terraria 内容 schema：类型契约、`LocaleText` 与字段覆盖合并。数值 ID 与世界权威状态在 `tr-core`。
+Terraria 稳定身份与协议类型：`BlockId` / `ItemId` / `WallId` / `NpcId`、伤害与武器参数、`TileCell`、内容 schema 与 `LocaleText`。
+
+不放玩法方法、内容表或渲染逻辑。属性查询见 `tr-content`。
