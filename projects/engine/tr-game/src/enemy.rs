@@ -1,11 +1,14 @@
 //! 地表敌怪：史莱姆、夜间僵尸与恶魔眼（`NPC_1` / `NPC_3` / `NPC_2`）。
 
+
+use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
+
 use spark_core::{Color, Rect};
 use spark_renderer::DrawList;
-use tr_core::{DamageHit, ItemId, ResistProfile, resolve_damage};
+use tr_types::{DamageHit, ItemId, ResistProfile, resolve_damage};
 
 use crate::player::Player;
-use crate::world::{
+use tr_world::{
     TILE, World, screen_len, screen_of, wrap_delta_x,
 };
 
@@ -603,7 +606,7 @@ pub fn try_melee(
     let wpn = player
         .selected_item()
         .weapon()
-        .filter(|w| matches!(w.kind, tr_core::WeaponKind::Melee))?;
+        .filter(|w| matches!(w.kind, tr_types::WeaponKind::Melee))?;
     let reach = TILE * wpn.reach_or_speed;
     let hit = DamageHit::new(wpn.damage, wpn.dtype);
     let (px, py, pw, ph) = player.hitbox();

@@ -1,27 +1,30 @@
 //! 无驱动演示与状态文件。
 
-use tr_core::ItemId;
+
+use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
+
+use tr_types::ItemId;
 
 use crate::enemy::try_melee;
 use crate::save::{SessionExtra, save_session};
-use crate::world::{TILE, WORLD_H, WORLD_W, wrap_tx};
+use tr_world::{TILE, WORLD_H, WORLD_W, wrap_tx};
 
-use crate::app::{Screen, TerrariaApp};
+use crate::resources::{Screen, TerrariaState};
 
-impl TerrariaApp {
+impl TerrariaState {
     pub(crate) fn tick_demo(&mut self, dt: f32) {
-        self.demo_t += dt;
-        let t = self.demo_t;
-        let phase = self.demo_phase;
+        self.ui.demo_t += dt;
+        let t = self.ui.demo_t;
+        let phase = self.ui.demo_phase;
 
         if phase == 0 && t >= 0.7 {
             let base_x = {
-                let player = self.player.as_ref().unwrap();
+                let player = self.play.player.as_ref().unwrap();
                 ((player.x) / TILE).floor() as i32 + 1
             };
-            let sh = self.world.as_ref().unwrap().surface_at(base_x);
-            let world = self.world.as_mut().unwrap();
-            let player = self.player.as_mut().unwrap();
+            let sh = self.play.world.as_ref().unwrap().surface_at(base_x);
+            let world = self.play.world.as_mut().unwrap();
+            let player = self.play.player.as_mut().unwrap();
             for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1), (-1, 0)] {
                 match player.dig_break(world, base_x + dx, sh + dy) {
                     Some(msg) => tracing::info!(msg, tx = base_x + dx, ty = sh + dy, "demo dig"),
@@ -35,14 +38,14 @@ impl TerrariaApp {
             // 补一点木材方便验证制作
             player.inv.add(ItemId::WOOD, 12);
             player.inv.add(ItemId::SAPLING, 2);
-            self.demo_phase = 1;
-            tracing::info!(phase = self.demo_phase, "demo phase -> dig done");
+            self.ui.demo_phase = 1;
+            tracing::info!(phase = self.ui.demo_phase, "demo phase -> dig done");
             return;
         }
 
         if phase == 1 && t >= 1.2 {
-            let world = self.world.as_mut().unwrap();
-            let player = self.player.as_mut().unwrap();
+            let world = self.play.world.as_mut().unwrap();
+            let player = self.play.player.as_mut().unwrap();
             let tx = ((player.x) / TILE).floor() as i32 + 3;
             let ty = world.surface_at(tx) - 1;
             match player.try_place(world, tx, ty) {
@@ -78,7 +81,7 @@ impl TerrariaApp {
                 let wb_tx = wrap_tx(tx + 8);
                 let wb_ty = world.surface_at(wb_tx) - 1;
                 if player.inv.try_take(ItemId::WORKBENCH, 1) {
-                    world.set(wb_tx, wb_ty, tr_core::BlockId::WORKBENCH);
+                    world.set(wb_tx, wb_ty, tr_types::BlockId::WORKBENCH);
                     player.x = wb_tx as f32 * TILE + 2.0;
                     player.y = (wb_ty + 1) as f32 * TILE - crate::player::HIT_H;
                     tracing::info!(wb_tx, wb_ty, "demo place workbench force");
@@ -122,16 +125,16 @@ impl TerrariaApp {
             }
             // 近战：拉一只怪过来砍
             player.select_item(ItemId::WOOD_SWORD);
-            if let Some(e) = self.enemies.first_mut() {
+            if let Some(e) = self.play.enemies.first_mut() {
                 e.x = player.x + TILE * 1.2;
                 e.y = player.y + 10.0;
             }
             if let Some(msg) = try_melee(
                 player,
-                &mut self.enemies,
+                &mut self.play.enemies,
                 world,
-                &mut self.damage_fx,
-                &mut self.dust_fx,
+                &mut self.play.damage_fx,
+                &mut self.play.dust_fx,
             ) {
                 tracing::info!(msg, "demo melee");
             }
@@ -208,7 +211,7 @@ impl TerrariaApp {
             if let Some((wbx, wby)) = (0..WORLD_W).find_map(|x| {
                 let x = wrap_tx(x);
                 (0..WORLD_H)
-                    .find(|&y| world.get(x, y) == tr_core::BlockId::WORKBENCH)
+                    .find(|&y| world.get(x, y) == tr_types::BlockId::WORKBENCH)
                     .map(|y| (x, y))
             }) {
                 player.x = wbx as f32 * TILE + 2.0;
@@ -237,7 +240,7 @@ impl TerrariaApp {
                 let ftx = wrap_tx(bx + 4);
                 let fty = world.surface_at(ftx) - 1;
                 if player.inv.try_take(ItemId::FURNACE, 1) {
-                    world.set(ftx, fty, tr_core::BlockId::FURNACE);
+                    world.set(ftx, fty, tr_types::BlockId::FURNACE);
                     player.x = ftx as f32 * TILE + 2.0;
                     player.y = (fty + 1) as f32 * TILE - crate::player::HIT_H;
                     tracing::info!(ftx, fty, "demo place furnace");
@@ -258,7 +261,7 @@ impl TerrariaApp {
             if let Some((wbx, wby)) = (0..WORLD_W).find_map(|x| {
                 let x = wrap_tx(x);
                 (0..WORLD_H)
-                    .find(|&y| world.get(x, y) == tr_core::BlockId::WORKBENCH)
+                    .find(|&y| world.get(x, y) == tr_types::BlockId::WORKBENCH)
                     .map(|y| (x, y))
             }) {
                 player.x = wbx as f32 * TILE + 2.0;
@@ -277,7 +280,7 @@ impl TerrariaApp {
                 if let Some(msg) = player.try_place(world, btx, bty) {
                     tracing::info!(msg, home = ?player.home_spawn, "demo place bed");
                 } else if player.inv.try_take(ItemId::BED, 1) {
-                    world.set(btx, bty, tr_core::BlockId::BED);
+                    world.set(btx, bty, tr_types::BlockId::BED);
                     player.home_spawn = Some((
                         btx as f32 * TILE + TILE * 0.5,
                         bty as f32 * TILE - crate::player::HIT_H,
@@ -289,12 +292,12 @@ impl TerrariaApp {
             let (sx, sy) = world.spawn_pos();
             player.x = sx;
             player.y = sy;
-            self.day_t = 150.0;
+            self.play.day_t = 150.0;
             player.hp = 50.0;
-            self.day_t = 45.0;
+            self.play.day_t = 45.0;
             player.refill_vitals();
             tracing::info!(
-                day = self.day_t,
+                day = self.play.day_t,
                 hp = player.hp,
                 mp = player.mp,
                 "demo sleep skip"
@@ -307,7 +310,7 @@ impl TerrariaApp {
             if let Some((wbx, wby)) = (0..WORLD_W).find_map(|x| {
                 let x = wrap_tx(x);
                 (0..WORLD_H)
-                    .find(|&y| world.get(x, y) == tr_core::BlockId::WORKBENCH)
+                    .find(|&y| world.get(x, y) == tr_types::BlockId::WORKBENCH)
                     .map(|y| (x, y))
             }) {
                 player.x = wbx as f32 * TILE + 2.0;
@@ -339,7 +342,7 @@ impl TerrariaApp {
                 if player.inv.try_take(ItemId::CHEST, 1) {
                     let ctx = wrap_tx(((player.x) / TILE).floor() as i32 + 3);
                     let cty = world.surface_at(ctx) - 1;
-                    world.set(ctx, cty, tr_core::BlockId::CHEST);
+                    world.set(ctx, cty, tr_types::BlockId::CHEST);
                     player.x = ctx as f32 * TILE + 2.0;
                     tracing::info!(ctx, cty, "demo place chest force");
                     chest_ok = true;
@@ -365,36 +368,36 @@ impl TerrariaApp {
             let (sx, sy) = world.spawn_pos();
             player.x = sx;
             player.y = sy;
-            self.survived_night = true;
+            self.play.survived_night = true;
             let _ = player.inv.add(ItemId::COPPER_ORE, 3);
             match save_session(
                 world,
                 player,
-                &self.enemies,
+                &self.play.enemies,
                 SessionExtra {
-                    day_t: self.day_t,
-                    survived_night: self.survived_night,
+                    day_t: self.play.day_t,
+                    survived_night: self.play.survived_night,
                 },
             ) {
                 Ok(p) => tracing::info!(path = %p.display(), "demo save"),
                 Err(e) => tracing::warn!(e, "demo save fail"),
             }
             player.x += 48.0;
-            self.demo_phase = 2;
-            tracing::info!(phase = self.demo_phase, "demo phase -> place done");
+            self.ui.demo_phase = 2;
+            tracing::info!(phase = self.ui.demo_phase, "demo phase -> place done");
             return;
         }
 
         if phase == 2 && t >= 1.8 {
-            self.demo_phase = 3;
+            self.ui.demo_phase = 3;
             self.write_status();
             tracing::info!("demo 完成，退出");
-            self.exit = true;
+            self.ui.exit = true;
         }
     }
 
     pub(crate) fn write_status(&self) {
-        let screen = match self.screen {
+        let screen = match self.ui.screen {
             Screen::Title => "title",
             Screen::CharacterSelect => "character_select",
             Screen::CharacterCreate => "character_create",
@@ -403,18 +406,17 @@ impl TerrariaApp {
             Screen::Playing => "playing",
             Screen::Pause => "pause",
         };
-        let (px, py) = self
-            .player
+        let (px, py) = self.play.player
             .as_ref()
             .map(|p| (p.x, p.y))
             .unwrap_or((0.0, 0.0));
         let line = format!(
             "screen={screen} player=({px:.1},{py:.1}) hp={} enemies={} obj={} craft={} demo={}\n",
-            self.player.as_ref().map(|p| p.hp).unwrap_or(0.0),
-            self.enemies.len(),
+            self.play.player.as_ref().map(|p| p.hp).unwrap_or(0.0),
+            self.play.enemies.len(),
             "-",
-            self.craft_open,
-            self.demo
+            self.play.craft_open,
+            self.ui.demo
         );
         let path = std::env::temp_dir().join("terraria_status.txt");
         let _ = std::fs::write(&path, line);

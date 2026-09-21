@@ -4,11 +4,11 @@
 
 use std::path::PathBuf;
 
-use tr_core::ItemId;
+use tr_types::ItemId;
 
 use crate::enemy::Enemy;
 use crate::player::Player;
-use crate::world::World;
+use tr_world::World;
 
 /// 开发会话快照魔数。禁止使用暗示存档兼容的名称。
 const MAGIC_V3: &str = "TR_DEV_SESSION_V3";

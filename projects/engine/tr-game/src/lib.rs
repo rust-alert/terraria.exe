@@ -13,25 +13,17 @@
 //! 由 `@game-gpt/terraria` → `tr-napi` → 本库。
 
 mod aim;
-mod app;
+mod resources;
+mod runtime;
+mod state;
 mod container;
-mod content_boot;
-mod content_export;
-mod content_items;
-mod content_npcs;
-mod content_recipes;
-mod content_tiles;
 mod craft;
 mod demo;
 mod enemy;
 mod fx;
 mod grapple;
-mod hud;
 mod hud_chrome;
-mod housing;
 mod icons;
-mod install;
-mod lightmap;
 mod npc;
 mod palette;
 mod play;
@@ -39,34 +31,25 @@ mod player;
 mod postprocess;
 mod proof;
 mod save;
-mod screens;
+mod render;
 mod session;
 mod sfx;
-mod sheets;
 mod shop;
-mod sky;
 mod sprite_sheet;
-mod terrain_edges;
-mod tile_frame;
 mod tiles;
 mod title_chrome;
-mod trees;
 mod use_item;
 mod weapon;
-mod wld_load;
-mod world;
-mod world_view;
-mod worldgen;
-mod xnb;
 
 use std::path::{Path, PathBuf};
 
 use spark_engine::run_game;
+use crate::runtime::TerrariaRuntime;
 use spark_renderer::WindowConfig;
 
-use crate::app::TerrariaApp;
-pub use crate::content_boot::{MOD_LOAD_STATUS, ModLoad, load_original_mods};
-pub use crate::content_export::{extract_content, unpack_content};
+use crate::resources::TerrariaState;
+pub use tr_assets::content_boot::{MOD_LOAD_STATUS, ModLoad, load_original_mods};
+pub use tr_assets::content_export::{extract_content, unpack_content};
 
 /// `terraria emulate --path` 的运行参数。
 #[derive(Debug, Clone)]
@@ -130,9 +113,9 @@ pub fn run_emulate(opts: EmulateOptions) -> Result<(), String> {
         "terraria emulate：正版路径已确认"
     );
 
-    let assets = crate::content_boot::boot_content(&opts.original_path)?;
-    let mut host = TerrariaApp::new();
-    host.content_assets = assets;
+    let assets = tr_assets::content_boot::boot_content(&opts.original_path)?;
+    let mut host = TerrariaRuntime::new();
+    host.set_content_assets(assets);
 
     run_game(
         WindowConfig {

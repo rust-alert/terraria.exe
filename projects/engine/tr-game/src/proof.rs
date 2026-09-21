@@ -5,8 +5,8 @@ use spark_image::PixelImage;
 use spark_renderer::{DrawList, TextureId};
 use spark_widget::{label, panel};
 
-use crate::app::TerrariaApp;
-use crate::xnb::RgbaTexture;
+use crate::resources::TerrariaState;
+use tr_assets::xnb::RgbaTexture;
 
 struct Slot {
     tex: TextureId,
@@ -57,34 +57,34 @@ impl ProofGpu {
     }
 }
 
-impl TerrariaApp {
+impl TerrariaState {
     pub(crate) fn paint_boot_frames(&mut self, draw: &mut DrawList) {
-        if !self.proof_gpu.done {
+        if !self.render.proof_gpu.done {
             let images = self.content_assets.boot_frames.clone();
-            self.proof_gpu.upload(draw, &images);
+            self.render.proof_gpu.upload(draw, &images);
         }
-        if self.proof_gpu.slots.is_empty() {
+        if self.render.proof_gpu.slots.is_empty() {
             return;
         }
-        if !self.proof_gpu.logged {
-            self.proof_gpu.logged = true;
+        if !self.render.proof_gpu.logged {
+            self.render.proof_gpu.logged = true;
             tracing::info!(
                 target: "tr.content",
-                n = self.proof_gpu.slots.len(),
+                n = self.render.proof_gpu.slots.len(),
                 "Content 证明贴图已绘制"
             );
         }
 
         let box_px = 112.0;
         let gap = 8.0;
-        let mut widths = Vec::with_capacity(self.proof_gpu.slots.len());
-        for slot in &self.proof_gpu.slots {
+        let mut widths = Vec::with_capacity(self.render.proof_gpu.slots.len());
+        for slot in &self.render.proof_gpu.slots {
             widths.push(fit(slot.w, slot.h, box_px).0);
         }
         let total: f32 = widths.iter().sum::<f32>() + gap * (widths.len().saturating_sub(1)) as f32;
         let panel_w = total + 24.0;
         let panel_h = box_px + 46.0;
-        let x0 = (self.screen_w - panel_w - 16.0).max(8.0);
+        let x0 = (self.view.screen_w - panel_w - 16.0).max(8.0);
         let y0 = 12.0;
         panel(
             draw,
@@ -100,7 +100,7 @@ impl TerrariaApp {
             "Content 贴图",
         );
         let mut x = x0 + 12.0;
-        for slot in &self.proof_gpu.slots {
+        for slot in &self.render.proof_gpu.slots {
             let (dw, dh) = fit(slot.w, slot.h, box_px);
             let y = y0 + 24.0 + (box_px - dh) * 0.5;
             draw.tex_rect(

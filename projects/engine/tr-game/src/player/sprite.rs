@@ -8,7 +8,7 @@ use spark_renderer::DrawList;
 
 use crate::player::{HIT_H, HIT_W, Player};
 use crate::sprite_sheet::{CharacterSheet, SpriteAnchor};
-use crate::world::{TILE, screen_len, screen_of, wrap_delta_x};
+use tr_world::{TILE, screen_len, screen_of, wrap_delta_x};
 
 const SPRITE_W: usize = 11;
 const SPRITE_H: usize = 24;
@@ -73,7 +73,7 @@ impl PlayerAtlas {
         }
     }
 
-    pub fn ensure(&mut self, draw: &mut DrawList, assets: &crate::content_boot::ContentAssets) {
+    pub fn ensure(&mut self, draw: &mut DrawList, assets: &tr_assets::content_boot::ContentAssets) {
         if self.ready {
             return;
         }
@@ -88,13 +88,13 @@ impl PlayerAtlas {
     fn try_upload_vanilla(
         &mut self,
         draw: &mut DrawList,
-        assets: &crate::content_boot::ContentAssets,
+        assets: &tr_assets::content_boot::ContentAssets,
     ) -> bool {
-        let mut by_id: [Option<crate::xnb::RgbaTexture>; 101] = std::array::from_fn(|_| None);
+        let mut by_id: [Option<tr_assets::xnb::RgbaTexture>; 101] = std::array::from_fn(|_| None);
         for &id in REQUIRED_LAYERS {
             if id == 100 {
                 if let Some(path) = find_hair_layer(assets) {
-                    if let Ok(tex) = crate::xnb::decode_texture_file(path) {
+                    if let Ok(tex) = tr_assets::xnb::decode_texture_file(path) {
                         if layer_layout_ok(&tex) {
                             by_id[100] = Some(tex);
                         }
@@ -105,7 +105,7 @@ impl PlayerAtlas {
             let Some(path) = find_player_layer(assets, id) else {
                 continue;
             };
-            let Ok(tex) = crate::xnb::decode_texture_file(path) else {
+            let Ok(tex) = tr_assets::xnb::decode_texture_file(path) else {
                 tracing::warn!(id, path = %path.display(), "玩家图层解码失败");
                 continue;
             };
@@ -607,7 +607,7 @@ fn put(m: &mut [[u8; SPRITE_W]; SPRITE_H], cells: &[(usize, usize, u8)]) {
 }
 
 fn find_player_layer(
-    assets: &crate::content_boot::ContentAssets,
+    assets: &tr_assets::content_boot::ContentAssets,
     id: u8,
 ) -> Option<&std::path::Path> {
     let needle = format!("Player_0_{id}.xnb");
@@ -618,7 +618,7 @@ fn find_player_layer(
         .map(std::path::PathBuf::as_path)
 }
 
-fn find_hair_layer(assets: &crate::content_boot::ContentAssets) -> Option<&std::path::Path> {
+fn find_hair_layer(assets: &tr_assets::content_boot::ContentAssets) -> Option<&std::path::Path> {
     assets
         .player_sheets
         .iter()
@@ -627,7 +627,7 @@ fn find_hair_layer(assets: &crate::content_boot::ContentAssets) -> Option<&std::
 }
 
 /// 竖条 `40×N`，或 1.4.5 躯干/臂网格 `360×224`（9×4 的 `40×56`）。
-fn layer_layout_ok(tex: &crate::xnb::RgbaTexture) -> bool {
+fn layer_layout_ok(tex: &tr_assets::xnb::RgbaTexture) -> bool {
     if tex.width == VANILLA_CELL_W && tex.height >= VANILLA_CELL_H {
         return true;
     }
@@ -653,7 +653,7 @@ fn composite_cell(part: CompositePart) -> (u32, u32) {
     (col * VANILLA_CELL_W, row * VANILLA_CELL_H)
 }
 
-fn is_grid(tex: &crate::xnb::RgbaTexture) -> bool {
+fn is_grid(tex: &tr_assets::xnb::RgbaTexture) -> bool {
     tex.width == GRID_SHEET_W && tex.height == GRID_SHEET_H
 }
 
@@ -687,7 +687,7 @@ fn vanilla_body_row(anim: i32, rows: u32) -> u32 {
 
 fn layer_src_origin(
     id: u8,
-    tex: &crate::xnb::RgbaTexture,
+    tex: &tr_assets::xnb::RgbaTexture,
     body: u32,
     leg: u32,
 ) -> (u32, u32) {
@@ -706,7 +706,7 @@ fn layer_src_origin(
 
 /// 静立臂格。网格第 0、1 列是空的，臂从第 2 列起。
 /// 第 4 列后臂横跨身体、前手在右侧，前后必须用同一列。
-fn arm_cell(tex: &Option<crate::xnb::RgbaTexture>) -> (u32, u32) {
+fn arm_cell(tex: &Option<tr_assets::xnb::RgbaTexture>) -> (u32, u32) {
     const STANDING_COL: u32 = 4;
     let Some(tex) = tex.as_ref() else {
         return (STANDING_COL * VANILLA_CELL_W, 0);
@@ -719,7 +719,7 @@ fn arm_cell(tex: &Option<crate::xnb::RgbaTexture>) -> (u32, u32) {
 }
 
 fn grid_or_strip(
-    tex: &Option<crate::xnb::RgbaTexture>,
+    tex: &Option<tr_assets::xnb::RgbaTexture>,
     grid_cell: (u32, u32),
     body: u32,
 ) -> (u32, u32) {
@@ -735,7 +735,7 @@ fn grid_or_strip(
 }
 
 fn torso_or_strip(
-    tex: &Option<crate::xnb::RgbaTexture>,
+    tex: &Option<tr_assets::xnb::RgbaTexture>,
     torso: (u32, u32),
     body: u32,
 ) -> (u32, u32) {
@@ -751,7 +751,7 @@ fn torso_or_strip(
 }
 
 fn shoulder_or_strip(
-    tex: &Option<crate::xnb::RgbaTexture>,
+    tex: &Option<tr_assets::xnb::RgbaTexture>,
     shoulder: (u32, u32),
     body: u32,
 ) -> (u32, u32) {
@@ -794,7 +794,7 @@ fn blit_layer_cell(
     dst: &mut [u8],
     dst_w: u32,
     dst_x0: u32,
-    src: &crate::xnb::RgbaTexture,
+    src: &tr_assets::xnb::RgbaTexture,
     src_x0: u32,
     src_y0: u32,
     tint: Color,
@@ -847,7 +847,7 @@ fn blit_layer_frame(
     dst: &mut [u8],
     dst_w: u32,
     dst_x0: u32,
-    src: &crate::xnb::RgbaTexture,
+    src: &tr_assets::xnb::RgbaTexture,
     src_row: u32,
     tint: Color,
 ) {
@@ -894,7 +894,7 @@ mod tests {
             src_rgba[o + 2] = 255;
             src_rgba[o + 3] = 255;
         }
-        let src = crate::xnb::RgbaTexture {
+        let src = tr_assets::xnb::RgbaTexture {
             name: "t".into(),
             width: VANILLA_CELL_W,
             height: VANILLA_CELL_H,

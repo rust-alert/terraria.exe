@@ -5,7 +5,7 @@
 use spark_core::Rect;
 use spark_renderer::TextureId;
 
-use crate::world::screen_len;
+use tr_world::screen_len;
 
 /// 图集内帧的排列方向。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

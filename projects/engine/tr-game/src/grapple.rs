@@ -1,11 +1,14 @@
 //! 钩爪：发射 → 挂点 → 牵引。
 
+
+use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
+
 use spark_core::{Color, Rect};
 use spark_renderer::DrawList;
-use tr_core::ItemId;
+use tr_types::ItemId;
 
 use crate::player::Player;
-use crate::world::{TILE, World, screen_of, wrap_delta_x};
+use tr_world::{TILE, World, screen_of, wrap_delta_x};
 
 const HOOK_SPEED: f32 = TILE * 38.0;
 const MAX_LEN: f32 = TILE * 18.0;

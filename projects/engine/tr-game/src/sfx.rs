@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use spark_audio::{AudioBus, PcmAudio, Tone};
 
-use crate::xnb::{PcmSound, decode_sound_file};
+use tr_assets::xnb::{PcmSound, decode_sound_file};
 
 static DIG_ROT: AtomicUsize = AtomicUsize::new(0);
 static TINK_ROT: AtomicUsize = AtomicUsize::new(0);

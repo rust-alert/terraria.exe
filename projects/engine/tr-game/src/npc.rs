@@ -2,12 +2,15 @@
 //!
 //! 图集上传后以 [`CharacterSheet`] 交给绘制侧，帧数 / 单元尺寸 / 锚点不再在 `draw` 里硬猜。
 
+
+use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
+
 use spark_core::{Color, Rect};
 use spark_renderer::DrawList;
 
-use crate::housing::HouseSlot;
+use tr_world::HouseSlot;
 use crate::sprite_sheet::{CharacterSheet, SpriteAnchor};
-use crate::world::{TILE, World, screen_len, screen_of};
+use tr_world::{TILE, World, screen_len, screen_of};
 
 /// 城镇 NPC 种类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,10 +38,10 @@ impl TownKind {
         }
     }
 
-    pub fn npc_id(self) -> tr_core::NpcId {
+    pub fn npc_id(self) -> tr_types::NpcId {
         match self {
-            Self::Guide => tr_core::NpcId::GUIDE,
-            Self::Merchant => tr_core::NpcId::MERCHANT,
+            Self::Guide => tr_types::NpcId::GUIDE,
+            Self::Merchant => tr_types::NpcId::MERCHANT,
         }
     }
 
@@ -97,7 +100,7 @@ impl TownNpc {
     }
 
     /// 用 `.wld` 像素坐标放置已实现的城镇 NPC。
-    pub fn from_wld(rec: &tr_core::WldTownNpc) -> Option<Self> {
+    pub fn from_wld(rec: &tr_world::WldTownNpc) -> Option<Self> {
         let kind = TownKind::from_npc_id(rec.net_id)?;
         Some(Self {
             kind,
@@ -221,7 +224,7 @@ impl NpcAtlas {
         }
     }
 
-    pub fn ensure(&mut self, draw: &mut DrawList, assets: &crate::content_boot::ContentAssets) {
+    pub fn ensure(&mut self, draw: &mut DrawList, assets: &tr_assets::content_boot::ContentAssets) {
         if self.ready {
             return;
         }
@@ -243,19 +246,19 @@ impl NpcAtlas {
         self.zombie = upload_npc_sheet(
             draw,
             assets,
-            tr_core::NpcId::ZOMBIE,
+            tr_types::NpcId::ZOMBIE,
             SpriteAnchor::Feet,
         );
         self.demon_eye = upload_npc_sheet(
             draw,
             assets,
-            tr_core::NpcId::DEMON_EYE,
+            tr_types::NpcId::DEMON_EYE,
             SpriteAnchor::Center,
         );
         self.slime = upload_npc_sheet(
             draw,
             assets,
-            tr_core::NpcId::BLUE_SLIME,
+            tr_types::NpcId::BLUE_SLIME,
             SpriteAnchor::Feet,
         );
 
@@ -291,17 +294,17 @@ impl NpcAtlas {
 
 fn upload_npc_sheet(
     draw: &mut DrawList,
-    assets: &crate::content_boot::ContentAssets,
-    id: tr_core::NpcId,
+    assets: &tr_assets::content_boot::ContentAssets,
+    id: tr_types::NpcId,
     anchor: SpriteAnchor,
 ) -> Option<CharacterSheet> {
-    let file = crate::sheets::npc_file(id)?;
+    let file = tr_assets::sheets::npc_file(id)?;
     let path = assets.npc_sheets.get(&file)?;
-    let tex = crate::xnb::decode_texture_file(path).ok()?;
+    let tex = tr_assets::xnb::decode_texture_file(path).ok()?;
     if tex.width == 0 || tex.height == 0 {
         return None;
     }
-    let frames = crate::sheets::npc_frame_count(id).max(1);
+    let frames = tr_assets::sheets::npc_frame_count(id).max(1);
     let rgba = tex.rgba;
     let w = tex.width;
     let h = tex.height;
@@ -334,7 +337,7 @@ pub fn assign_homes(
             let stand = houses[house_i].stand;
             let kind = npc.kind;
             npc.move_into(house_i, stand);
-            houses[house_i].occupied = Some(kind);
+            houses[house_i].occupied = Some(kind.npc_id());
             return Some(format!("{} 搬进了新房子", kind.label()));
         }
     }
@@ -346,7 +349,7 @@ pub fn assign_homes(
             let stand = houses[house_i].stand;
             let mut m = TownNpc::at_surface(world, TownKind::Merchant, stand.0);
             m.move_into(house_i, stand);
-            houses[house_i].occupied = Some(TownKind::Merchant);
+            houses[house_i].occupied = Some(TownKind::Merchant.npc_id());
             npcs.push(m);
             return Some("商人听说有空房，搬来了".into());
         }

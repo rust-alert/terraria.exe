@@ -5,7 +5,7 @@
 
 use spark_input::{ButtonState, Input, Key};
 
-use crate::world::{SPAWN_TX, TILE, World};
+use tr_world::{SPAWN_TX, TILE, World};
 
 use super::{HIT_H, Player};
 

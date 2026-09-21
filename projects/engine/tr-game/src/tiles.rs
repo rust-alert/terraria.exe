@@ -1,16 +1,19 @@
 //! 方块纹理。图集编号来自内容目录，不按类型常量取号。
 //! 地形块按邻接 framing 从 `Tiles_N` 采样 16 像素格（步长 18）。
 
+
+use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
+
 use std::collections::HashMap;
 use std::path::Path;
 
 use spark_core::{Color, Rect};
 use spark_image::PixelImage;
 use spark_renderer::{DrawList, TextureId};
-use tr_core::{BlockId, WallId};
+use tr_types::{BlockId, WallId};
 
-use crate::tile_frame::{self, CELL, STRIDE, WALL_CELL, WALL_STRIDE};
-use crate::world::World;
+use tr_world::{self, CELL, STRIDE, WALL_CELL, WALL_STRIDE};
+use tr_world::World;
 
 /// 仅无 PNG 时的程序化兜底边长。
 const FALLBACK_CELL: u32 = 32;
@@ -64,7 +67,7 @@ impl TileAtlas {
         }
     }
 
-    pub fn ensure(&mut self, draw: &mut DrawList, assets: &crate::content_boot::ContentAssets) {
+    pub fn ensure(&mut self, draw: &mut DrawList, assets: &tr_assets::content_boot::ContentAssets) {
         if self.ready {
             return;
         }
@@ -150,7 +153,7 @@ impl TileAtlas {
     pub fn ensure_visible(
         &mut self,
         draw: &mut DrawList,
-        assets: &crate::content_boot::ContentAssets,
+        assets: &tr_assets::content_boot::ContentAssets,
         block_ids: impl IntoIterator<Item = u32>,
         wall_ids: impl IntoIterator<Item = u8>,
     ) {
@@ -165,10 +168,10 @@ impl TileAtlas {
     fn upload_registered_sheets(
         &mut self,
         draw: &mut DrawList,
-        assets: &crate::content_boot::ContentAssets,
+        assets: &tr_assets::content_boot::ContentAssets,
     ) -> u32 {
         let mut n = 0u32;
-        let Some(content) = tr_core::try_content() else {
+        let Some(content) = tr_content::try_content() else {
             return n;
         };
         for (_id, def) in content.iter_blocks() {
@@ -185,7 +188,7 @@ impl TileAtlas {
     fn upload_registered_wall_sheets(
         &mut self,
         draw: &mut DrawList,
-        assets: &crate::content_boot::ContentAssets,
+        assets: &tr_assets::content_boot::ContentAssets,
     ) -> u32 {
         let mut n = 0u32;
         for id in [WallId::DIRT, WallId::STONE, WallId::WOOD] {
@@ -199,7 +202,7 @@ impl TileAtlas {
     fn ensure_block_sheet(
         &mut self,
         draw: &mut DrawList,
-        assets: &crate::content_boot::ContentAssets,
+        assets: &tr_assets::content_boot::ContentAssets,
         file_id: u32,
     ) -> bool {
         if self.blocks.contains_key(&file_id) || self.sheets.contains_key(&file_id) {
@@ -208,7 +211,7 @@ impl TileAtlas {
         let Some(path) = assets.tile_sheets.get(&file_id) else {
             return false;
         };
-        let Ok(tex) = crate::xnb::decode_texture_file(path) else {
+        let Ok(tex) = tr_assets::xnb::decode_texture_file(path) else {
             tracing::warn!(file = file_id, "Content 方块图集解码失败");
             return false;
         };
@@ -220,19 +223,19 @@ impl TileAtlas {
         if w < CELL || h < CELL {
             return false;
         }
-        let content = tr_core::try_content();
-        let def = content.and_then(|c| c.block(tr_core::BlockId(file_id)));
+        let content = tr_content::try_content();
+        let def = content.and_then(|c| c.block(tr_types::BlockId(file_id)));
         let framed = def
             .map(|d| d.framed_terrain)
             .unwrap_or(false)
             || (w >= STRIDE * 2 && h >= STRIDE * 2);
         let default_uv = if framed {
-            tile_frame::frame_to_uv(STRIDE as u16, STRIDE as u16, w, h)
-                .or_else(|| tile_frame::frame_to_uv(0, 0, w, h))
+            tr_world::frame_to_uv(STRIDE as u16, STRIDE as u16, w, h)
+                .or_else(|| tr_world::frame_to_uv(0, 0, w, h))
                 .unwrap_or(FULL_UV)
         } else {
             best_cell_uv(&image, file_id == BlockId::GRASS.0).unwrap_or_else(|| {
-                tile_frame::frame_to_uv(0, 0, w, h).unwrap_or(FULL_UV)
+                tr_world::frame_to_uv(0, 0, w, h).unwrap_or(FULL_UV)
             })
         };
         let Some(gpu) = upload_rgba(draw, w, h, image.into_rgba()) else {
@@ -258,7 +261,7 @@ impl TileAtlas {
     fn ensure_wall_sheet(
         &mut self,
         draw: &mut DrawList,
-        assets: &crate::content_boot::ContentAssets,
+        assets: &tr_assets::content_boot::ContentAssets,
         wid: u8,
     ) -> bool {
         if self.walls.contains_key(&wid) || self.wall_sheets.contains_key(&wid) {
@@ -268,7 +271,7 @@ impl TileAtlas {
         let Some(path) = assets.wall_sheets.get(&file_id) else {
             return false;
         };
-        let Ok(tex) = crate::xnb::decode_texture_file(path) else {
+        let Ok(tex) = tr_assets::xnb::decode_texture_file(path) else {
             tracing::warn!(file = file_id, "Content 墙图集解码失败");
             return false;
         };
@@ -280,8 +283,8 @@ impl TileAtlas {
         if w < WALL_CELL || h < WALL_CELL {
             return false;
         }
-        let default_uv = tile_frame::wall_frame_to_uv(WALL_STRIDE as u16, WALL_STRIDE as u16, w, h)
-            .or_else(|| tile_frame::wall_frame_to_uv(0, 0, w, h))
+        let default_uv = tr_world::wall_frame_to_uv(WALL_STRIDE as u16, WALL_STRIDE as u16, w, h)
+            .or_else(|| tr_world::wall_frame_to_uv(0, 0, w, h))
             .unwrap_or(FULL_UV);
         let Some(gpu) = upload_rgba(draw, w, h, image.into_rgba()) else {
             return false;
@@ -320,7 +323,7 @@ impl TileAtlas {
             if fx < 0 || fy < 0 {
                 return None;
             }
-            let uv = tile_frame::frame_to_uv(fx as u16, fy as u16, meta.w, meta.h)?;
+            let uv = tr_world::frame_to_uv(fx as u16, fy as u16, meta.w, meta.h)?;
             return Some(TileView { tex: meta.tex, uv });
         }
         self.block(id)
@@ -334,7 +337,7 @@ impl TileAtlas {
         };
         match world.frame(tx, ty) {
             Some((fx, fy)) if fx >= 0 && fy >= 0 => {
-                tile_frame::frame_to_uv(fx as u16, fy as u16, meta.w, meta.h).is_none()
+                tr_world::frame_to_uv(fx as u16, fy as u16, meta.w, meta.h).is_none()
             }
             _ => true,
         }
@@ -362,7 +365,7 @@ impl TileAtlas {
             if fx < 0 || fy < 0 {
                 return None;
             }
-            let uv = tile_frame::wall_frame_to_uv(fx as u16, fy as u16, meta.w, meta.h)
+            let uv = tr_world::wall_frame_to_uv(fx as u16, fy as u16, meta.w, meta.h)
                 .unwrap_or(meta.default_uv);
             return Some(TileView { tex: meta.tex, uv });
         }
@@ -447,7 +450,7 @@ fn best_cell_uv(image: &PixelImage, grass: bool) -> Option<Rect> {
         return sprite.uv(image).ok();
     }
     // 评分没命中也取左上 16×16：正版家具图集第一帧就在原点。
-    tile_frame::frame_to_uv(0, 0, w, h)
+    tr_world::frame_to_uv(0, 0, w, h)
 }
 
 fn score_cell(image: &PixelImage, x0: u32, y0: u32, cell: u32, grass: bool) -> Option<i32> {
@@ -513,7 +516,7 @@ fn upload_rgba(draw: &mut DrawList, w: u32, h: u32, rgba: Vec<u8>) -> Option<Tex
 }
 
 fn upload_png(draw: &mut DrawList, path: &Path) -> Option<TextureId> {
-    let (w, h, rgba) = crate::content_boot::ContentAssets::load_rgba(path)?;
+    let (w, h, rgba) = tr_assets::content_boot::ContentAssets::load_rgba(path)?;
     upload_rgba(draw, w, h, rgba)
 }
 
@@ -923,7 +926,7 @@ fn pixel_for(id: BlockId, x: u32, y: u32) -> Color {
 #[cfg(test)]
 mod tests {
     use super::{best_cell_uv, sheet_stride};
-    use crate::tile_frame::{CELL, STRIDE};
+    use tr_world::{CELL, STRIDE};
     use spark_image::PixelImage;
 
     #[test]

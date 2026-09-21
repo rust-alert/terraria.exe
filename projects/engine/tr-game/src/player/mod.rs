@@ -2,6 +2,9 @@
 //!
 //! 精灵绘制见 `sprite`；背包见 `inv`；移动见 `movement`。
 
+
+use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
+
 mod inv;
 mod movement;
 mod replay;
@@ -11,11 +14,11 @@ pub use inv::{BAG_POCKET_SLOTS, HOTBAR_LEN, Inventory, ItemStack};
 pub use sprite::PlayerAtlas;
 
 use spark_input::Input;
-use tr_core::{BlockId, DamageHit, ItemId, ResistProfile, resolve_damage};
+use tr_types::{BlockId, DamageHit, ItemId, ResistProfile, resolve_damage};
 
 use crate::craft::{CraftStation, recipes};
 use crate::grapple::Grapple;
-use crate::world::{TILE, World, wrap_delta_x};
+use tr_world::{TILE, World, wrap_delta_x};
 
 pub const HIT_W: f32 = TILE * (20.0 / 16.0);
 pub const HIT_H: f32 = TILE * (42.0 / 16.0);
@@ -264,7 +267,7 @@ impl Player {
                 let bx = world.wrap_tx(tx) as f32 * TILE;
                 let by = ty as f32 * TILE;
                 let (slope, half) = world.shape(tx, ty);
-                let shaped = half || slope != tr_core::SlopeKind::None;
+                let shaped = half || slope != tr_types::SlopeKind::None;
 
                 if dx != 0.0 {
                     if block.is_platform() {
@@ -385,7 +388,7 @@ impl Player {
                     continue;
                 }
                 let (slope, half) = world.shape(tx, ty);
-                if half || slope != tr_core::SlopeKind::None {
+                if half || slope != tr_types::SlopeKind::None {
                     if samples
                         .iter()
                         .any(|&(px, py)| world.tile_solid_at(tx, ty, px, py))

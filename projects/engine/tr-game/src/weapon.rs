@@ -1,12 +1,15 @@
 //! 武器使用：近战已由 `enemy::try_melee`；此处管投射物。
 
+
+use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
+
 use spark_core::{Color, Rect};
 use spark_renderer::DrawList;
-use tr_core::{DamageHit, DamageType, ItemId, WeaponKind, WeaponStats};
+use tr_types::{DamageHit, DamageType, ItemId, WeaponKind, WeaponStats};
 
 use crate::enemy::Enemy;
 use crate::player::Player;
-use crate::world::{TILE, World, screen_len, screen_of, wrap_delta_x};
+use tr_world::{TILE, World, screen_len, screen_of, wrap_delta_x};
 
 #[derive(Debug, Clone)]
 pub struct Projectile {

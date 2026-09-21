@@ -1,11 +1,14 @@
 //! 瞄准格预览：在点击前显示挖/放/交互合法性。
 
+
+use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
+
 use spark_core::{Color, Rect};
 use spark_renderer::DrawList;
-use tr_core::{BlockId, ItemId, WeaponKind};
+use tr_types::{BlockId, ItemId, WeaponKind};
 
 use crate::player::{HIT_H, HIT_W, Player};
-use crate::world::{TILE, World, tile_x_near, wrap_delta_x};
+use tr_world::{TILE, World, tile_x_near, wrap_delta_x};
 
 /// 与挖掘/放置一致的最大交互距离（格）。
 pub const REACH_TILES: f32 = 4.5;

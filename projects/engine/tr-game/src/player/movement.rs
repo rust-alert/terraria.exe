@@ -2,10 +2,13 @@
 //!
 //! 土狼时间与跳跃缓冲已移除：在运动测量基线建立前，只保留落地起跳与松键削峰。
 
+
+use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
+
 use spark_input::{Input, Key};
 
 use crate::grapple;
-use crate::world::{TILE, World};
+use tr_world::{TILE, World};
 
 use super::{HIT_H, HIT_W, Player};
 

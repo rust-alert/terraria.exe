@@ -1,12 +1,15 @@
 //! 统一「使用当前手持物」：左键主用，右键次要用。
 
-use tr_core::{ItemId, WeaponKind};
+
+use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
+
+use tr_types::{ItemId, WeaponKind};
 
 use crate::enemy::{Enemy, try_melee};
 use crate::fx::{DamageFloater, DustParticle};
 use crate::player::Player;
 use crate::weapon;
-use crate::world::World;
+use tr_world::World;
 
 /// 主用结果，供宿主播特效与 toast。
 #[derive(Debug)]

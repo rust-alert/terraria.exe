@@ -1,6 +1,9 @@
 //! 装备（快捷栏 / 护甲）与背包（容量随背包道具变化）。
 
-use tr_core::ItemId;
+
+use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
+
+use tr_types::ItemId;
 
 /// 快捷栏固定格数。
 pub const HOTBAR_LEN: usize = 10;

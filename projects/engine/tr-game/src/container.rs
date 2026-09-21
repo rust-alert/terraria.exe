@@ -1,9 +1,12 @@
 //! 背包 / 箱子光标：左键拿放互换合并，右键拆半或放一，Shift 快速移动。
 
-use tr_core::ItemId;
+
+use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
+
+use tr_types::ItemId;
 
 use crate::player::{HOTBAR_LEN, Inventory, ItemStack};
-use crate::world::World;
+use tr_world::World;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlotRef {

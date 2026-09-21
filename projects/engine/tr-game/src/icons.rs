@@ -7,7 +7,7 @@ use std::path::Path;
 use spark_core::{Color, Rect};
 use spark_image::PixelImage;
 use spark_renderer::{DrawList, TextureId};
-use tr_core::ItemId;
+use tr_types::ItemId;
 
 const FALLBACK_CELL: u32 = 32;
 const FULL_UV: Rect = Rect::new(0.0, 0.0, 1.0, 1.0);
@@ -36,7 +36,7 @@ impl IconAtlas {
     }
 
     /// 首帧上传。优先内容包 PNG（原尺寸），否则程序化占位。
-    pub fn ensure(&mut self, draw: &mut DrawList, assets: &crate::content_boot::ContentAssets) {
+    pub fn ensure(&mut self, draw: &mut DrawList, assets: &tr_assets::content_boot::ContentAssets) {
         if self.ready {
             return;
         }
@@ -70,12 +70,12 @@ impl IconAtlas {
 
 fn sheet_icon(
     draw: &mut DrawList,
-    assets: &crate::content_boot::ContentAssets,
+    assets: &tr_assets::content_boot::ContentAssets,
     id: ItemId,
 ) -> Option<(TextureId, Rect)> {
-    let file_id = crate::sheets::item_file(id)?;
+    let file_id = tr_assets::sheets::item_file(id)?;
     let path = assets.item_sheets.get(&file_id)?;
-    let tex = crate::xnb::decode_texture_file(path).ok()?;
+    let tex = tr_assets::xnb::decode_texture_file(path).ok()?;
     let image = PixelImage::from_rgba8(tex.width, tex.height, tex.rgba).ok()?;
     let uv = icon_frame_uv(&image);
     let gpu = upload_rgba(draw, image.width(), image.height(), image.into_rgba())?;
@@ -103,7 +103,7 @@ fn upload_rgba(draw: &mut DrawList, w: u32, h: u32, rgba: Vec<u8>) -> Option<Tex
 }
 
 fn upload_png(draw: &mut DrawList, path: &Path) -> Option<TextureId> {
-    let (w, h, rgba) = crate::content_boot::ContentAssets::load_rgba(path)?;
+    let (w, h, rgba) = tr_assets::content_boot::ContentAssets::load_rgba(path)?;
     upload_rgba(draw, w, h, rgba)
 }
 

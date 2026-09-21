@@ -5,8 +5,8 @@ use std::path::Path;
 use spark_core::{Color, Rect};
 use spark_renderer::{DrawList, TextureId};
 
-use crate::content_boot::ContentAssets;
-use crate::xnb::decode_texture_file;
+use tr_assets::content_boot::ContentAssets;
+use tr_assets::xnb::decode_texture_file;
 
 /// 标题屏 GPU 贴图缓存。
 #[derive(Debug, Default)]

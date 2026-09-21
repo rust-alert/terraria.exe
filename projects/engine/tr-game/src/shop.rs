@@ -1,6 +1,6 @@
 //! 商人商店：用铜币购买常用物。图标取自 `Item_N`。
 
-use tr_core::ItemId;
+use tr_types::ItemId;
 
 use crate::player::Inventory;
 

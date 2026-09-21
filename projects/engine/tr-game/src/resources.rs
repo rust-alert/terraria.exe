@@ -1,0 +1,223 @@
+//! Terraria 运行时资源（进 `spark_ecs::World::resources`）。
+//!
+//! 宿主是 [`crate::runtime::TerrariaRuntime`]。这里只有游戏状态，没有主循环。
+
+use spark_audio::AudioBus;
+
+use tr_assets::content_boot::ContentAssets;
+use tr_world::{HouseSlot, World};
+
+use crate::enemy::Enemy;
+use crate::fx::{DamageFloater, DustParticle};
+use crate::hud_chrome::HudChrome;
+use crate::icons::IconAtlas;
+use crate::npc::{NpcAtlas, TownNpc};
+use crate::player::{ItemStack, Player, PlayerAtlas};
+use crate::proof::ProofGpu;
+use crate::render::sky::SkyAtlas;
+use crate::render::trees::TreeAtlas;
+use crate::session::GameSession;
+use crate::sfx::SfxBank;
+use crate::tiles::TileAtlas;
+use crate::title_chrome::TitleChrome;
+use crate::weapon::Projectile;
+
+/// 菜单 / 暂停流。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Screen {
+    Title,
+    CharacterSelect,
+    CharacterCreate,
+    WorldSelect,
+    WorldCreate,
+    Playing,
+    Pause,
+}
+
+/// 界面流与进程级开关。
+pub struct UiFlow {
+    pub screen: Screen,
+    pub exit: bool,
+    pub toast: String,
+    pub toast_t: f32,
+    pub title_t: f32,
+    pub demo: bool,
+    pub demo_t: f32,
+    pub demo_phase: u8,
+    pub status_acc: f32,
+    pub debug_hud: bool,
+}
+
+impl Default for UiFlow {
+    fn default() -> Self {
+        Self {
+            screen: Screen::Title,
+            exit: false,
+            toast: String::new(),
+            toast_t: 0.0,
+            title_t: 0.0,
+            demo: false,
+            demo_t: 0.0,
+            demo_phase: 0,
+            status_acc: 0.0,
+            debug_hud: false,
+        }
+    }
+}
+
+/// 窗口与指针。
+pub struct ViewMetrics {
+    pub screen_w: f32,
+    pub screen_h: f32,
+    pub mouse: (f32, f32),
+}
+
+impl Default for ViewMetrics {
+    fn default() -> Self {
+        Self {
+            screen_w: 1280.0,
+            screen_h: 720.0,
+            mouse: (0.0, 0.0),
+        }
+    }
+}
+
+/// 世界相机（像素）。
+pub struct Camera {
+    pub x: f32,
+    pub y: f32,
+}
+
+impl Default for Camera {
+    fn default() -> Self {
+        Self { x: 0.0, y: 0.0 }
+    }
+}
+
+/// 进行中的世界与角色权威状态。
+pub struct PlayBoard {
+    pub world: Option<World>,
+    pub player: Option<Player>,
+    pub enemies: Vec<Enemy>,
+    pub town_npcs: Vec<TownNpc>,
+    pub houses: Vec<HouseSlot>,
+    pub house_flash_t: f32,
+    pub house_query_tiles: Vec<(i32, i32)>,
+    pub house_query_ok: bool,
+    pub day_t: f32,
+    pub survived_night: bool,
+    pub night_warned: bool,
+    pub craft_open: bool,
+    pub bag_open: bool,
+    pub shop_open: bool,
+    pub map_open: bool,
+    pub chest_open: Option<(i32, i32)>,
+    pub projectiles: Vec<Projectile>,
+    pub damage_fx: Vec<DamageFloater>,
+    pub dust_fx: Vec<DustParticle>,
+    pub cursor_stack: Option<ItemStack>,
+}
+
+impl Default for PlayBoard {
+    fn default() -> Self {
+        Self {
+            world: None,
+            player: None,
+            enemies: Vec::new(),
+            town_npcs: Vec::new(),
+            houses: Vec::new(),
+            house_flash_t: 0.0,
+            house_query_tiles: Vec::new(),
+            house_query_ok: false,
+            day_t: 40.0,
+            survived_night: false,
+            night_warned: false,
+            craft_open: false,
+            bag_open: false,
+            shop_open: false,
+            map_open: false,
+            chest_open: None,
+            projectiles: Vec::new(),
+            damage_fx: Vec::new(),
+            dust_fx: Vec::new(),
+            cursor_stack: None,
+        }
+    }
+}
+
+/// GPU / 图集侧（仍由游戏决定画什么；上传走 Spark DrawList）。
+pub struct RenderKit {
+    pub icon_atlas: IconAtlas,
+    pub hud_chrome: HudChrome,
+    pub title_chrome: TitleChrome,
+    pub tile_atlas: TileAtlas,
+    pub sky_atlas: SkyAtlas,
+    pub tree_atlas: TreeAtlas,
+    pub player_atlas: PlayerAtlas,
+    pub npc_atlas: NpcAtlas,
+    pub proof_gpu: ProofGpu,
+}
+
+impl Default for RenderKit {
+    fn default() -> Self {
+        Self {
+            icon_atlas: IconAtlas::new(),
+            hud_chrome: HudChrome::new(),
+            title_chrome: TitleChrome::new(),
+            tile_atlas: TileAtlas::new(),
+            sky_atlas: SkyAtlas::new(),
+            tree_atlas: TreeAtlas::new(),
+            player_atlas: PlayerAtlas::new(),
+            npc_atlas: NpcAtlas::new(),
+            proof_gpu: ProofGpu::new(),
+        }
+    }
+}
+
+/// 音频。
+pub struct AudioKit {
+    pub audio: AudioBus,
+    pub sfx: SfxBank,
+}
+
+impl Default for AudioKit {
+    fn default() -> Self {
+        Self {
+            audio: AudioBus::try_open(),
+            sfx: SfxBank::new(),
+        }
+    }
+}
+
+/// 聚合资源：本帧系统可整体取出，避免资源表多重借用。
+///
+/// 字段已按职责分组。宿主不得再把这些塞回自己的 struct。
+pub struct TerrariaState {
+    pub ui: UiFlow,
+    pub view: ViewMetrics,
+    pub camera: Camera,
+    pub play: PlayBoard,
+    pub render: RenderKit,
+    pub audio: AudioKit,
+    pub session: GameSession,
+    pub content_assets: ContentAssets,
+}
+
+impl TerrariaState {
+    pub fn new() -> Self {
+        Self {
+            ui: UiFlow::default(),
+            view: ViewMetrics::default(),
+            camera: Camera::default(),
+            play: PlayBoard::default(),
+            render: RenderKit::default(),
+            audio: AudioKit::default(),
+            session: GameSession::default(),
+            content_assets: ContentAssets::empty(),
+        }
+    }
+}
+
+// GameHost 帧循环单线程持有；AudioBus 内部裸指针不跨线程分享。
+unsafe impl Send for AudioKit {}
+unsafe impl Sync for AudioKit {}

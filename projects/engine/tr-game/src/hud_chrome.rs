@@ -6,7 +6,7 @@ use std::path::Path;
 use spark_core::{Color, Rect};
 use spark_renderer::{DrawList, TextureId};
 
-use crate::xnb::decode_texture_file;
+use tr_assets::xnb::decode_texture_file;
 
 /// 已上传的 HUD 铬件纹理。
 #[derive(Debug, Default)]
@@ -22,7 +22,7 @@ impl HudChrome {
         Self::default()
     }
 
-    pub fn ensure(&mut self, draw: &mut DrawList, assets: &crate::content_boot::ContentAssets) {
+    pub fn ensure(&mut self, draw: &mut DrawList, assets: &tr_assets::content_boot::ContentAssets) {
         if self.ready {
             return;
         }

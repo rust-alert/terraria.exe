@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use spark_input::{Input, Key};
-use tr_core::{PlrSummary, load_plr_summary};
+use tr_world::{PlrSummary, load_plr_summary};
 
 /// 正版玩家存档条目（`.plr`）。
 #[derive(Debug, Clone, PartialEq, Eq)]

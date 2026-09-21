@@ -1,6 +1,6 @@
 //! 制作查询。配方行来自内容注册表，不在本文件维护平行数组。
 
-use tr_core::{RecipeDef, RecipeStation, try_content};
+use tr_content::{RecipeDef, RecipeStation, try_content};
 
 /// 制作站（与 [`RecipeStation`] 同义，留给界面层使用）。
 pub type CraftStation = RecipeStation;
