@@ -43,11 +43,9 @@ mod weapon;
 
 use std::path::{Path, PathBuf};
 
-use spark_engine::run_game;
-use crate::runtime::TerrariaRuntime;
+use spark_engine::run_ecs_game;
 use spark_renderer::WindowConfig;
 
-use crate::resources::TerrariaState;
 pub use tr_assets::content_boot::{MOD_LOAD_STATUS, ModLoad, load_original_mods};
 pub use tr_assets::content_export::{extract_content, unpack_content};
 
@@ -114,10 +112,9 @@ pub fn run_emulate(opts: EmulateOptions) -> Result<(), String> {
     );
 
     let assets = tr_assets::content_boot::boot_content(&opts.original_path)?;
-    let mut host = TerrariaRuntime::new();
-    host.set_content_assets(assets);
+    let host = crate::runtime::build_host(assets);
 
-    run_game(
+    run_ecs_game(
         WindowConfig {
             title: "Terraria".into(),
             width: 1280,
