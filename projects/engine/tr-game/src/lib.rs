@@ -40,6 +40,7 @@ mod postprocess;
 mod proof;
 mod save;
 mod screens;
+mod session;
 mod sfx;
 mod sheets;
 mod shop;
@@ -48,9 +49,11 @@ mod sprite_sheet;
 mod terrain_edges;
 mod tile_frame;
 mod tiles;
+mod title_chrome;
 mod trees;
 mod use_item;
 mod weapon;
+mod wld_load;
 mod world;
 mod world_view;
 mod worldgen;
@@ -133,10 +136,10 @@ pub fn run_emulate(opts: EmulateOptions) -> Result<(), String> {
 
     run_game(
         WindowConfig {
-            title: "Terraria (Rust rewrite)".into(),
+            title: "Terraria".into(),
             width: 1280,
             height: 720,
-            clear_color: [0.04, 0.07, 0.14, 1.0],
+            clear_color: [0.12, 0.05, 0.18, 1.0],
         },
         host,
     )

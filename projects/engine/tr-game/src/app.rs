@@ -14,9 +14,11 @@ use crate::icons::IconAtlas;
 use crate::npc::{NpcAtlas, TownNpc, spawn_guide};
 use crate::player::{ItemStack, Player, PlayerAtlas};
 use crate::proof::ProofGpu;
+use crate::session::GameSession;
 use crate::sfx::SfxBank;
 use crate::sky::SkyAtlas;
 use crate::tiles::TileAtlas;
+use crate::title_chrome::TitleChrome;
 use crate::trees::TreeAtlas;
 use crate::weapon::Projectile;
 use crate::world::{World, view_extent};
@@ -24,7 +26,10 @@ use crate::world::{World, view_extent};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Screen {
     Title,
-    NewGame,
+    CharacterSelect,
+    CharacterCreate,
+    WorldSelect,
+    WorldCreate,
     Playing,
     Pause,
 }
@@ -84,6 +89,10 @@ pub struct TerrariaApp {
     pub(crate) icon_atlas: IconAtlas,
     /// Content HUD 铬件（心 / 魔力 / 槽底）。
     pub(crate) hud_chrome: HudChrome,
+    /// 标题根菜单铬件（Logo / 远景 / 指针）。
+    pub(crate) title_chrome: TitleChrome,
+    /// 标题屏动画时间（秒）。
+    pub(crate) title_t: f32,
     /// 世界瓦片图集。
     pub(crate) tile_atlas: TileAtlas,
     /// 天空视差贴图层（PNG 优先）。
@@ -104,6 +113,8 @@ pub struct TerrariaApp {
     pub(crate) proof_gpu: ProofGpu,
     /// 鼠标拖着的物品堆（背包/箱子光标）。
     pub(crate) cursor_stack: Option<ItemStack>,
+    /// 进程内角色 / 世界列表（不写 `.plr` / `.wld`）。
+    pub(crate) session: GameSession,
 }
 
 impl TerrariaApp {
@@ -144,6 +155,8 @@ impl TerrariaApp {
             debug_hud: false,
             icon_atlas: IconAtlas::new(),
             hud_chrome: HudChrome::new(),
+            title_chrome: TitleChrome::new(),
+            title_t: 0.0,
             tile_atlas: TileAtlas::new(),
             sky_atlas: SkyAtlas::new(),
             tree_atlas: TreeAtlas::new(),
@@ -154,33 +167,129 @@ impl TerrariaApp {
             content_assets: ContentAssets::empty(),
             proof_gpu: ProofGpu::new(),
             cursor_stack: None,
+            session: GameSession::default(),
         }
     }
 
     /// 无驱动竖切：移动 / 挖掘 / 放置后写状态文件并退出。
     pub fn boot_demo(&mut self) {
         self.demo = true;
+        if let Err(e) = self.session.ensure_demo_defaults() {
+            tracing::error!(%e, "demo 无法从正版存档选角/选世界");
+            self.set_toast(e);
+            return;
+        }
         self.start_game();
     }
 
+    /// 清掉进行中的世界，保留会话角色/世界列表。
+    pub(crate) fn clear_play_session(&mut self) {
+        self.world = None;
+        self.player = None;
+        self.enemies.clear();
+        self.town_npcs.clear();
+        self.houses.clear();
+        self.house_flash_t = 0.0;
+        self.house_query_tiles.clear();
+        self.house_query_ok = false;
+        self.craft_open = false;
+        self.bag_open = false;
+        self.shop_open = false;
+        self.map_open = false;
+        self.chest_open = None;
+        self.cursor_stack = None;
+        self.projectiles.clear();
+        self.damage_fx.clear();
+        self.dust_fx.clear();
+    }
+
     pub(crate) fn start_game(&mut self) {
-        let world = World::generate(0xA57A_C2AF);
+        let Some(character) = self.session.current_character().cloned() else {
+            self.set_toast("请先选择角色");
+            return;
+        };
+        let Some(world_entry) = self.session.current_world().cloned() else {
+            self.set_toast("请先选择世界");
+            return;
+        };
+        let wld_path = world_entry.path.clone();
+        let loaded = match crate::wld_load::load_world_from_wld(&wld_path) {
+            Ok(v) => v,
+            Err(e) => {
+                self.set_toast(format!("读取世界失败：{e}"));
+                tracing::error!(error = %e, path = %wld_path.display(), "正版 .wld 读入失败");
+                return;
+            }
+        };
+        let crate::wld_load::LoadedWld {
+            world,
+            props,
+            town_npcs: wld_npcs,
+        } = loaded;
+        let world_name = if props.title.is_empty() {
+            world_entry.name.clone()
+        } else {
+            props.title.clone()
+        };
+        let char_name = character.name.clone();
         let (sx, sy) = world.spawn_pos();
         let mut enemies = Vec::new();
         spawn_surface_slimes(&world, &mut enemies);
         self.player = Some(Player::new(sx, sy));
         if let Some(p) = self.player.as_mut() {
-            let _ = p.inv.add(ItemId::CLOTH_BAG, 1);
-            let _ = p.inv.add(ItemId::WOOD, 8);
-            let _ = p.inv.add(ItemId::DIRT, 12);
-            let _ = p.inv.add(ItemId::TORCH, 4);
-            p.select_item(ItemId::WOOD);
+            let loadout = tr_core::load_plr_loadout(&character.path).ok();
+            if let Some(load) = loadout.as_ref() {
+                let sum = &load.summary;
+                p.max_hp = sum.max_life.max(1) as f32;
+                p.hp = (sum.life as f32).clamp(1.0, p.max_hp);
+                p.max_mp = sum.max_mana.max(0) as f32;
+                p.mp = (sum.mana as f32).clamp(0.0, p.max_mp);
+                p.inv.clear();
+                let mut sel = None;
+                for (i, slot) in load.inventory.iter().take(50).enumerate() {
+                    let Some(id) = ItemId::from_net_id(slot.net_id) else {
+                        continue;
+                    };
+                    let stack = crate::player::ItemStack::new(id, slot.stack.max(1) as u32);
+                    if i < crate::player::HOTBAR_LEN {
+                        p.inv.hotbar[i] = Some(stack);
+                        if sel.is_none() {
+                            sel = Some(i);
+                        }
+                    } else {
+                        let _ = p.inv.add(id, slot.stack.max(1) as u32);
+                    }
+                }
+                if let Some(i) = sel {
+                    p.inv.hotbar_sel = i;
+                }
+            }
+            // 若存档快捷栏没有镐，补一把铜镐以免卡开局。
+            let has_pick = p.inv.hotbar.iter().flatten().any(|s| s.id.mine_power().is_some())
+                || p.inv.bag.iter().flatten().any(|s| s.id.mine_power().is_some());
+            if !has_pick {
+                let _ = p.inv.add(ItemId::COPPER_PICK, 1);
+            }
+            if p.inv.hotbar.iter().all(|s| s.is_none()) {
+                let _ = p.inv.add(ItemId::COPPER_PICK, 1);
+                let _ = p.inv.add(ItemId::TORCH, 4);
+            }
         }
         self.cam_x = sx - view_extent(1280.0) * 0.5;
         self.cam_y = sy - view_extent(720.0) * 0.5;
+        self.day_t = tr_core::day_t_from_wld(props.time, props.day_time);
         self.world = Some(world);
         self.enemies = enemies;
-        self.town_npcs = vec![spawn_guide(self.world.as_ref().unwrap())];
+        let mut town = Vec::new();
+        for rec in &wld_npcs {
+            if let Some(npc) = TownNpc::from_wld(rec) {
+                town.push(npc);
+            }
+        }
+        if town.is_empty() {
+            town.push(spawn_guide(self.world.as_ref().unwrap()));
+        }
+        self.town_npcs = town;
         self.houses.clear();
         self.house_flash_t = 0.0;
         self.house_query_tiles.clear();
@@ -197,13 +306,77 @@ impl TerrariaApp {
         self.damage_fx.clear();
         self.dust_fx.clear();
         self.screen = Screen::Playing;
-        self.set_toast("向导在附近。工作台做木墙，封闭房间铺墙+火把+床，按 H 查询房屋。");
-        tracing::info!(x = sx, y = sy, n_enemy = self.enemies.len(), "进入地表");
+        let npc_hint = if wld_npcs.is_empty() {
+            "向导在附近".to_string()
+        } else {
+            format!("已载入 {} 名城镇 NPC", self.town_npcs.len())
+        };
+        self.set_toast(format!(
+            "{char_name} · {world_name}（{}×{}）。{npc_hint}。Esc 开背包。",
+            self.world.as_ref().map(|w| w.width()).unwrap_or(0),
+            self.world.as_ref().map(|w| w.height()).unwrap_or(0),
+        ));
+        tracing::info!(
+            x = sx,
+            y = sy,
+            width = self.world.as_ref().map(|w| w.width()).unwrap_or(0),
+            height = self.world.as_ref().map(|w| w.height()).unwrap_or(0),
+            character = %char_name,
+            character_path = %character.path.display(),
+            world = %world_name,
+            world_path = %wld_path.display(),
+            n_enemy = self.enemies.len(),
+            "选角选世界后进入"
+        );
     }
 
     pub(crate) fn set_toast(&mut self, msg: impl Into<String>) {
         self.toast = msg.into();
         self.toast_t = 4.5;
+    }
+
+    /// 镜头视口：补邻接帧 + 按需挂图集。绘制本身已只扫视口，这里同样禁止全图。
+    fn prepare_viewport_tiles(&mut self, draw: &mut DrawList) {
+        let sw = self.screen_w;
+        let sh = self.screen_h;
+        let view_w = view_extent(sw);
+        let view_h = view_extent(sh);
+        let pad = 2;
+        let x0 = (self.cam_x / crate::world::TILE).floor() as i32 - pad;
+        let y0 = (self.cam_y / crate::world::TILE).floor() as i32 - pad;
+        let x1 = ((self.cam_x + view_w) / crate::world::TILE).ceil() as i32 + pad;
+        let y1 = ((self.cam_y + view_h) / crate::world::TILE).ceil() as i32 + pad;
+
+        let mut block_ids = Vec::new();
+        let mut wall_ids = Vec::new();
+        if let Some(world) = self.world.as_mut() {
+            crate::tile_frame::stamp_region(world, x0, y0, x1, y1);
+            let tx0 = x0.max(0);
+            let tx1 = x1.min(world.width() - 1);
+            for tx in tx0..=tx1 {
+                crate::trees::stamp_column(world, tx);
+            }
+            let ty0 = y0.max(0);
+            let ty1 = y1.min(world.height() - 1);
+            for ty in ty0..=ty1 {
+                for tx in tx0..=tx1 {
+                    let id = world.get(tx, ty);
+                    if id != tr_core::BlockId::AIR && !id.is_fluid() {
+                        block_ids.push(id.0);
+                    }
+                    let wall = world.get_wall(tx, ty);
+                    if wall != tr_core::WallId::NONE {
+                        wall_ids.push(wall.0);
+                    }
+                }
+            }
+        }
+        block_ids.sort_unstable();
+        block_ids.dedup();
+        wall_ids.sort_unstable();
+        wall_ids.dedup();
+        self.tile_atlas
+            .ensure_visible(draw, &self.content_assets, block_ids, wall_ids);
     }
 }
 
@@ -212,9 +385,18 @@ impl GameHost for TerrariaApp {
         self.screen_w = frame.screen_w;
         self.screen_h = frame.screen_h;
         self.mouse = frame.input.mouse_pos();
+        if !matches!(self.screen, Screen::Playing) && self.toast_t > 0.0 {
+            self.toast_t = (self.toast_t - frame.dt).max(0.0);
+        }
+        if !matches!(self.screen, Screen::Playing | Screen::Pause) {
+            self.title_t += frame.dt;
+        }
         match self.screen {
             Screen::Title => self.ui_title(frame.input),
-            Screen::NewGame => self.ui_new_game(frame.input),
+            Screen::CharacterSelect => self.ui_character_select(frame.input),
+            Screen::CharacterCreate => self.ui_character_create(frame.input),
+            Screen::WorldSelect => self.ui_world_select(frame.input),
+            Screen::WorldCreate => self.ui_world_create(frame.input),
             Screen::Playing => self.update_playing(frame),
             Screen::Pause => {
                 if frame.input.key_pressed(Key::Escape) {
@@ -227,8 +409,26 @@ impl GameHost for TerrariaApp {
 
     fn draw(&mut self, draw: &mut DrawList) {
         match self.screen {
-            Screen::Title => self.paint_title(draw),
-            Screen::NewGame => self.paint_new_game(draw),
+            Screen::Title => {
+                self.title_chrome.ensure(draw, &self.content_assets);
+                self.paint_title(draw);
+            }
+            Screen::CharacterSelect => {
+                self.title_chrome.ensure(draw, &self.content_assets);
+                self.paint_character_select(draw);
+            }
+            Screen::CharacterCreate => {
+                self.title_chrome.ensure(draw, &self.content_assets);
+                self.paint_character_create(draw);
+            }
+            Screen::WorldSelect => {
+                self.title_chrome.ensure(draw, &self.content_assets);
+                self.paint_world_select(draw);
+            }
+            Screen::WorldCreate => {
+                self.title_chrome.ensure(draw, &self.content_assets);
+                self.paint_world_create(draw);
+            }
             Screen::Playing => {
                 self.icon_atlas.ensure(draw, &self.content_assets);
                 self.hud_chrome.ensure(draw, &self.content_assets);
@@ -241,6 +441,7 @@ impl GameHost for TerrariaApp {
                 if let Some(root) = self.content_assets.install_root.as_ref() {
                     self.sfx.ensure(root);
                 }
+                self.prepare_viewport_tiles(draw);
                 draw.begin_world();
                 self.draw_world(draw);
                 draw.begin_hud();
@@ -261,6 +462,7 @@ impl GameHost for TerrariaApp {
                 if let Some(root) = self.content_assets.install_root.as_ref() {
                     self.sfx.ensure(root);
                 }
+                self.prepare_viewport_tiles(draw);
                 draw.begin_world();
                 self.draw_world(draw);
                 draw.begin_hud();

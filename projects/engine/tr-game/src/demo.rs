@@ -396,7 +396,10 @@ impl TerrariaApp {
     pub(crate) fn write_status(&self) {
         let screen = match self.screen {
             Screen::Title => "title",
-            Screen::NewGame => "new_game",
+            Screen::CharacterSelect => "character_select",
+            Screen::CharacterCreate => "character_create",
+            Screen::WorldSelect => "world_select",
+            Screen::WorldCreate => "world_create",
             Screen::Playing => "playing",
             Screen::Pause => "pause",
         };
