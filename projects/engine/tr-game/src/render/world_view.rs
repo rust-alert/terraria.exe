@@ -1,12 +1,16 @@
 //! 世界与角色绘制（含遮挡光照）。
 
+
+use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
+
 use spark_core::{Color, Rect};
 use spark_renderer::DrawList;
-use tr_core::{BiomeId, BlockId, ItemId};
+use tr_types::{BlockId, ItemId};
+use tr_world::BiomeId;
 
-use crate::app::TerrariaApp;
-use crate::lightmap::{LightMap, LightSample};
-use crate::world::{
+use crate::resources::TerrariaState;
+use tr_world::{LightMap, LightSample};
+use tr_world::{
     TILE, World, screen_len, screen_of, view_extent, wrap_delta_x,
 };
 
@@ -78,7 +82,7 @@ fn shaped_tile_quads(
     sy: f32,
     tile_px: f32,
     uv: Rect,
-    slope: tr_core::SlopeKind,
+    slope: tr_types::SlopeKind,
     half: bool,
 ) -> Vec<(Rect, Rect)> {
     if half {
@@ -90,8 +94,8 @@ fn shaped_tile_quads(
     // 细条近似斜边；条数越多越接近正版对角线。
     let strips = 8;
     match slope {
-        tr_core::SlopeKind::None => vec![(Rect::new(sx, sy, tile_px, tile_px), uv)],
-        tr_core::SlopeKind::TopRight => {
+        tr_types::SlopeKind::None => vec![(Rect::new(sx, sy, tile_px, tile_px), uv)],
+        tr_types::SlopeKind::TopRight => {
             // 实心 ly >= lx：每行从左画到对角线。
             (0..strips)
                 .map(|i| {
@@ -106,7 +110,7 @@ fn shaped_tile_quads(
                 })
                 .collect()
         }
-        tr_core::SlopeKind::TopLeft => {
+        tr_types::SlopeKind::TopLeft => {
             // 实心 ly >= TILE-lx：每行从对角线画到右。
             (0..strips)
                 .map(|i| {
@@ -132,7 +136,7 @@ fn shaped_tile_quads(
                 })
                 .collect()
         }
-        tr_core::SlopeKind::BottomLeft => {
+        tr_types::SlopeKind::BottomLeft => {
             // 实心 ly <= lx：上宽下窄，左侧空。
             (0..strips)
                 .map(|i| {
@@ -158,7 +162,7 @@ fn shaped_tile_quads(
                 })
                 .collect()
         }
-        tr_core::SlopeKind::BottomRight => {
+        tr_types::SlopeKind::BottomRight => {
             // 实心 ly <= TILE-lx：上宽下窄，右侧空。
             (0..strips)
                 .map(|i| {
@@ -346,7 +350,7 @@ fn paint_interactable_accents(
                 );
             }
         }
-        Some(tr_core::InteractKind::CraftStation(tr_core::RecipeStation::Furnace)) => {
+        Some(tr_content::InteractKind::CraftStation(tr_content::RecipeStation::Furnace)) => {
             let flicker = 0.8 + 0.2 * (day_t * 7.5 + tx as f32 * 0.4).sin();
             let glow = crate::palette::GLOW_FURNACE;
             draw.fill_rect(
@@ -366,7 +370,7 @@ fn paint_interactable_accents(
                 Color::rgba(glow.r, glow.g * 0.6, glow.b * 0.3, 0.25 + 0.15 * flicker),
             );
         }
-        Some(tr_core::InteractKind::Chest) => {
+        Some(tr_content::InteractKind::Chest) => {
             draw.fill_rect(
                 Rect::new(sx + 2.0, sy + TILE * 0.42, TILE - 4.0, 2.0),
                 Color::rgba(0.28, 0.16, 0.08, 0.85),
@@ -376,7 +380,7 @@ fn paint_interactable_accents(
                 Color::rgba(0.92, 0.78, 0.32, 0.9),
             );
         }
-        Some(tr_core::InteractKind::Bed) => {
+        Some(tr_content::InteractKind::Bed) => {
             draw.fill_rect(
                 Rect::new(sx + 2.0, sy + 3.0, TILE * 0.38, TILE * 0.28),
                 Color::rgba(0.92, 0.9, 0.86, 0.85),
@@ -386,7 +390,7 @@ fn paint_interactable_accents(
                 Color::rgba(0.35, 0.18, 0.12, 0.7),
             );
         }
-        Some(tr_core::InteractKind::CraftStation(tr_core::RecipeStation::Workbench)) => {
+        Some(tr_content::InteractKind::CraftStation(tr_content::RecipeStation::Workbench)) => {
             let pulse = 0.5 + 0.5 * (day_t * 2.2 + tx as f32 * 0.2).sin();
             draw.fill_rect(
                 Rect::new(sx + TILE * 0.18, sy + TILE * 0.22, TILE * 0.28, 3.0),
@@ -786,42 +790,42 @@ fn paint_swing_arc(draw: &mut DrawList, player: &crate::player::Player, cam_x: f
     }
 }
 
-impl TerrariaApp {
+impl TerrariaState {
     pub(crate) fn draw_world(&self, draw: &mut DrawList) {
-        let sw = self.screen_w;
-        let sh = self.screen_h;
-        let Some(world) = self.world.as_ref() else {
+        let sw = self.view.screen_w;
+        let sh = self.view.screen_h;
+        let Some(world) = self.play.world.as_ref() else {
             return;
         };
-        let Some(player) = self.player.as_ref() else {
+        let Some(player) = self.play.player.as_ref() else {
             return;
         };
 
-        let phase = self.day_t / 180.0;
+        let phase = self.play.day_t / 180.0;
         let dayness = dayness_from_phase(phase);
         let sky_amb = sky_ambient(dayness);
         let ptx = world.wrap_tx(((player.x + crate::player::HIT_W * 0.5) / TILE).floor() as i32);
         let pty = (player.y / TILE).floor() as i32;
         let biome = world.biome_at_xy(ptx, pty);
-        crate::sky::paint_sky_parallax(
+        crate::render::sky::paint_sky_parallax(
             draw,
-            &self.sky_atlas,
+            &self.render.sky_atlas,
             sw,
             sh,
-            self.cam_x,
-            self.cam_y,
+            self.camera.x,
+            self.camera.y,
             dayness,
             biome,
         );
-        paint_biome_backdrop(draw, world, sw, sh, self.cam_x, self.cam_y, dayness);
+        paint_biome_backdrop(draw, world, sw, sh, self.camera.x, self.camera.y, dayness);
 
         let view_w = view_extent(sw);
         let view_h = view_extent(sh);
         let tile_px = screen_len(TILE);
-        let x0 = (self.cam_x / TILE).floor() as i32 - 1;
-        let y0 = (self.cam_y / TILE).floor() as i32 - 1;
-        let x1 = ((self.cam_x + view_w) / TILE).ceil() as i32 + 1;
-        let y1 = ((self.cam_y + view_h) / TILE).ceil() as i32 + 1;
+        let x0 = (self.camera.x / TILE).floor() as i32 - 1;
+        let y0 = (self.camera.y / TILE).floor() as i32 - 1;
+        let x1 = ((self.camera.x + view_w) / TILE).ceil() as i32 + 1;
+        let y1 = ((self.camera.y + view_h) / TILE).ceil() as i32 + 1;
         let lights = collect_lights(world, x0, y0, x1, y1);
         let lmap = LightMap::build(world, x0, y0, x1, y1, sky_amb, dayness);
 
@@ -829,27 +833,27 @@ impl TerrariaApp {
         for ty in y0..=y1 {
             for tx in x0..=x1 {
                 let wall = world.get_wall(tx, ty);
-                if wall == tr_core::WallId::NONE {
+                if wall == tr_types::WallId::NONE {
                     continue;
                 }
                 let (r, g, b) = wall.color().unwrap_or((0.30, 0.30, 0.34));
                 let light = lmap.sample(tx, ty);
-                let sx = screen_of(tx as f32 * TILE, self.cam_x);
-                let sy = screen_of(ty as f32 * TILE, self.cam_y);
-                if let Some(view) = self.tile_atlas.wall_framed(world, tx, ty) {
+                let sx = screen_of(tx as f32 * TILE, self.camera.x);
+                let sy = screen_of(ty as f32 * TILE, self.camera.y);
+                if let Some(view) = self.render.tile_atlas.wall_framed(world, tx, ty) {
                     draw.tex_rect(
                         view.tex,
                         Rect::new(sx, sy, tile_px, tile_px),
                         view.uv,
                         shade(Color::rgb(1.0, 1.0, 1.0), light),
                     );
-                } else if self.tile_atlas.missing_wall_frame(world, tx, ty) {
+                } else if self.render.tile_atlas.missing_wall_frame(world, tx, ty) {
                     // 图集在、帧不对：品红标错，禁止静默猜 UV。
                     draw.fill_rect(
                         Rect::new(sx, sy, tile_px, tile_px),
                         shade(Color::rgb(1.0, 0.0, 1.0), light),
                     );
-                } else if let Some(view) = self.tile_atlas.wall(wall) {
+                } else if let Some(view) = self.render.tile_atlas.wall(wall) {
                     draw.tex_rect(
                         view.tex,
                         Rect::new(sx, sy, tile_px, tile_px),
@@ -864,7 +868,7 @@ impl TerrariaApp {
                 }
                 let crack = world.wall_damage_ratio(tx, ty);
                 if crack > 0.05 {
-                    if let Some(view) = self.tile_atlas.crack() {
+                    if let Some(view) = self.render.tile_atlas.crack() {
                         draw.tex_rect(
                             view.tex,
                             Rect::new(sx, sy, tile_px, tile_px),
@@ -879,16 +883,16 @@ impl TerrariaApp {
         }
 
         // 自然树在实心物块之前（背景层）：人走在树前，放置的方块盖在树冠前。
-        self.tree_atlas.paint_behind_solids(
+        self.render.tree_atlas.paint_behind_solids(
             draw,
             world,
-            self.cam_x,
-            self.cam_y,
+            self.camera.x,
+            self.camera.y,
             x0,
             y0,
             x1,
             y1,
-            self.day_t,
+            self.play.day_t,
             |tx, ty| shade(Color::rgb(1.0, 1.0, 1.0), lmap.sample(tx, ty)),
         );
 
@@ -899,8 +903,8 @@ impl TerrariaApp {
                     continue;
                 }
                 let light = lmap.sample(tx, ty);
-                let sx = screen_of(tx as f32 * TILE, self.cam_x);
-                let sy = screen_of(ty as f32 * TILE, self.cam_y);
+                let sx = screen_of(tx as f32 * TILE, self.camera.x);
+                let sy = screen_of(ty as f32 * TILE, self.camera.y);
                 if world.get(tx, ty) == BlockId::LAVA {
                     self.draw_lava_body(draw, world, tx, ty, sx, sy, light);
                 } else {
@@ -918,8 +922,8 @@ impl TerrariaApp {
                     let amb = sky_amb * 0.35;
                     if light.intensity() > amb + 0.06 {
                         let glow = ((light.intensity() - amb) * 0.45).clamp(0.0, 0.32);
-                        let sx = screen_of(tx as f32 * TILE, self.cam_x);
-                        let sy = screen_of(ty as f32 * TILE, self.cam_y);
+                        let sx = screen_of(tx as f32 * TILE, self.camera.x);
+                        let sy = screen_of(ty as f32 * TILE, self.camera.y);
                         // 空格余晖跟局部光照色温，不再死橙。
                         draw.fill_rect(
                             Rect::new(sx, sy, tile_px, tile_px),
@@ -933,15 +937,15 @@ impl TerrariaApp {
                     || id == BlockId::LEAF
                     || id == BlockId::WATER
                     || id == BlockId::LAVA
-                    || (self.tree_atlas.ready() && crate::trees::hides_block(world, tx, ty))
+                    || (self.render.tree_atlas.ready() && crate::render::trees::hides_block(world, tx, ty))
                 {
                     continue;
                 }
                 let light = lmap.sample(tx, ty);
-                let sx = screen_of(tx as f32 * TILE, self.cam_x);
-                let sy = screen_of(ty as f32 * TILE, self.cam_y);
+                let sx = screen_of(tx as f32 * TILE, self.camera.x);
+                let sy = screen_of(ty as f32 * TILE, self.camera.y);
 
-                let drawn_atlas = if let Some(view) = self.tile_atlas.block_framed(world, tx, ty) {
+                let drawn_atlas = if let Some(view) = self.render.tile_atlas.block_framed(world, tx, ty) {
                     // 地形 framing 已含变体；家具等仍可轻微镜像打破印章。
                     let uv = if matches!(
                         id,
@@ -963,7 +967,7 @@ impl TerrariaApp {
                         draw.tex_rect(view.tex, dest, quv, tint);
                     }
                     true
-                } else if self.tile_atlas.missing_block_frame(world, tx, ty) {
+                } else if self.render.tile_atlas.missing_block_frame(world, tx, ty) {
                     // 图集在、帧不对：品红标错，禁止静默猜 UV。
                     let (slope, half) = world.shape(tx, ty);
                     let tint = shade(Color::rgb(1.0, 0.0, 1.0), light);
@@ -1043,7 +1047,7 @@ impl TerrariaApp {
                 }
 
                 if id.emits_light() && id.light_radius() >= 8 && !drawn_atlas {
-                    let flicker = 0.75 + 0.25 * (self.day_t * 11.0 + tx as f32).sin();
+                    let flicker = 0.75 + 0.25 * (self.play.day_t * 11.0 + tx as f32).sin();
                     draw.fill_rect(
                         Rect::new(sx + TILE * 0.42, sy + TILE * 0.35, TILE * 0.16, TILE * 0.5),
                         shade(Color::rgb(0.4, 0.25, 0.12), light),
@@ -1060,10 +1064,10 @@ impl TerrariaApp {
                     let dx = wrap_delta_x(ptx as f32 * TILE, tx as f32 * TILE).abs() / TILE;
                     let dy = (pty - ty).abs() as f32;
                     let near = dx <= 2.5 && dy <= 2.0;
-                    paint_interactable_accents(draw, id, sx, sy, self.day_t, tx, near);
+                    paint_interactable_accents(draw, id, sx, sy, self.play.day_t, tx, near);
                 }
                 if matches!(id, BlockId::COPPER_ORE | BlockId::IRON_ORE) {
-                    paint_ore_emissive(draw, id, sx, sy, self.day_t, tx, ty, light);
+                    paint_ore_emissive(draw, id, sx, sy, self.play.day_t, tx, ty, light);
                 }
                 if id == BlockId::SAPLING {
                     if let Some(left) = world.sapling_left(tx, ty) {
@@ -1075,11 +1079,11 @@ impl TerrariaApp {
                     }
                 }
 
-                crate::terrain_edges::paint_tile_edges(draw, world, tx, ty, id, sx, sy, light);
+                crate::render::terrain_edges::paint_tile_edges(draw, world, tx, ty, id, sx, sy, light);
 
                 let crack = world.damage_ratio(tx, ty);
                 if crack > 0.05 {
-                    if let Some(view) = self.tile_atlas.crack() {
+                    if let Some(view) = self.render.tile_atlas.crack() {
                         draw.tex_rect(
                             view.tex,
                             Rect::new(sx, sy, tile_px, tile_px),
@@ -1101,8 +1105,8 @@ impl TerrariaApp {
                     continue;
                 }
                 let light = lmap.sample(tx, ty);
-                let sx = screen_of(tx as f32 * TILE, self.cam_x);
-                let sy = screen_of(ty as f32 * TILE, self.cam_y);
+                let sx = screen_of(tx as f32 * TILE, self.camera.x);
+                let sy = screen_of(ty as f32 * TILE, self.camera.y);
                 if id == BlockId::LAVA {
                     self.draw_lava_front(draw, world, tx, ty, sx, sy, light);
                 } else {
@@ -1113,20 +1117,20 @@ impl TerrariaApp {
 
         paint_light_halos(
             draw,
-            self.cam_x,
-            self.cam_y,
+            self.camera.x,
+            self.camera.y,
             &lights,
-            self.day_t,
-            self.tile_atlas.halo(),
+            self.play.day_t,
+            self.render.tile_atlas.halo(),
         );
 
-        paint_surface_fog(draw, world, sw, sh, self.cam_x, self.cam_y, dayness, player);
+        paint_surface_fog(draw, world, sw, sh, self.camera.x, self.camera.y, dayness, player);
         paint_cave_fog(draw, world, sw, sh, player);
 
         for d in &world.drops {
-            let sx = screen_of(d.x, self.cam_x);
+            let sx = screen_of(d.x, self.camera.x);
             let bob = screen_len((d.bob * 6.0).sin() * 2.0);
-            let sy = screen_of(d.y, self.cam_y) + bob;
+            let sy = screen_of(d.y, self.camera.y) + bob;
             let tx = (d.x / TILE).floor() as i32;
             let ty = (d.y / TILE).floor() as i32;
             let amb = lmap.sample(tx, ty);
@@ -1140,52 +1144,52 @@ impl TerrariaApp {
             );
         }
 
-        player.draw(draw, self.cam_x, self.cam_y, &self.player_atlas);
-        paint_swing_arc(draw, player, self.cam_x, self.cam_y);
-        crate::grapple::draw(player, draw, self.cam_x, self.cam_y);
-        for npc in &self.town_npcs {
-            npc.draw(draw, self.cam_x, self.cam_y, &self.npc_atlas);
+        player.draw(draw, self.camera.x, self.camera.y, &self.render.player_atlas);
+        paint_swing_arc(draw, player, self.camera.x, self.camera.y);
+        crate::grapple::draw(player, draw, self.camera.x, self.camera.y);
+        for npc in &self.play.town_npcs {
+            npc.draw(draw, self.camera.x, self.camera.y, &self.render.npc_atlas);
         }
-        if self.house_flash_t > 0.0 {
-            let a = (self.house_flash_t / 2.5).clamp(0.0, 1.0) * 0.35;
-            let c = if self.house_query_ok {
+        if self.play.house_flash_t > 0.0 {
+            let a = (self.play.house_flash_t / 2.5).clamp(0.0, 1.0) * 0.35;
+            let c = if self.play.house_query_ok {
                 Color::rgba(0.35, 0.85, 0.45, a)
             } else {
                 Color::rgba(0.95, 0.45, 0.35, a)
             };
-            for &(tx, ty) in &self.house_query_tiles {
-                let sx = screen_of(tx as f32 * TILE, self.cam_x);
-                let sy = screen_of(ty as f32 * TILE, self.cam_y);
+            for &(tx, ty) in &self.play.house_query_tiles {
+                let sx = screen_of(tx as f32 * TILE, self.camera.x);
+                let sy = screen_of(ty as f32 * TILE, self.camera.y);
                 draw.fill_rect(Rect::new(sx, sy, tile_px, tile_px), c);
             }
         }
-        for e in &self.enemies {
+        for e in &self.play.enemies {
             e.draw(
                 draw,
-                self.cam_x,
-                self.cam_y,
-                self.npc_atlas.slime(),
-                self.npc_atlas.zombie(),
-                self.npc_atlas.demon_eye(),
+                self.camera.x,
+                self.camera.y,
+                self.render.npc_atlas.slime(),
+                self.render.npc_atlas.zombie(),
+                self.render.npc_atlas.demon_eye(),
             );
         }
-        crate::weapon::draw_projectiles(&self.projectiles, draw, self.cam_x, self.cam_y);
-        crate::fx::draw_floaters(&self.damage_fx, draw, self.cam_x, self.cam_y);
-        crate::fx::draw_dust(&self.dust_fx, draw, self.cam_x, self.cam_y);
+        crate::weapon::draw_projectiles(&self.play.projectiles, draw, self.camera.x, self.camera.y);
+        crate::fx::draw_floaters(&self.play.damage_fx, draw, self.camera.x, self.camera.y);
+        crate::fx::draw_dust(&self.play.dust_fx, draw, self.camera.x, self.camera.y);
         paint_biome_motes(
-            draw, world, sw, sh, self.cam_x, self.cam_y, self.day_t, player,
+            draw, world, sw, sh, self.camera.x, self.camera.y, self.play.day_t, player,
         );
         paint_biome_weather(
-            draw, world, sw, sh, self.cam_x, self.cam_y, self.day_t, dayness, player,
+            draw, world, sw, sh, self.camera.x, self.camera.y, self.play.day_t, dayness, player,
         );
 
-        let (mx, my) = self.mouse;
-        let menus_block_aim = self.craft_open || self.bag_open || self.chest_open.is_some();
+        let (mx, my) = self.view.mouse;
+        let menus_block_aim = self.play.craft_open || self.play.bag_open || self.play.chest_open.is_some();
         if !menus_block_aim {
             if let Some(preview) =
-                crate::aim::evaluate(world, player, mx + self.cam_x, my + self.cam_y)
+                crate::aim::evaluate(world, player, mx + self.camera.x, my + self.camera.y)
             {
-                crate::aim::paint(draw, self.cam_x, self.cam_y, preview);
+                crate::aim::paint(draw, self.camera.x, self.camera.y, preview);
             }
         }
 
@@ -1257,7 +1261,7 @@ impl TerrariaApp {
         let top = sy + tile_px - h;
         let above = world.get(tx, ty - 1);
         if above != BlockId::WATER {
-            let wave = (self.day_t * 2.4 + tx as f32 * 0.7 + ty as f32 * 0.3).sin();
+            let wave = (self.play.day_t * 2.4 + tx as f32 * 0.7 + ty as f32 * 0.3).sin();
             let hl = crate::palette::WATER.highlight;
             let highlight = Color::rgba(
                 hl.r + 0.08 * wave,
@@ -1318,7 +1322,7 @@ impl TerrariaApp {
 
         if lv.is_falling() {
             // 下落水：竖直条纹暗示流动
-            let pulse = 0.5 + 0.5 * (self.day_t * 6.0 + tx as f32).sin();
+            let pulse = 0.5 + 0.5 * (self.play.day_t * 6.0 + tx as f32).sin();
             draw.fill_rect(
                 Rect::new(sx + TILE * 0.35, sy, TILE * 0.12, TILE),
                 Color::rgba(0.65, 0.85, 1.0, 0.12 + 0.1 * pulse),
@@ -1379,7 +1383,7 @@ impl TerrariaApp {
         let h = tile_px * fill;
         let top = sy + tile_px - h;
         if world.get(tx, ty - 1) != BlockId::LAVA {
-            let glow = (self.day_t * 5.0 + tx as f32 * 0.9 + ty as f32 * 0.4).sin();
+            let glow = (self.play.day_t * 5.0 + tx as f32 * 0.9 + ty as f32 * 0.4).sin();
             let hl = crate::palette::LAVA.highlight;
             draw.fill_rect(
                 Rect::new(sx, top, TILE, 2.0f32.max(h.min(3.0))),

@@ -1,0 +1,16 @@
+//! 把 Terraria 状态收成 Spark 绘制命令。
+//!
+//! Spark 负责怎么画。这里只决定画什么。
+
+/// 游戏内 HUD。
+pub(crate) mod hud;
+/// 标题与选单屏幕。
+pub(crate) mod screens;
+/// 天空背景。
+pub(crate) mod sky;
+/// 地形边缘。
+pub(crate) mod terrain_edges;
+/// 树冠与树干绘制。
+pub(crate) mod trees;
+/// 世界视口。
+pub(crate) mod world_view;

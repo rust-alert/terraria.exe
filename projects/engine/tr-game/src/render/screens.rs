@@ -7,9 +7,9 @@ use spark_core::{Color, Rect, Vec2};
 use spark_input::{Input, Key, MouseBtn};
 use spark_renderer::DrawList;
 use spark_widget::{label, panel};
-use tr_core::PlrSummary;
+use tr_world::PlrSummary;
 
-use crate::app::{Screen, TerrariaApp};
+use crate::resources::{Screen, TerrariaState};
 use crate::title_chrome::estimate_text_w;
 
 const ROW_H: f32 = 92.0;
@@ -36,15 +36,15 @@ enum RootAction {
 /// 内容对照版本标签（用户安装常见为 1.4.5.8）。
 const ROOT_VERSION: &str = "v1.4.5.8";
 
-impl TerrariaApp {
+impl TerrariaState {
     pub(crate) fn hit(input: &Input, rect: Rect) -> bool {
         let (mx, my) = input.mouse_pos();
         input.mouse_pressed(MouseBtn::Left) && rect.contains(Vec2::new(mx, my))
     }
 
     pub(crate) fn ui_title(&mut self, input: &Input) {
-        let sw = self.screen_w;
-        let sh = self.screen_h;
+        let sw = self.view.screen_w;
+        let sh = self.view.screen_h;
         let (mx, my) = input.mouse_pos();
         if input.key_pressed(Key::Enter) || input.key_pressed(Key::Space) {
             self.activate_root(RootAction::SinglePlayer);
@@ -64,17 +64,17 @@ impl TerrariaApp {
     fn activate_root(&mut self, action: RootAction) {
         match action {
             RootAction::SinglePlayer => match self.session.refresh_characters() {
-                Ok(()) => self.screen = Screen::CharacterSelect,
+                Ok(()) => self.ui.screen = Screen::CharacterSelect,
                 Err(e) => self.set_toast(e),
             },
-            RootAction::Exit => self.exit = true,
+            RootAction::Exit => self.ui.exit = true,
             RootAction::Stub(msg) => self.set_toast(msg),
         }
     }
 
     pub(crate) fn ui_character_select(&mut self, input: &Input) {
-        let sw = self.screen_w;
-        let sh = self.screen_h;
+        let sw = self.view.screen_w;
+        let sh = self.view.screen_h;
         let list = player_list_panel(sw, sh);
         let n = self.session.characters.len().min(visible_player_rows(list.h));
         for i in 0..n {
@@ -84,7 +84,7 @@ impl TerrariaApp {
                 match self.session.refresh_worlds() {
                     Ok(()) => {
                         self.session.selected_world = None;
-                        self.screen = Screen::WorldSelect;
+                        self.ui.screen = Screen::WorldSelect;
                     }
                     Err(e) => self.set_toast(e),
                 }
@@ -106,23 +106,23 @@ impl TerrariaApp {
             self.set_toast("新建角色尚未实现。请用正版游戏创建");
         }
         if Self::hit(input, back) || input.key_pressed(Key::Escape) {
-            self.screen = Screen::Title;
+            self.ui.screen = Screen::Title;
         }
     }
 
     pub(crate) fn ui_character_create(&mut self, input: &Input) {
         if input.key_pressed(Key::Escape)
             || input.key_pressed(Key::Enter)
-            || Self::hit(input, Rect::new(40.0, self.screen_h - 70.0, 140.0, 44.0))
+            || Self::hit(input, Rect::new(40.0, self.view.screen_h - 70.0, 140.0, 44.0))
         {
             self.session.clear_draft();
-            self.screen = Screen::CharacterSelect;
+            self.ui.screen = Screen::CharacterSelect;
         }
     }
 
     pub(crate) fn ui_world_select(&mut self, input: &Input) {
-        let sw = self.screen_w;
-        let sh = self.screen_h;
+        let sw = self.view.screen_w;
+        let sh = self.view.screen_h;
         let list = player_list_panel(sw, sh);
         let n = self.session.worlds.len().min(visible_player_rows(list.h));
         for i in 0..n {
@@ -143,7 +143,7 @@ impl TerrariaApp {
             self.start_game();
         }
         if Self::hit(input, back) || input.key_pressed(Key::Escape) {
-            self.screen = Screen::CharacterSelect;
+            self.ui.screen = Screen::CharacterSelect;
         }
         if input.key_pressed(Key::Enter) {
             if self.session.selected_world.is_some() {
@@ -157,23 +157,23 @@ impl TerrariaApp {
     pub(crate) fn ui_world_create(&mut self, input: &Input) {
         if input.key_pressed(Key::Escape)
             || input.key_pressed(Key::Enter)
-            || Self::hit(input, Rect::new(40.0, self.screen_h - 70.0, 140.0, 44.0))
+            || Self::hit(input, Rect::new(40.0, self.view.screen_h - 70.0, 140.0, 44.0))
         {
             self.session.clear_draft();
-            self.screen = Screen::WorldSelect;
+            self.ui.screen = Screen::WorldSelect;
         }
     }
 
     pub(crate) fn ui_pause(&mut self, input: &Input) {
-        let sw = self.screen_w;
-        let sh = self.screen_h;
+        let sw = self.view.screen_w;
+        let sh = self.view.screen_h;
         let bx = sw * 0.5 - 130.0;
         if Self::hit(input, Rect::new(bx, sh * 0.42, 260.0, 48.0)) {
-            self.screen = Screen::Playing;
+            self.ui.screen = Screen::Playing;
         }
         if Self::hit(input, Rect::new(bx, sh * 0.42 + 64.0, 260.0, 48.0)) {
             self.clear_play_session();
-            self.screen = Screen::Title;
+            self.ui.screen = Screen::Title;
         }
     }
 
@@ -192,17 +192,17 @@ impl TerrariaApp {
     }
 
     fn paint_menu_bg(&self, draw: &mut DrawList) {
-        self.title_chrome
-            .paint_backdrop(draw, self.screen_w, self.screen_h, self.title_t);
+        self.render.title_chrome
+            .paint_backdrop(draw, self.view.screen_w, self.view.screen_h, self.ui.title_t);
     }
 
     fn paint_toast_overlay(&self, draw: &mut DrawList) {
-        if self.toast_t > 0.0 && !self.toast.is_empty() {
+        if self.ui.toast_t > 0.0 && !self.ui.toast.is_empty() {
             // 避开左下版本号。
-            let y = if matches!(self.screen, Screen::Title) {
-                self.screen_h - 56.0
+            let y = if matches!(self.ui.screen, Screen::Title) {
+                self.view.screen_h - 56.0
             } else {
-                self.screen_h - 36.0
+                self.view.screen_h - 36.0
             };
             label(
                 draw,
@@ -210,17 +210,17 @@ impl TerrariaApp {
                 y,
                 14.0,
                 Color::rgb(0.95, 0.85, 0.45),
-                &self.toast,
+                &self.ui.toast,
             );
         }
     }
 
     pub(crate) fn paint_title(&self, draw: &mut DrawList) {
-        let sw = self.screen_w;
-        let sh = self.screen_h;
-        let (mx, my) = self.mouse;
+        let sw = self.view.screen_w;
+        let sh = self.view.screen_h;
+        let (mx, my) = self.view.mouse;
         self.paint_menu_bg(draw);
-        self.title_chrome.paint_logo(draw, sw, sh);
+        self.render.title_chrome.paint_logo(draw, sw, sh);
 
         let size = root_item_font(sh);
         for (i, (text, _)) in ROOT_MENU.iter().enumerate() {
@@ -248,12 +248,12 @@ impl TerrariaApp {
             ROOT_VERSION,
         );
         self.paint_toast_overlay(draw);
-        self.title_chrome.paint_cursor(draw, mx, my);
+        self.render.title_chrome.paint_cursor(draw, mx, my);
     }
 
     pub(crate) fn paint_character_select(&self, draw: &mut DrawList) {
-        let sw = self.screen_w;
-        let sh = self.screen_h;
+        let sw = self.view.screen_w;
+        let sh = self.view.screen_h;
         self.paint_menu_bg(draw);
         // 顶栏 LOGO + 「选择玩家」条，对齐正版选角页。
         label(
@@ -381,8 +381,8 @@ impl TerrariaApp {
     }
 
     pub(crate) fn paint_character_create(&self, draw: &mut DrawList) {
-        let sw = self.screen_w;
-        let sh = self.screen_h;
+        let sw = self.view.screen_w;
+        let sh = self.view.screen_h;
         self.paint_menu_bg(draw);
         label(
             draw,
@@ -397,8 +397,8 @@ impl TerrariaApp {
     }
 
     pub(crate) fn paint_world_select(&self, draw: &mut DrawList) {
-        let sw = self.screen_w;
-        let sh = self.screen_h;
+        let sw = self.view.screen_w;
+        let sh = self.view.screen_h;
         self.paint_menu_bg(draw);
         label(
             draw,
@@ -495,8 +495,8 @@ impl TerrariaApp {
     }
 
     pub(crate) fn paint_world_create(&self, draw: &mut DrawList) {
-        let sw = self.screen_w;
-        let sh = self.screen_h;
+        let sw = self.view.screen_w;
+        let sh = self.view.screen_h;
         self.paint_menu_bg(draw);
         label(
             draw,
@@ -511,8 +511,8 @@ impl TerrariaApp {
     }
 
     pub(crate) fn paint_pause(&self, draw: &mut DrawList) {
-        let sw = self.screen_w;
-        let sh = self.screen_h;
+        let sw = self.view.screen_w;
+        let sh = self.view.screen_h;
         panel(
             draw,
             Rect::new(0.0, 0.0, sw, sh),

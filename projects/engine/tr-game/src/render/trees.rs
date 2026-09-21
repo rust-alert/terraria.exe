@@ -3,13 +3,16 @@
 //! 绘制落在实心物块之前（背景物）。不使用假 `LEAF` 格，也不用整图遮盖错误逻辑块。
 //! 树干帧由本模块 stamp；地形 framing 不得清掉这些帧。
 
+
+use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
+
 use spark_core::{Color, Rect};
 use spark_renderer::{DrawList, TextureId};
-use tr_core::BlockId;
+use tr_types::BlockId;
 
 use crate::fx::DustParticle;
-use crate::tile_frame::CELL;
-use crate::world::{TILE, World, screen_len, screen_of};
+use tr_world::CELL;
+use tr_world::{TILE, World, screen_len, screen_of};
 
 /// 树图集帧步长（`Tiles_5`）：16 画面 + 6 间距。
 const TREE_STRIDE: u32 = 22;
@@ -163,7 +166,7 @@ fn upload(draw: &mut DrawList, path: &std::path::Path) -> Option<Sheet> {
         tracing::warn!(path = %path.display(), "缺少树贴图");
         return None;
     }
-    let tex = crate::xnb::decode_texture_file(path).ok()?;
+    let tex = tr_assets::xnb::decode_texture_file(path).ok()?;
     if tex.width == 0 || tex.height == 0 {
         return None;
     }
@@ -229,67 +232,9 @@ fn trunk_at(world: &World, tx: i32) -> Option<Trunk> {
     Some(Trunk { top, soil })
 }
 
-/// 给世界上每一列自然树写入帧。绘制只读这些值。
-pub fn stamp_frames(world: &mut World) {
-    for x in 0..world.width() {
-        stamp_column(world, x);
-    }
-}
 
-/// 给一列树写入 `frame_x` / `frame_y`。没有树则跳过。
-pub fn stamp_column(world: &mut World, tx: i32) {
-    let Some(trunk) = trunk_at(world, tx) else {
-        return;
-    };
-    // `.wld` 已带 frameImportant 树帧时禁止覆盖，否则树冠/侧枝会错成自制编码。
-    if world.type_frame_important(BlockId::TREES) {
-        if world.frame(tx, trunk.top).is_some() {
-            return;
-        }
-    }
-    // 树冠三变体 + 树干列，用种子打散，避免列间距整齐时全长一样。
-    let style = tree_style(world.seed, tx) as i16 * TREE_STRIDE as i16;
-    for y in trunk.top..trunk.soil {
-        let row = if y + 1 == trunk.soil {
-            2
-        } else if y == trunk.top {
-            0
-        } else {
-            1
-        };
-        let mut fy = row * TREE_STRIDE as i16;
-        if y > trunk.top && y + 1 < trunk.soil && branch_at(world.seed, tx, y) {
-            let side: i16 = if (world.seed ^ tx as u64).wrapping_mul(0x9e37) & 1 == 0 {
-                0
-            } else {
-                1
-            };
-            let brow = ((world.seed as i32)
-                .wrapping_add(tx.wrapping_mul(3))
-                .wrapping_add(y)
-                .rem_euclid(3)) as i16;
-            fy |= BRANCH_BIT;
-            fy |= side << 9;
-            fy |= brow << 10;
-        }
-        world.set_frame(tx, y, style, fy);
-    }
-}
 
-fn tree_style(seed: u64, tx: i32) -> u32 {
-    let h = seed
-        .wrapping_mul(0x9e3779b97f4a7c15)
-        .wrapping_add(tx as u64)
-        .wrapping_mul(0xc2b2ae3d27d4eb4f);
-    (h % 3) as u32
-}
 
-fn branch_at(seed: u64, tx: i32, y: i32) -> bool {
-    let h = seed
-        .wrapping_add((tx as u64).wrapping_mul(131))
-        .wrapping_add((y as u64).wrapping_mul(17));
-    h % 5 == 0
-}
 
 /// 风摆水平位移（世界像素）。每棵树相位不同。
 fn wind_sway(wind_t: f32, tx: i32, top: i32) -> f32 {
@@ -477,14 +422,14 @@ pub fn emit_falling_leaves(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::World;
+    use tr_world::World;
 
     #[test]
     fn tree_frames_survive_terrain_stamp() {
-        crate::content_boot::register_play_content();
+        tr_assets::content_boot::register_play_content();
         let mut world = World::generate(7);
         let mut before = 0;
-        for x in 0..crate::world::WORLD_W {
+        for x in 0..tr_world::WORLD_W {
             if let Some(t) = trunk_at(&world, x) {
                 for y in t.top..t.soil {
                     assert!(world.frame(x, y).is_some(), "生成后树干应有帧");
@@ -493,10 +438,10 @@ mod tests {
             }
         }
         assert!(before > 0, "世界应有树");
-        crate::tile_frame::stamp_terrain_all(&mut world);
+        tr_world::stamp_terrain_all(&mut world);
         let mut after = 0;
         let mut styles = [0u32; 3];
-        for x in 0..crate::world::WORLD_W {
+        for x in 0..tr_world::WORLD_W {
             if let Some(t) = trunk_at(&world, x) {
                 for y in t.top..t.soil {
                     let (fx, _) = world.frame(x, y).expect("地形 stamp 后树帧仍在");

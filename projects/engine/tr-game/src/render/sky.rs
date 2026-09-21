@@ -2,7 +2,7 @@
 
 use spark_core::{Color, Rect};
 use spark_renderer::{DrawList, TextureId};
-use tr_core::BiomeId;
+use tr_world::BiomeId;
 
 use crate::palette;
 
@@ -30,7 +30,7 @@ impl SkyAtlas {
         Self::default()
     }
 
-    pub fn ensure(&mut self, draw: &mut DrawList, assets: &crate::content_boot::ContentAssets) {
+    pub fn ensure(&mut self, draw: &mut DrawList, assets: &tr_assets::content_boot::ContentAssets) {
         if self.ready {
             return;
         }
@@ -77,7 +77,7 @@ impl SkyAtlas {
 
 fn upload_xnb_layer(draw: &mut DrawList, path: Option<&std::path::Path>) -> Option<SkyLayer> {
     let path = path?;
-    let tex = crate::xnb::decode_texture_file(path).ok()?;
+    let tex = tr_assets::xnb::decode_texture_file(path).ok()?;
     match draw.create_texture(tex.width, tex.height, tex.rgba) {
         Ok(gpu) => Some(SkyLayer {
             tex: gpu,
@@ -93,7 +93,7 @@ fn upload_xnb_layer(draw: &mut DrawList, path: Option<&std::path::Path>) -> Opti
 
 fn upload_layer(draw: &mut DrawList, path: Option<&std::path::Path>) -> Option<SkyLayer> {
     let path = path?;
-    let (w, h, rgba) = crate::content_boot::ContentAssets::load_rgba(path)?;
+    let (w, h, rgba) = tr_assets::content_boot::ContentAssets::load_rgba(path)?;
     match draw.create_texture(w, h, rgba) {
         Ok(tex) => Some(SkyLayer { tex, w, h }),
         Err(e) => {

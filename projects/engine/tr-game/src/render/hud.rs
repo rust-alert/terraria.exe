@@ -1,14 +1,17 @@
 //! HUD：底中快捷栏、右上生命/魔力、统一背包面板。
 
+
+use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
+
 use spark_core::{Color, Rect, Vec2};
 use spark_renderer::DrawList;
 use spark_widget::{label, panel};
-use tr_core::ItemId;
+use tr_types::ItemId;
 
 use crate::craft::{CraftStation, recipes};
-use crate::world::{TILE, wrap_tx};
+use tr_world::{TILE, wrap_tx};
 
-use crate::app::TerrariaApp;
+use crate::resources::TerrariaState;
 
 /// 底栏与数字键对齐的前 N 格。
 pub(crate) const HOTBAR_SLOTS: usize = 10;
@@ -222,51 +225,51 @@ fn brand_rect(screen_w: f32, screen_h: f32) -> Rect {
     Rect::new(base_x + total + 12.0, base_y + 12.0, 80.0, 20.0)
 }
 
-impl TerrariaApp {
+impl TerrariaState {
     pub(crate) fn toggle_map(&mut self) {
-        self.map_open = !self.map_open;
-        if self.map_open {
-            self.craft_open = false;
-            self.bag_open = false;
-            self.shop_open = false;
+        self.play.map_open = !self.play.map_open;
+        if self.play.map_open {
+            self.play.craft_open = false;
+            self.play.bag_open = false;
+            self.play.shop_open = false;
             self.flush_cursor_to_inv();
         }
     }
 
     pub(crate) fn toggle_bag(&mut self) {
-        self.bag_open = !self.bag_open;
-        if self.bag_open {
-            self.craft_open = false;
-            self.map_open = false;
-            self.shop_open = false;
+        self.play.bag_open = !self.play.bag_open;
+        if self.play.bag_open {
+            self.play.craft_open = false;
+            self.play.map_open = false;
+            self.play.shop_open = false;
         } else {
             self.flush_cursor_to_inv();
-            if self.chest_open.is_some() {
-                self.chest_open = None;
+            if self.play.chest_open.is_some() {
+                self.play.chest_open = None;
             }
         }
     }
 
     pub(crate) fn toggle_shop(&mut self) {
-        self.shop_open = !self.shop_open;
-        if self.shop_open {
-            self.craft_open = false;
-            self.bag_open = false;
-            self.map_open = false;
-            self.chest_open = None;
+        self.play.shop_open = !self.play.shop_open;
+        if self.play.shop_open {
+            self.play.craft_open = false;
+            self.play.bag_open = false;
+            self.play.map_open = false;
+            self.play.chest_open = None;
             self.flush_cursor_to_inv();
         }
     }
 
     fn bag_n(&self) -> usize {
-        self.player
+        self.play.player
             .as_ref()
             .map(|p| p.inv.bag.len())
             .unwrap_or(crate::player::BAG_POCKET_SLOTS)
     }
 
     fn station_now(&self) -> CraftStation {
-        match (self.player.as_ref(), self.world.as_ref()) {
+        match (self.play.player.as_ref(), self.play.world.as_ref()) {
             (Some(p), Some(w)) => p.craft_station_now(w),
             _ => CraftStation::Hand,
         }
@@ -276,48 +279,47 @@ impl TerrariaApp {
     pub(crate) fn hud_pointer_at(&self, mx: f32, my: f32) -> HudPointer {
         let p = Vec2::new(mx, my);
 
-        if self.shop_open {
-            let panel = shop_panel_rect(self.screen_w);
+        if self.play.shop_open {
+            let panel = shop_panel_rect(self.view.screen_w);
             if panel.contains(p) {
                 for i in 0..crate::shop::MERCHANT_OFFERS.len() {
-                    if shop_row_rect(self.screen_w, i).contains(p) {
+                    if shop_row_rect(self.view.screen_w, i).contains(p) {
                         return HudPointer::ShopRow(i);
                     }
                 }
                 return HudPointer::Chrome;
             }
         }
-        if self.bag_open {
+        if self.play.bag_open {
             let bag_n = self.bag_n();
-            let chest = self.chest_open.is_some();
-            let box_r = inv_panel_rect(self.screen_w, self.screen_h, bag_n, chest);
+            let chest = self.play.chest_open.is_some();
+            let box_r = inv_panel_rect(self.view.screen_w, self.view.screen_h, bag_n, chest);
             if box_r.contains(p) {
-                if equip_armor_rect(self.screen_w, self.screen_h, bag_n, chest).contains(p) {
+                if equip_armor_rect(self.view.screen_w, self.view.screen_h, bag_n, chest).contains(p) {
                     return HudPointer::ArmorSlot;
                 }
-                if equip_acc_rect(self.screen_w, self.screen_h, bag_n, chest).contains(p) {
+                if equip_acc_rect(self.view.screen_w, self.view.screen_h, bag_n, chest).contains(p) {
                     return HudPointer::AccessorySlot;
                 }
-                if house_query_rect(self.screen_w, self.screen_h, bag_n, chest).contains(p) {
+                if house_query_rect(self.view.screen_w, self.view.screen_h, bag_n, chest).contains(p) {
                     return HudPointer::HouseQuery;
                 }
                 for i in 0..bag_n {
-                    if bag_slot_rect(self.screen_w, self.screen_h, bag_n, chest, i).contains(p) {
+                    if bag_slot_rect(self.view.screen_w, self.view.screen_h, bag_n, chest, i).contains(p) {
                         return HudPointer::BagSlot(i);
                     }
                 }
                 let recipes_vis = visible_recipe_indices(self.station_now());
                 for (row, &ri) in recipes_vis.iter().enumerate().take(14) {
-                    if craft_row_rect(self.screen_w, self.screen_h, bag_n, chest, row).contains(p) {
+                    if craft_row_rect(self.view.screen_w, self.view.screen_h, bag_n, chest, row).contains(p) {
                         return HudPointer::BagCraft(ri);
                     }
                 }
                 if chest {
-                    let entries_n = self
-                        .world
+                    let entries_n = self.play.world
                         .as_ref()
                         .and_then(|w| {
-                            let (cx, cy) = self.chest_open?;
+                            let (cx, cy) = self.play.chest_open?;
                             w.chests
                                 .get(&(cx, cy))
                                 .map(|m| m.values().filter(|n| **n > 0).count())
@@ -325,7 +327,7 @@ impl TerrariaApp {
                         .unwrap_or(0);
                     let slots = (entries_n + 1).min(40);
                     for i in 0..slots {
-                        if chest_slot_rect(self.screen_w, self.screen_h, bag_n, i).contains(p) {
+                        if chest_slot_rect(self.view.screen_w, self.view.screen_h, bag_n, i).contains(p) {
                             return HudPointer::ChestSlot(i);
                         }
                     }
@@ -333,11 +335,11 @@ impl TerrariaApp {
                 return HudPointer::Chrome;
             }
         }
-        if self.map_open && map_panel_rect(self.screen_w, self.screen_h).contains(p) {
+        if self.play.map_open && map_panel_rect(self.view.screen_w, self.view.screen_h).contains(p) {
             return HudPointer::Chrome;
         }
 
-        let (base_x, base_y, slot, gap, n) = hotbar_geom(self.screen_w, self.screen_h);
+        let (base_x, base_y, slot, gap, n) = hotbar_geom(self.view.screen_w, self.view.screen_h);
         for i in 0..n {
             let x = base_x + i as f32 * (slot + gap);
             if Rect::new(x - 2.0, base_y - 2.0, slot + 4.0, slot + 4.0).contains(p) {
@@ -345,8 +347,8 @@ impl TerrariaApp {
             }
         }
 
-        if brand_rect(self.screen_w, self.screen_h).contains(p)
-            || vitals_rect(self.screen_w).contains(p)
+        if brand_rect(self.view.screen_w, self.view.screen_h).contains(p)
+            || vitals_rect(self.view.screen_w).contains(p)
             || minimap_chip_rect().contains(p)
         {
             return HudPointer::Chrome;
@@ -364,7 +366,7 @@ impl TerrariaApp {
         shift: bool,
     ) -> (bool, Option<String>) {
         let ptr = self.hud_pointer_at(mx, my);
-        let container_open = self.bag_open || self.chest_open.is_some();
+        let container_open = self.play.bag_open || self.play.chest_open.is_some();
         match ptr {
             HudPointer::None => (false, None),
             HudPointer::Chrome => (true, None),
@@ -373,7 +375,7 @@ impl TerrariaApp {
                     self.container_click(crate::container::SlotRef::Hotbar(i), left, shift);
                     (true, None)
                 } else if left {
-                    if let Some(p) = self.player.as_mut() {
+                    if let Some(p) = self.play.player.as_mut() {
                         p.select_hotbar(i);
                     }
                     (true, None)
@@ -383,9 +385,9 @@ impl TerrariaApp {
             }
             HudPointer::BagSlot(i) => {
                 let equip_msg = if left && !shift {
-                    if let Some(p) = self.player.as_mut() {
+                    if let Some(p) = self.play.player.as_mut() {
                         let bag_id = p.inv.bag.get(i).and_then(|s| s.as_ref()).map(|s| s.id);
-                        if self.cursor_stack.is_none() {
+                        if self.play.cursor_stack.is_none() {
                             if bag_id == Some(ItemId::WOOD_ARMOR) {
                                 return (true, p.inv.equip_armor(ItemId::WOOD_ARMOR));
                             }
@@ -407,11 +409,11 @@ impl TerrariaApp {
             }
             HudPointer::BagCraft(i) => {
                 let msg = if left {
-                    if let (Some(player), Some(world)) = (self.player.as_mut(), self.world.as_mut())
+                    if let (Some(player), Some(world)) = (self.play.player.as_mut(), self.play.world.as_mut())
                     {
                         let out = player.try_craft(world, i);
                         if out.as_ref().is_some_and(|m| m.starts_with("制成")) {
-                            crate::sfx::craft_ok(&self.sfx, &self.audio);
+                            crate::sfx::craft_ok(&self.audio.sfx, &self.audio.audio);
                         }
                         out
                     } else {
@@ -424,10 +426,10 @@ impl TerrariaApp {
             }
             HudPointer::ShopRow(i) => {
                 let msg = if left {
-                    if let Some(player) = self.player.as_mut() {
+                    if let Some(player) = self.play.player.as_mut() {
                         match crate::shop::try_buy(&mut player.inv, i) {
                             Ok(m) => {
-                                crate::sfx::coins(&self.sfx, &self.audio);
+                                crate::sfx::coins(&self.audio.sfx, &self.audio.audio);
                                 Some(m)
                             }
                             Err(e) => Some(e),
@@ -442,7 +444,7 @@ impl TerrariaApp {
             }
             HudPointer::ArmorSlot => {
                 if left {
-                    if let Some(p) = self.player.as_mut() {
+                    if let Some(p) = self.play.player.as_mut() {
                         if let Some(stack) = p.inv.armor.take() {
                             let left = p.inv.add(stack.id, stack.count);
                             if left > 0 {
@@ -456,7 +458,7 @@ impl TerrariaApp {
             }
             HudPointer::AccessorySlot => {
                 if left {
-                    if let Some(p) = self.player.as_mut() {
+                    if let Some(p) = self.play.player.as_mut() {
                         if let Some(stack) = p.inv.accessory.take() {
                             let left = p.inv.add(stack.id, stack.count);
                             if left > 0 {
@@ -472,29 +474,29 @@ impl TerrariaApp {
             HudPointer::HouseQuery => {
                 if left {
                     if let (Some(world), Some(player)) =
-                        (self.world.as_ref(), self.player.as_ref())
+                        (self.play.world.as_ref(), self.play.player.as_ref())
                     {
                         let (px, py, pw, ph) = player.hitbox();
                         let cx = px + pw * 0.5;
                         let cy = py + ph * 0.5;
-                        let (mut msg, tiles) = crate::housing::query_near(world, cx, cy);
-                        self.house_query_ok = msg.contains("合格");
-                        self.house_query_tiles = tiles;
-                        self.house_flash_t = 2.5;
-                        if self.house_query_ok {
-                            let _ = crate::housing::try_register(
+                        let (mut msg, tiles) = tr_world::query_near(world, cx, cy);
+                        self.play.house_query_ok = msg.contains("合格");
+                        self.play.house_query_tiles = tiles;
+                        self.play.house_flash_t = 2.5;
+                        if self.play.house_query_ok {
+                            let _ = tr_world::try_register(
                                 world,
-                                &mut self.houses,
+                                &mut self.play.houses,
                                 cx,
                                 cy,
                             );
                             if let Some(toast) = crate::npc::assign_homes(
                                 world,
-                                &mut self.houses,
-                                &mut self.town_npcs,
+                                &mut self.play.houses,
+                                &mut self.play.town_npcs,
                             ) {
                                 msg = toast;
-                            } else if self.houses.iter().any(|h| h.occupied.is_some()) {
+                            } else if self.play.houses.iter().any(|h| h.occupied.is_some()) {
                                 msg = format!("{msg} · 已有住客");
                             } else {
                                 msg = format!("{msg} · 已登记，等待入住");
@@ -509,11 +511,11 @@ impl TerrariaApp {
     }
 
     fn container_click(&mut self, slot: crate::container::SlotRef, left: bool, shift: bool) {
-        let chest = self.chest_open;
-        let Some(player) = self.player.as_mut() else {
+        let chest = self.play.chest_open;
+        let Some(player) = self.play.player.as_mut() else {
             return;
         };
-        let Some(world) = self.world.as_mut() else {
+        let Some(world) = self.play.world.as_mut() else {
             return;
         };
         if shift && left {
@@ -526,7 +528,7 @@ impl TerrariaApp {
                 world,
                 chest,
                 slot,
-                &mut self.cursor_stack,
+                &mut self.play.cursor_stack,
             );
         } else {
             crate::container::click_right(
@@ -534,35 +536,35 @@ impl TerrariaApp {
                 world,
                 chest,
                 slot,
-                &mut self.cursor_stack,
+                &mut self.play.cursor_stack,
             );
         }
     }
 
     pub(crate) fn flush_cursor_to_inv(&mut self) {
-        let Some(player) = self.player.as_mut() else {
+        let Some(player) = self.play.player.as_mut() else {
             return;
         };
-        if let Some(left) = crate::container::absorb_cursor(&mut player.inv, &mut self.cursor_stack)
+        if let Some(left) = crate::container::absorb_cursor(&mut player.inv, &mut self.play.cursor_stack)
         {
-            if let Some(world) = self.world.as_mut() {
+            if let Some(world) = self.play.world.as_mut() {
                 let tx = world.wrap_tx(
-                    ((player.x + crate::player::HIT_W * 0.5) / crate::world::TILE).floor() as i32,
+                    ((player.x + crate::player::HIT_W * 0.5) / tr_world::TILE).floor() as i32,
                 );
                 let ty =
-                    ((player.y + crate::player::HIT_H * 0.5) / crate::world::TILE).floor() as i32;
+                    ((player.y + crate::player::HIT_H * 0.5) / tr_world::TILE).floor() as i32;
                 world.spawn_drop_at_tile(tx, ty, left.id, left.count);
             } else {
-                self.cursor_stack = Some(left);
+                self.play.cursor_stack = Some(left);
             }
         }
     }
 
     pub(crate) fn paint_hud(&self, draw: &mut DrawList) {
-        let Some(player) = self.player.as_ref() else {
+        let Some(player) = self.play.player.as_ref() else {
             return;
         };
-        let Some(world) = self.world.as_ref() else {
+        let Some(world) = self.play.world.as_ref() else {
             return;
         };
 
@@ -571,36 +573,36 @@ impl TerrariaApp {
         self.paint_vitals(draw, player);
         self.paint_minimap_chip(draw, player, world);
 
-        if self.toast_t > 0.0 {
+        if self.ui.toast_t > 0.0 {
             label(
                 draw,
                 16.0,
-                self.screen_h - 72.0,
+                self.view.screen_h - 72.0,
                 13.0,
                 Color::rgb(0.95, 0.85, 0.45),
-                &self.toast,
+                &self.ui.toast,
             );
         }
 
-        if self.debug_hud {
+        if self.ui.debug_hud {
             self.paint_debug_overlay(draw, player, world);
         }
 
-        if self.bag_open {
+        if self.play.bag_open {
             self.paint_bag(draw);
         }
-        if self.shop_open {
+        if self.play.shop_open {
             self.paint_shop(draw);
         }
-        if self.map_open {
+        if self.play.map_open {
             self.paint_map(draw);
         }
 
         // 光标物品跟鼠标。
-        if let Some(stack) = &self.cursor_stack {
-            let (mx, my) = self.mouse;
+        if let Some(stack) = &self.play.cursor_stack {
+            let (mx, my) = self.view.mouse;
             let id = stack.id;
-            if let Some(view) = self.icon_atlas.view(id) {
+            if let Some(view) = self.render.icon_atlas.view(id) {
                 draw.tex_rect(
                     view.tex,
                     Rect::new(mx - 14.0, my - 14.0, 28.0, 28.0),
@@ -624,7 +626,7 @@ impl TerrariaApp {
     }
 
     fn paint_brand(&self, draw: &mut DrawList) {
-        let r = brand_rect(self.screen_w, self.screen_h);
+        let r = brand_rect(self.view.screen_w, self.view.screen_h);
         label(draw, r.x, r.y, 14.0, TEXT_DIM, "Terraria");
     }
 
@@ -635,7 +637,7 @@ impl TerrariaApp {
         let star_n = ((player.max_mp / 20.0).ceil() as i32).clamp(0, 20);
         let star_f = (player.mp / 20.0).clamp(0.0, star_n as f32);
 
-        let right = self.screen_w - 16.0;
+        let right = self.view.screen_w - 16.0;
         let top = 16.0;
         let cols = 10i32;
         let heart_sz = 22.0;
@@ -647,7 +649,7 @@ impl TerrariaApp {
             let x = right - (cols - col) as f32 * 26.0;
             let y = top + row as f32 * 24.0;
             let amt = (filled - i as f32).clamp(0.0, 1.0);
-            self.hud_chrome.paint_heart(draw, x, y, heart_sz, amt);
+            self.render.hud_chrome.paint_heart(draw, x, y, heart_sz, amt);
         }
         let mana_top = top + heart_rows as f32 * 24.0 + 6.0;
         let mana_sz = 20.0;
@@ -655,12 +657,12 @@ impl TerrariaApp {
             let x = right - (i + 1) as f32 * 22.0;
             let y = mana_top;
             let amt = (star_f - i as f32).clamp(0.0, 1.0);
-            self.hud_chrome.paint_mana(draw, x, y, mana_sz, amt);
+            self.render.hud_chrome.paint_mana(draw, x, y, mana_sz, amt);
         }
 
         let coins = player.inv.get(ItemId::COPPER_COIN);
         let coin_y = mana_top + 26.0;
-        if let Some(view) = self.icon_atlas.view(ItemId::COPPER_COIN) {
+        if let Some(view) = self.render.icon_atlas.view(ItemId::COPPER_COIN) {
             draw.tex_rect(
                 view.tex,
                 Rect::new(right - 120.0, coin_y, 18.0, 18.0),
@@ -687,7 +689,7 @@ impl TerrariaApp {
         &self,
         draw: &mut DrawList,
         player: &crate::player::Player,
-        world: &crate::world::World,
+        world: &tr_world::World,
     ) {
         let chip = minimap_chip_rect();
         let w = chip.w;
@@ -701,7 +703,7 @@ impl TerrariaApp {
         );
         let tx = world.wrap_tx(((player.x + crate::player::HIT_W * 0.5) / TILE).floor() as i32);
         let ty = (player.y / TILE).floor() as i32;
-        let (hh, mm) = clock_from_day_t(self.day_t);
+        let (hh, mm) = clock_from_day_t(self.play.day_t);
         label(
             draw,
             x + 8.0,
@@ -729,11 +731,11 @@ impl TerrariaApp {
             let col_h = ((world.height() as f32 - hgt as f32) / world.height() as f32 * mh)
                 .clamp(1.0, mh);
             let c = match world.biome_at_x(wx) {
-                tr_core::BiomeId::Meadow => Color::rgb(0.22, 0.42, 0.22),
-                tr_core::BiomeId::Forest | tr_core::BiomeId::Jungle => Color::rgb(0.10, 0.32, 0.16),
-                tr_core::BiomeId::Desert => Color::rgb(0.55, 0.42, 0.22),
-                tr_core::BiomeId::Tundra => Color::rgb(0.35, 0.48, 0.58),
-                tr_core::BiomeId::Underworld => Color::rgb(0.45, 0.12, 0.08),
+                tr_world::BiomeId::Meadow => Color::rgb(0.22, 0.42, 0.22),
+                tr_world::BiomeId::Forest | tr_world::BiomeId::Jungle => Color::rgb(0.10, 0.32, 0.16),
+                tr_world::BiomeId::Desert => Color::rgb(0.55, 0.42, 0.22),
+                tr_world::BiomeId::Tundra => Color::rgb(0.35, 0.48, 0.58),
+                tr_world::BiomeId::Underworld => Color::rgb(0.45, 0.12, 0.08),
             };
             draw.fill_rect(
                 Rect::new(
@@ -753,15 +755,15 @@ impl TerrariaApp {
     }
 
     fn paint_hotbar(&self, draw: &mut DrawList, player: &crate::player::Player) {
-        let (base_x, base_y, slot, gap, n) = hotbar_geom(self.screen_w, self.screen_h);
+        let (base_x, base_y, slot, gap, n) = hotbar_geom(self.view.screen_w, self.view.screen_h);
 
         for i in 0..n {
             let x = base_x + i as f32 * (slot + gap);
             let selected = player.inv.hotbar_sel % HOTBAR_SLOTS == i;
-            self.hud_chrome.paint_slot(draw, x, base_y, slot, selected);
+            self.render.hud_chrome.paint_slot(draw, x, base_y, slot, selected);
             if let Some(stack) = player.inv.hotbar[i].as_ref() {
                 let id = stack.id;
-                if let Some(view) = self.icon_atlas.view(id) {
+                if let Some(view) = self.render.icon_atlas.view(id) {
                     draw.tex_rect(
                         view.tex,
                         Rect::new(x + 10.0, base_y + 10.0, 28.0, 28.0),
@@ -806,7 +808,7 @@ impl TerrariaApp {
         &self,
         draw: &mut DrawList,
         player: &crate::player::Player,
-        world: &crate::world::World,
+        world: &tr_world::World,
     ) {
         let tx = world.wrap_tx(((player.x + crate::player::HIT_W * 0.5) / TILE).floor() as i32);
         let ty = (player.y / TILE).floor() as i32;
@@ -850,7 +852,7 @@ impl TerrariaApp {
                     CraftStation::Workbench => "工作台",
                     CraftStation::Furnace => "熔炉",
                 },
-                self.enemies.len(),
+                self.play.enemies.len(),
                 player.defense() * 100.0,
             ),
         );
@@ -874,7 +876,7 @@ impl TerrariaApp {
         let icon = 28.0_f32.min(slot.w - 8.0);
         let ox = slot.x + (slot.w - icon) * 0.5;
         let oy = slot.y + (slot.h - icon) * 0.5 - 2.0;
-        if let Some(view) = self.icon_atlas.view(id) {
+        if let Some(view) = self.render.icon_atlas.view(id) {
             draw.tex_rect(
                 view.tex,
                 Rect::new(ox, oy, icon, icon),
@@ -904,10 +906,10 @@ impl TerrariaApp {
     }
 
     pub(crate) fn paint_shop(&self, draw: &mut DrawList) {
-        let Some(player) = self.player.as_ref() else {
+        let Some(player) = self.play.player.as_ref() else {
             return;
         };
-        let box_r = shop_panel_rect(self.screen_w);
+        let box_r = shop_panel_rect(self.view.screen_w);
         panel(draw, box_r, PANEL);
         draw.fill_rect(Rect::new(box_r.x, box_r.y, box_r.w, 2.0), PANEL_EDGE);
         let coins = player.inv.get(ItemId::COPPER_COIN);
@@ -928,7 +930,7 @@ impl TerrariaApp {
             &format!("铜币 {coins} · 点击购买 · Esc"),
         );
         for (i, offer) in crate::shop::MERCHANT_OFFERS.iter().enumerate() {
-            let r = shop_row_rect(self.screen_w, i);
+            let r = shop_row_rect(self.view.screen_w, i);
             let can = coins >= offer.price;
             draw.fill_rect(
                 r,
@@ -938,7 +940,7 @@ impl TerrariaApp {
                     Color::rgb(0.20, 0.14, 0.14)
                 },
             );
-            if let Some(view) = self.icon_atlas.view(offer.item) {
+            if let Some(view) = self.render.icon_atlas.view(offer.item) {
                 draw.tex_rect(
                     view.tex,
                     Rect::new(r.x + 6.0, r.y + 3.0, 28.0, 28.0),
@@ -968,15 +970,15 @@ impl TerrariaApp {
     }
 
     pub(crate) fn paint_bag(&self, draw: &mut DrawList) {
-        let Some(player) = self.player.as_ref() else {
+        let Some(player) = self.play.player.as_ref() else {
             return;
         };
-        let Some(world) = self.world.as_ref() else {
+        let Some(world) = self.play.world.as_ref() else {
             return;
         };
         let bag_n = player.inv.bag.len();
-        let chest = self.chest_open.is_some();
-        let box_r = inv_panel_rect(self.screen_w, self.screen_h, bag_n, chest);
+        let chest = self.play.chest_open.is_some();
+        let box_r = inv_panel_rect(self.view.screen_w, self.view.screen_h, bag_n, chest);
         panel(draw, box_r, PANEL);
         draw.fill_rect(Rect::new(box_r.x, box_r.y, box_r.w, 2.0), PANEL_EDGE);
         let cap = player.inv.bag_capacity();
@@ -1011,7 +1013,7 @@ impl TerrariaApp {
         let recipes_vis = visible_recipe_indices(station);
         for (row, &ri) in recipes_vis.iter().enumerate().take(14) {
             let recipe = &recipes()[ri];
-            let r = craft_row_rect(self.screen_w, self.screen_h, bag_n, chest, row);
+            let r = craft_row_rect(self.view.screen_w, self.view.screen_h, bag_n, chest, row);
             let can = player.inv.can_pay(&recipe.inputs);
             draw.fill_rect(
                 r,
@@ -1038,7 +1040,7 @@ impl TerrariaApp {
         }
 
         // 木箱格子（背包上方）
-        if let Some((cx, cy)) = self.chest_open {
+        if let Some((cx, cy)) = self.play.chest_open {
             label(
                 draw,
                 bag_grid_origin(box_r, true).0,
@@ -1062,8 +1064,8 @@ impl TerrariaApp {
                 .unwrap_or_default();
             let slots = (entries.len() + 1).min(40);
             for i in 0..slots {
-                let slot = chest_slot_rect(self.screen_w, self.screen_h, bag_n, i);
-                self.hud_chrome
+                let slot = chest_slot_rect(self.view.screen_w, self.view.screen_h, bag_n, i);
+                self.render.hud_chrome
                     .paint_slot(draw, slot.x, slot.y, slot.w, false);
                 if let Some(&(id, n)) = entries.get(i) {
                     self.paint_item_in_slot(
@@ -1085,8 +1087,8 @@ impl TerrariaApp {
             "背包",
         );
         for i in 0..bag_n {
-            let slot = bag_slot_rect(self.screen_w, self.screen_h, bag_n, chest, i);
-            self.hud_chrome
+            let slot = bag_slot_rect(self.view.screen_w, self.view.screen_h, bag_n, chest, i);
+            self.render.hud_chrome
                 .paint_slot(draw, slot.x, slot.y, slot.w, false);
             if let Some(stack) = player.inv.bag.get(i).and_then(|s| s.as_ref()) {
                 self.paint_item_in_slot(draw, slot, stack);
@@ -1094,9 +1096,9 @@ impl TerrariaApp {
         }
 
         // 装备槽
-        let armor_r = equip_armor_rect(self.screen_w, self.screen_h, bag_n, chest);
-        let acc_r = equip_acc_rect(self.screen_w, self.screen_h, bag_n, chest);
-        let hq_r = house_query_rect(self.screen_w, self.screen_h, bag_n, chest);
+        let armor_r = equip_armor_rect(self.view.screen_w, self.view.screen_h, bag_n, chest);
+        let acc_r = equip_acc_rect(self.view.screen_w, self.view.screen_h, bag_n, chest);
+        let hq_r = house_query_rect(self.view.screen_w, self.view.screen_h, bag_n, chest);
         label(
             draw,
             armor_r.x,
@@ -1105,13 +1107,13 @@ impl TerrariaApp {
             TEXT_DIM,
             "护甲",
         );
-        self.hud_chrome
+        self.render.hud_chrome
             .paint_slot(draw, armor_r.x, armor_r.y, armor_r.w, false);
         if let Some(stack) = player.inv.armor.as_ref() {
             self.paint_item_in_slot(draw, armor_r, stack);
         }
         label(draw, acc_r.x, acc_r.y - 16.0, 11.0, TEXT_DIM, "饰品");
-        self.hud_chrome
+        self.render.hud_chrome
             .paint_slot(draw, acc_r.x, acc_r.y, acc_r.w, false);
         if let Some(stack) = player.inv.accessory.as_ref() {
             self.paint_item_in_slot(draw, acc_r, stack);
@@ -1128,13 +1130,13 @@ impl TerrariaApp {
     }
 
     pub(crate) fn paint_map(&self, draw: &mut DrawList) {
-        let Some(world) = self.world.as_ref() else {
+        let Some(world) = self.play.world.as_ref() else {
             return;
         };
-        let Some(player) = self.player.as_ref() else {
+        let Some(player) = self.play.player.as_ref() else {
             return;
         };
-        let box_r = map_panel_rect(self.screen_w, self.screen_h);
+        let box_r = map_panel_rect(self.view.screen_w, self.view.screen_h);
         panel(draw, box_r, PANEL);
         draw.fill_rect(Rect::new(box_r.x, box_r.y, box_r.w, 2.0), PANEL_EDGE);
         label(
@@ -1166,11 +1168,11 @@ impl TerrariaApp {
             let top = my + h as f32 * scale_y;
             let col_h = (my + mh - top).max(2.0);
             let ground = match world.biome_at_x(x) {
-                tr_core::BiomeId::Meadow => Color::rgb(0.22, 0.42, 0.22),
-                tr_core::BiomeId::Forest | tr_core::BiomeId::Jungle => Color::rgb(0.10, 0.32, 0.16),
-                tr_core::BiomeId::Desert => Color::rgb(0.55, 0.42, 0.22),
-                tr_core::BiomeId::Tundra => Color::rgb(0.42, 0.55, 0.68),
-                tr_core::BiomeId::Underworld => Color::rgb(0.50, 0.14, 0.08),
+                tr_world::BiomeId::Meadow => Color::rgb(0.22, 0.42, 0.22),
+                tr_world::BiomeId::Forest | tr_world::BiomeId::Jungle => Color::rgb(0.10, 0.32, 0.16),
+                tr_world::BiomeId::Desert => Color::rgb(0.55, 0.42, 0.22),
+                tr_world::BiomeId::Tundra => Color::rgb(0.42, 0.55, 0.68),
+                tr_world::BiomeId::Underworld => Color::rgb(0.50, 0.14, 0.08),
             };
             draw.fill_rect(
                 Rect::new(mx + x as f32 * scale_x, top, scale_x.max(1.0), col_h),

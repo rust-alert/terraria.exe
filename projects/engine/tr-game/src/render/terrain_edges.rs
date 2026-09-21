@@ -2,13 +2,16 @@
 //!
 //! 不改瓦片 UV，只在已绘制方块上叠加细边，把阶梯剪影做软。
 
+
+use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
+
 use spark_core::{Color, Rect};
 use spark_renderer::DrawList;
-use tr_core::BlockId;
+use tr_types::BlockId;
 
-use crate::lightmap::LightSample;
+use tr_world::LightSample;
 use crate::palette;
-use crate::world::{TILE, World};
+use tr_world::{TILE, World};
 
 fn shade(c: Color, light: LightSample) -> Color {
     Color::rgba(
