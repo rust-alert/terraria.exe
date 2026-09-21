@@ -216,13 +216,22 @@ pub fn boot_content(install: &Path) -> Result<ContentAssets, String> {
         (&mut assets.hud_heart, "Heart.xnb"),
         (&mut assets.hud_mana, "Mana.xnb"),
         (&mut assets.hud_inv_back, "Inventory_Back.xnb"),
+        (&mut assets.title_logo, "Logo.xnb"),
+        (&mut assets.title_sun, "Sun.xnb"),
+        (&mut assets.title_moon, "Moon_0.xnb"),
     ] {
         let p = images.join(name);
         if p.is_file() {
             *field = Some(p);
         } else {
-            tracing::warn!(name, "缺少 HUD 铬件贴图");
+            tracing::warn!(name, "缺少 HUD/标题铬件贴图");
         }
+    }
+    let cursor = images.join("UI").join("Cursor_0.xnb");
+    if cursor.is_file() {
+        assets.title_cursor = Some(cursor);
+    } else {
+        tracing::warn!("缺少 UI/Cursor_0.xnb");
     }
     Ok(assets)
 }
@@ -262,6 +271,14 @@ pub struct ContentAssets {
     pub hud_mana: Option<PathBuf>,
     /// 快捷栏 / 背包槽底。正版 `Inventory_Back.xnb`。
     pub hud_inv_back: Option<PathBuf>,
+    /// 标题 Logo。正版 `Logo.xnb`。
+    pub title_logo: Option<PathBuf>,
+    /// 标题天体。正版 `Sun.xnb`。
+    pub title_sun: Option<PathBuf>,
+    /// 标题天体兜底。正版 `Moon_0.xnb`。
+    pub title_moon: Option<PathBuf>,
+    /// 菜单指针。正版 `UI/Cursor_0.xnb`。
+    pub title_cursor: Option<PathBuf>,
     /// 正版安装根（音效等相对路径）。
     pub install_root: Option<PathBuf>,
 }

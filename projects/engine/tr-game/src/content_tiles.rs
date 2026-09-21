@@ -3,7 +3,9 @@
 //! 与模组走同一个 [`ContentModule`]。这里只登记本客户端已经实现交互的类型，
 //! 不是从安装目录导出的全表。贴图文件号与类型 id 相同，运行时再打开 `Tiles_{id}.xnb`。
 
-use tr_core::{ContentModule, ContentRegistry, ItemId};
+use tr_core::{
+    BlockId, ContentModule, ContentRegistry, DoorRole, InteractKind, ItemId, RecipeStation,
+};
 
 /// 随客户端发布的物块登记。
 pub struct VanillaTiles;
@@ -22,6 +24,7 @@ impl ContentModule for VanillaTiles {
             .merge_dirt(true)
             .max_hp(50)
             .drop(ItemId::DIRT)
+            .color([0.55, 0.38, 0.22, 1.0])
             .register()?;
         registry
             .tile(1)
@@ -31,6 +34,7 @@ impl ContentModule for VanillaTiles {
             .merge_dirt(true)
             .max_hp(100)
             .drop(ItemId::STONE)
+            .color([0.55, 0.58, 0.62, 1.0])
             .register()?;
         registry
             .tile(2)
@@ -40,6 +44,7 @@ impl ContentModule for VanillaTiles {
             .merge_dirt(true)
             .max_hp(50)
             .drop(ItemId::DIRT)
+            .color([0.28, 0.62, 0.28, 1.0])
             .register()?;
         registry
             .tile(4)
@@ -51,6 +56,7 @@ impl ContentModule for VanillaTiles {
             .max_hp(10)
             .drop(ItemId::TORCH)
             .house_space(true)
+            .color([0.55, 0.32, 0.12, 1.0])
             .register()?;
         registry
             .tile(5)
@@ -61,6 +67,52 @@ impl ContentModule for VanillaTiles {
             .max_hp(60)
             .drop(ItemId::WOOD)
             .house_space(true)
+            .color([0.55, 0.35, 0.18, 1.0])
+            .register()?;
+        registry
+            .tile(9)
+            .key("terraria:clay")
+            .name("粘土")
+            .solid(true)
+            .merge_dirt(true)
+            .max_hp(50)
+            .color([0.72, 0.42, 0.32, 1.0])
+            .register()?;
+        registry
+            .tile(10)
+            .key("terraria:closed_door")
+            .name("关着的门")
+            .solid(true)
+            .frame_important(true)
+            .max_hp(50)
+            .interact(InteractKind::Door)
+            .door_role(DoorRole::Closed {
+                opens_to: BlockId::OPEN_DOOR,
+            })
+            .color([0.55, 0.35, 0.18, 1.0])
+            .register()?;
+        registry
+            .tile(11)
+            .key("terraria:open_door")
+            .name("开着的门")
+            .solid(false)
+            .frame_important(true)
+            .max_hp(50)
+            .house_space(true)
+            .interact(InteractKind::Door)
+            .door_role(DoorRole::Open {
+                closes_to: BlockId::CLOSED_DOOR,
+            })
+            .color([0.55, 0.35, 0.18, 1.0])
+            .register()?;
+        registry
+            .tile(161)
+            .key("terraria:ice")
+            .name("冰雪块")
+            .solid(true)
+            .merge_dirt(true)
+            .max_hp(50)
+            .color([0.72, 0.86, 0.95, 1.0])
             .register()?;
         registry
             .tile(6)
@@ -71,6 +123,7 @@ impl ContentModule for VanillaTiles {
             .max_hp(150)
             .mine_power(35)
             .drop(ItemId::IRON_ORE)
+            .color([0.55, 0.58, 0.62, 1.0])
             .register()?;
         registry
             .tile(7)
@@ -81,6 +134,7 @@ impl ContentModule for VanillaTiles {
             .max_hp(80)
             .mine_power(20)
             .drop(ItemId::COPPER_ORE)
+            .color([0.72, 0.48, 0.28, 1.0])
             .register()?;
         registry
             .tile(17)
@@ -92,6 +146,8 @@ impl ContentModule for VanillaTiles {
             .max_hp(100)
             .drop(ItemId::FURNACE)
             .house_space(true)
+            .interact(InteractKind::CraftStation(RecipeStation::Furnace))
+            .color([0.35, 0.32, 0.30, 1.0])
             .register()?;
         registry
             .tile(18)
@@ -103,6 +159,8 @@ impl ContentModule for VanillaTiles {
             .drop(ItemId::WORKBENCH)
             .house_space(true)
             .house_furniture(true)
+            .interact(InteractKind::CraftStation(RecipeStation::Workbench))
+            .color([0.62, 0.42, 0.22, 1.0])
             .register()?;
         registry
             .tile(19)
@@ -113,6 +171,7 @@ impl ContentModule for VanillaTiles {
             .max_hp(40)
             .drop(ItemId::PLATFORM)
             .house_space(true)
+            .color([0.5, 0.32, 0.16, 1.0])
             .register()?;
         registry
             .tile(20)
@@ -123,6 +182,7 @@ impl ContentModule for VanillaTiles {
             .max_hp(10)
             .drop(ItemId::SAPLING)
             .house_space(true)
+            .color([0.35, 0.72, 0.28, 1.0])
             .register()?;
         registry
             .tile(21)
@@ -134,6 +194,8 @@ impl ContentModule for VanillaTiles {
             .drop(ItemId::CHEST)
             .house_space(true)
             .house_furniture(true)
+            .interact(InteractKind::Chest)
+            .color([0.58, 0.38, 0.18, 1.0])
             .register()?;
         registry
             .tile(30)
@@ -142,6 +204,7 @@ impl ContentModule for VanillaTiles {
             .solid(true)
             .max_hp(60)
             .drop(ItemId::WOOD)
+            .color([0.55, 0.35, 0.18, 1.0])
             .register()?;
         registry
             .tile(53)
@@ -151,6 +214,17 @@ impl ContentModule for VanillaTiles {
             .merge_dirt(true)
             .max_hp(50)
             .drop(ItemId::SAND)
+            .color([0.82, 0.72, 0.42, 1.0])
+            .register()?;
+        registry
+            .tile(55)
+            .key("terraria:sign")
+            .name("告示牌")
+            .frame_important(true)
+            .max_hp(40)
+            .house_space(true)
+            .interact(InteractKind::Sign)
+            .color([0.7, 0.5, 0.28, 1.0])
             .register()?;
         registry
             .tile(79)
@@ -162,6 +236,8 @@ impl ContentModule for VanillaTiles {
             .drop(ItemId::BED)
             .house_space(true)
             .house_furniture(true)
+            .interact(InteractKind::Bed)
+            .color([0.7, 0.25, 0.3, 1.0])
             .register()?;
         registry
             .tile(147)
@@ -171,6 +247,7 @@ impl ContentModule for VanillaTiles {
             .merge_dirt(true)
             .max_hp(50)
             .drop(ItemId::SNOW)
+            .color([0.88, 0.92, 0.96, 1.0])
             .register()?;
         registry
             .tile(192)
@@ -180,6 +257,7 @@ impl ContentModule for VanillaTiles {
             .max_hp(20)
             .tiles_file(Some(192))
             .house_space(true)
+            .color([0.22, 0.55, 0.22, 0.85])
             .register()?;
         registry
             .tile(213)
@@ -191,6 +269,55 @@ impl ContentModule for VanillaTiles {
             .max_hp(10)
             .drop(ItemId::ROPE)
             .house_space(true)
+            .color([0.68, 0.5, 0.26, 1.0])
+            .register()?;
+        // 地狱 / 丛林高频块：保证碰撞与挖矿，贴图按类型 id 对齐 Tiles_N。
+        registry
+            .tile(56)
+            .key("terraria:obsidian")
+            .name("黑曜石")
+            .solid(true)
+            .merge_dirt(true)
+            .max_hp(200)
+            .mine_power(55)
+            .color([0.22, 0.18, 0.28, 1.0])
+            .register()?;
+        registry
+            .tile(57)
+            .key("terraria:ash")
+            .name("灰烬")
+            .solid(true)
+            .merge_dirt(true)
+            .max_hp(50)
+            .color([0.42, 0.38, 0.36, 1.0])
+            .register()?;
+        registry
+            .tile(58)
+            .key("terraria:hellstone")
+            .name("狱石")
+            .solid(true)
+            .merge_dirt(true)
+            .max_hp(200)
+            .mine_power(65)
+            .color([0.72, 0.28, 0.12, 1.0])
+            .register()?;
+        registry
+            .tile(59)
+            .key("terraria:mud")
+            .name("泥")
+            .solid(true)
+            .merge_dirt(true)
+            .max_hp(50)
+            .color([0.38, 0.28, 0.2, 1.0])
+            .register()?;
+        registry
+            .tile(60)
+            .key("terraria:jungle_grass")
+            .name("丛林草")
+            .solid(true)
+            .merge_dirt(true)
+            .max_hp(50)
+            .color([0.22, 0.55, 0.28, 1.0])
             .register()?;
         // 正版没有独立木梯 Tile。本重写暂用本地编号 1000，贴图复用绳索图集。
         registry
@@ -204,6 +331,7 @@ impl ContentModule for VanillaTiles {
             .drop(ItemId::LADDER)
             .tiles_file(Some(213))
             .house_space(true)
+            .color([0.48, 0.3, 0.14, 1.0])
             .register()?;
         Ok(())
     }

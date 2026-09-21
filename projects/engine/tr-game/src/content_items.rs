@@ -27,92 +27,263 @@ impl ContentModule for BootstrapItems {
             mana_cost: 0.0,
             ammo: None,
         };
-        let rows: &[(u32, &str, &str, u32)] = &[
-            (ItemId::DIRT.0, "terraria:dirt", "泥土", 2),
-            (ItemId::STONE.0, "terraria:stone", "石头", 3),
-            (ItemId::TORCH.0, "terraria:torch", "火把", 8),
-            (ItemId::WOOD.0, "terraria:wood", "木材", 9),
-            (ItemId::IRON_ORE.0, "terraria:iron_ore", "铁矿", 11),
-            (ItemId::COPPER_ORE.0, "terraria:copper_ore", "铜矿", 12),
-            (ItemId::COPPER_BAR.0, "terraria:copper_bar", "铜锭", 20),
-            (ItemId::IRON_BAR.0, "terraria:iron_bar", "铁锭", 22),
-            (ItemId::GEL.0, "terraria:gel", "凝胶", 23),
-            (ItemId::WOOD_SWORD.0, "terraria:wood_sword", "木剑", 24),
-            (ItemId::SAPLING.0, "terraria:sapling", "树苗", 27),
-            (ItemId::STONE_WALL.0, "terraria:stone_wall", "石墙", 26),
-            (ItemId::FURNACE.0, "terraria:furnace", "熔炉", 33),
-            (ItemId::WORKBENCH.0, "terraria:workbench", "工作台", 36),
-            (ItemId::WOOD_BOW.0, "terraria:wood_bow", "木弓", 39),
-            (ItemId::WOOD_ARROW.0, "terraria:wood_arrow", "木箭", 40),
-            (ItemId::CHEST.0, "terraria:chest", "木箱", 48),
-            (ItemId::CLOUD_BOTTLE.0, "terraria:cloud_bottle", "凝胶云瓶", 53),
-            (ItemId::COPPER_COIN.0, "terraria:copper_coin", "铜币", 71),
-            (ItemId::GRAPPLE.0, "terraria:grapple", "钩爪", 84),
-            (ItemId::WOOD_WALL.0, "terraria:wood_wall", "木墙", 93),
-            (ItemId::PLATFORM.0, "terraria:platform", "木平台", 94),
-            (ItemId::SAND.0, "terraria:sand", "沙", ItemId::SAND.0),
-            (ItemId::SNOW.0, "terraria:snow", "雪块", ItemId::SNOW.0),
-            (ItemId::BED.0, "terraria:bed", "床", ItemId::BED.0),
-            (ItemId::ROPE.0, "terraria:rope", "绳索", ItemId::ROPE.0),
-            (ItemId::WOOD_HAMMER.0, "terraria:wood_hammer", "木锤", ItemId::WOOD_HAMMER.0),
-            (ItemId::COPPER_PICK.0, "terraria:copper_pick", "铜镐", ItemId::COPPER_PICK.0),
-        ];
-        for &(id, key, name, file) in rows {
-            let mut b = registry.item_entry(id).key(key).name(name).item_file(file);
-            b = match id {
-                x if x == ItemId::DIRT.0 => b.places(BlockId::DIRT),
-                x if x == ItemId::STONE.0 => b.places(BlockId::STONE),
-                x if x == ItemId::WOOD.0 => b.places(BlockId::WOOD),
-                x if x == ItemId::TORCH.0 => b.places(BlockId::TORCH),
-                x if x == ItemId::SAPLING.0 => b.places(BlockId::SAPLING),
-                x if x == ItemId::PLATFORM.0 => b.places(BlockId::PLATFORM),
-                x if x == ItemId::CHEST.0 => b.places(BlockId::CHEST),
-                x if x == ItemId::FURNACE.0 => b.places(BlockId::FURNACE),
-                x if x == ItemId::WORKBENCH.0 => b.places(BlockId::WORKBENCH),
-                x if x == ItemId::WOOD_WALL.0 => b.wall(WallId::WOOD),
-                x if x == ItemId::STONE_WALL.0 => b.wall(WallId::STONE),
-                x if x == ItemId::SAND.0 => b.places(BlockId::SAND),
-                x if x == ItemId::SNOW.0 => b.places(BlockId::SNOW),
-                x if x == ItemId::BED.0 => b.places(BlockId::BED),
-                x if x == ItemId::ROPE.0 => b.places(BlockId::ROPE),
-                x if x == ItemId::COPPER_ORE.0 => b.places(BlockId::COPPER_ORE),
-                x if x == ItemId::IRON_ORE.0 => b.places(BlockId::IRON_ORE),
-                x if x == ItemId::GEL.0 => b.heal(18.0),
-                x if x == ItemId::COPPER_PICK.0 => {
-                    b.mine_power(35).durability(140).weapon(pick_weapon)
-                }
-                x if x == ItemId::WOOD_SWORD.0 => b.durability(100).weapon(WeaponStats {
-                    kind: WeaponKind::Melee,
-                    damage: 18.0,
-                    dtype: DamageType::Kinetic,
-                    interval: 0.22,
-                    reach_or_speed: 2.2,
-                    knockback: 10.0,
-                    mana_cost: 0.0,
-                    ammo: None,
-                }),
-                x if x == ItemId::WOOD_BOW.0 => b.durability(120).weapon(WeaponStats {
-                    kind: WeaponKind::Ranged,
-                    damage: 14.0,
-                    dtype: DamageType::Kinetic,
-                    interval: 0.38,
-                    reach_or_speed: 22.0,
-                    knockback: 4.0,
-                    mana_cost: 0.0,
-                    ammo: Some(ItemId::WOOD_ARROW),
-                }),
-                x if x == ItemId::WOOD_HAMMER.0 => b.durability(100).hammer(),
-                x if x == ItemId::GRAPPLE.0 => b.grapple(),
-                x if x == ItemId::CLOUD_BOTTLE.0 => b.accessory(),
-                _ => b,
-            };
-            b.register()?;
-        }
+
+        registry
+            .item_entry(ItemId::DIRT.0)
+            .key("terraria:dirt")
+            .name("泥土")
+            .item_file(2)
+            .places(BlockId::DIRT)
+            .color([0.55, 0.38, 0.22])
+            .register()?;
+        registry
+            .item_entry(ItemId::STONE.0)
+            .key("terraria:stone")
+            .name("石头")
+            .item_file(3)
+            .places(BlockId::STONE)
+            .color([0.55, 0.58, 0.62])
+            .register()?;
+        registry
+            .item_entry(ItemId::TORCH.0)
+            .key("terraria:torch")
+            .name("火把")
+            .item_file(8)
+            .places(BlockId::TORCH)
+            .color([1.0, 0.7, 0.25])
+            .register()?;
+        registry
+            .item_entry(ItemId::WOOD.0)
+            .key("terraria:wood")
+            .name("木材")
+            .item_file(9)
+            .places(BlockId::WOOD)
+            .color([0.7, 0.48, 0.25])
+            .register()?;
+        registry
+            .item_entry(ItemId::IRON_ORE.0)
+            .key("terraria:iron_ore")
+            .name("铁矿")
+            .item_file(11)
+            .places(BlockId::IRON_ORE)
+            .color([0.55, 0.58, 0.62])
+            .register()?;
+        registry
+            .item_entry(ItemId::COPPER_ORE.0)
+            .key("terraria:copper_ore")
+            .name("铜矿")
+            .item_file(12)
+            .places(BlockId::COPPER_ORE)
+            .color([0.72, 0.48, 0.28])
+            .register()?;
+        registry
+            .item_entry(ItemId::COPPER_BAR.0)
+            .key("terraria:copper_bar")
+            .name("铜锭")
+            .item_file(20)
+            .color([0.85, 0.55, 0.28])
+            .register()?;
+        registry
+            .item_entry(ItemId::IRON_BAR.0)
+            .key("terraria:iron_bar")
+            .name("铁锭")
+            .item_file(22)
+            .color([0.7, 0.72, 0.78])
+            .register()?;
+        registry
+            .item_entry(ItemId::GEL.0)
+            .key("terraria:gel")
+            .name("凝胶")
+            .item_file(23)
+            .heal(18.0)
+            .color([0.75, 0.35, 0.85])
+            .register()?;
+        registry
+            .item_entry(ItemId::WOOD_SWORD.0)
+            .key("terraria:wood_sword")
+            .name("木剑")
+            .item_file(24)
+            .durability(100)
+            .weapon(WeaponStats {
+                kind: WeaponKind::Melee,
+                damage: 18.0,
+                dtype: DamageType::Kinetic,
+                interval: 0.22,
+                reach_or_speed: 2.2,
+                knockback: 10.0,
+                mana_cost: 0.0,
+                ammo: None,
+            })
+            .color([0.85, 0.75, 0.4])
+            .register()?;
+        registry
+            .item_entry(ItemId::STONE_WALL.0)
+            .key("terraria:stone_wall")
+            .name("石墙")
+            .item_file(26)
+            .wall(WallId::STONE)
+            .color([0.48, 0.5, 0.55])
+            .register()?;
+        registry
+            .item_entry(ItemId::SAPLING.0)
+            .key("terraria:sapling")
+            .name("树苗")
+            .item_file(27)
+            .places(BlockId::SAPLING)
+            .color([0.4, 0.85, 0.35])
+            .register()?;
+        registry
+            .item_entry(ItemId::FURNACE.0)
+            .key("terraria:furnace")
+            .name("熔炉")
+            .item_file(33)
+            .places(BlockId::FURNACE)
+            .color([0.45, 0.4, 0.38])
+            .register()?;
+        registry
+            .item_entry(ItemId::WORKBENCH.0)
+            .key("terraria:workbench")
+            .name("工作台")
+            .item_file(36)
+            .places(BlockId::WORKBENCH)
+            .color([0.8, 0.55, 0.3])
+            .register()?;
+        registry
+            .item_entry(ItemId::WOOD_BOW.0)
+            .key("terraria:wood_bow")
+            .name("木弓")
+            .item_file(39)
+            .durability(120)
+            .weapon(WeaponStats {
+                kind: WeaponKind::Ranged,
+                damage: 14.0,
+                dtype: DamageType::Kinetic,
+                interval: 0.38,
+                reach_or_speed: 22.0,
+                knockback: 4.0,
+                mana_cost: 0.0,
+                ammo: Some(ItemId::WOOD_ARROW),
+            })
+            .color([0.6, 0.45, 0.3])
+            .register()?;
+        registry
+            .item_entry(ItemId::WOOD_ARROW.0)
+            .key("terraria:wood_arrow")
+            .name("木箭")
+            .item_file(40)
+            .color([0.7, 0.55, 0.3])
+            .register()?;
+        registry
+            .item_entry(ItemId::CHEST.0)
+            .key("terraria:chest")
+            .name("木箱")
+            .item_file(48)
+            .places(BlockId::CHEST)
+            .color([0.85, 0.6, 0.28])
+            .register()?;
+        registry
+            .item_entry(ItemId::MAGIC_MIRROR.0)
+            .key("terraria:magic_mirror")
+            .name("魔镜")
+            .item_file(50)
+            .color([0.55, 0.7, 0.95])
+            .register()?;
+        registry
+            .item_entry(ItemId::CLOUD_BOTTLE.0)
+            .key("terraria:cloud_bottle")
+            .name("凝胶云瓶")
+            .item_file(53)
+            .accessory()
+            .color([0.55, 0.78, 0.95])
+            .register()?;
+        registry
+            .item_entry(ItemId::COPPER_COIN.0)
+            .key("terraria:copper_coin")
+            .name("铜币")
+            .item_file(71)
+            .color([0.85, 0.55, 0.28])
+            .register()?;
+        registry
+            .item_entry(ItemId::GRAPPLE.0)
+            .key("terraria:grapple")
+            .name("钩爪")
+            .item_file(84)
+            .grapple()
+            .color([0.7, 0.72, 0.78])
+            .register()?;
+        registry
+            .item_entry(ItemId::WOOD_WALL.0)
+            .key("terraria:wood_wall")
+            .name("木墙")
+            .item_file(93)
+            .wall(WallId::WOOD)
+            .color([0.62, 0.42, 0.22])
+            .register()?;
+        registry
+            .item_entry(ItemId::PLATFORM.0)
+            .key("terraria:platform")
+            .name("木平台")
+            .item_file(94)
+            .places(BlockId::PLATFORM)
+            .color([0.7, 0.48, 0.25])
+            .register()?;
+        registry
+            .item_entry(ItemId::SAND.0)
+            .key("terraria:sand")
+            .name("沙")
+            .item_file(ItemId::SAND.0)
+            .places(BlockId::SAND)
+            .color([0.82, 0.72, 0.42])
+            .register()?;
+        registry
+            .item_entry(ItemId::SNOW.0)
+            .key("terraria:snow")
+            .name("雪块")
+            .item_file(ItemId::SNOW.0)
+            .places(BlockId::SNOW)
+            .color([0.88, 0.92, 0.96])
+            .register()?;
+        registry
+            .item_entry(ItemId::BED.0)
+            .key("terraria:bed")
+            .name("床")
+            .item_file(ItemId::BED.0)
+            .places(BlockId::BED)
+            .color([0.7, 0.25, 0.3])
+            .register()?;
+        registry
+            .item_entry(ItemId::ROPE.0)
+            .key("terraria:rope")
+            .name("绳索")
+            .item_file(ItemId::ROPE.0)
+            .places(BlockId::ROPE)
+            .color([0.72, 0.55, 0.28])
+            .register()?;
+        registry
+            .item_entry(ItemId::WOOD_HAMMER.0)
+            .key("terraria:wood_hammer")
+            .name("木锤")
+            .item_file(ItemId::WOOD_HAMMER.0)
+            .durability(100)
+            .hammer()
+            .color([0.65, 0.5, 0.35])
+            .register()?;
+        registry
+            .item_entry(ItemId::COPPER_PICK.0)
+            .key("terraria:copper_pick")
+            .name("铜镐")
+            .item_file(ItemId::COPPER_PICK.0)
+            .mine_power(35)
+            .durability(140)
+            .weapon(pick_weapon)
+            .color([0.85, 0.55, 0.28])
+            .register()?;
         registry
             .item_entry(ItemId::LADDER.0)
             .key("terraria:ladder")
             .name("木梯")
             .places(BlockId::LADDER)
+            .color([0.65, 0.42, 0.2])
             .register()?;
         registry
             .item_entry(ItemId::WOOD_PICK.0)
@@ -121,6 +292,7 @@ impl ContentModule for BootstrapItems {
             .mine_power(25)
             .durability(80)
             .weapon(pick_weapon)
+            .color([0.65, 0.5, 0.35])
             .register()?;
         registry
             .item_entry(ItemId::STONE_PICK.0)
@@ -129,6 +301,7 @@ impl ContentModule for BootstrapItems {
             .mine_power(40)
             .durability(180)
             .weapon(pick_weapon)
+            .color([0.7, 0.72, 0.78])
             .register()?;
         registry
             .item_entry(ItemId::GEL_STAFF.0)
@@ -145,23 +318,27 @@ impl ContentModule for BootstrapItems {
                 mana_cost: 12.0,
                 ammo: None,
             })
+            .color([0.45, 0.7, 1.0])
             .register()?;
         registry
             .item_entry(ItemId::CLOTH_BAG.0)
             .key("terraria:cloth_bag")
             .name("布袋")
             .bag_slots(8)
+            .color([0.7, 0.6, 0.45])
             .register()?;
         registry
             .item_entry(ItemId::TRAVEL_PACK.0)
             .key("terraria:travel_pack")
             .name("旅行包")
             .bag_slots(16)
+            .color([0.45, 0.55, 0.4])
             .register()?;
         registry
             .item_entry(ItemId::WOOD_ARMOR.0)
             .key("terraria:wood_armor")
             .name("树脂甲")
+            .color([0.55, 0.4, 0.25])
             .register()?;
         Ok(())
     }
