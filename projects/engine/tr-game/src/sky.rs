@@ -67,10 +67,9 @@ impl SkyAtlas {
 
     fn hills_for(&self, biome: BiomeId) -> Option<SkyLayer> {
         let i = match biome {
-            BiomeId::Meadow => 0,
-            BiomeId::Forest => 1,
+            BiomeId::Meadow | BiomeId::Forest | BiomeId::Jungle => 0,
             BiomeId::Desert => 2,
-            BiomeId::Tundra => 3,
+            BiomeId::Tundra | BiomeId::Underworld => 3,
         };
         self.hills[i]
     }
@@ -117,9 +116,10 @@ pub fn paint_sky_parallax(
 ) {
     let band = match biome {
         BiomeId::Meadow => palette::SKY_MEADOW,
-        BiomeId::Forest => palette::SKY_FOREST,
+        BiomeId::Forest | BiomeId::Jungle => palette::SKY_FOREST,
         BiomeId::Desert => palette::SKY_DESERT,
         BiomeId::Tundra => palette::SKY_TUNDRA,
+        BiomeId::Underworld => palette::SKY_UNDERWORLD,
     };
 
     let px_far = -cam_x * 0.025;

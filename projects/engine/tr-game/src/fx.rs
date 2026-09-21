@@ -73,7 +73,7 @@ pub struct DustParticle {
     pub ttl: f32,
     pub max_ttl: f32,
     pub size: f32,
-    /// 0 尘土，1 碎屑，2 凝胶。
+    /// 0 尘土，1 碎屑，2 凝胶，3 落叶。
     pub tint: u8,
 }
 
@@ -139,8 +139,14 @@ pub fn tick_dust(list: &mut Vec<DustParticle>, dt: f32) {
         p.ttl -= dt;
         p.x += p.vx * dt;
         p.y += p.vy * dt;
-        p.vy += 180.0 * dt;
-        p.vx *= 0.92;
+        // 落叶飘得慢、重力弱；尘土仍快速落地。
+        let grav = if p.tint == 3 { 42.0 } else { 180.0 };
+        let drag = if p.tint == 3 { 0.97 } else { 0.92 };
+        p.vy += grav * dt;
+        p.vx *= drag;
+        if p.tint == 3 {
+            p.vx += (p.ttl * 7.0).sin() * 18.0 * dt;
+        }
     }
     list.retain(|p| p.ttl > 0.0);
 }
@@ -154,6 +160,7 @@ pub fn draw_dust(list: &[DustParticle], draw: &mut DrawList, cam_x: f32, cam_y: 
         let c = match p.tint {
             1 => Color::rgba(0.72, 0.48, 0.28, a),
             2 => Color::rgba(0.72, 0.32, 0.92, a * 1.15),
+            3 => Color::rgba(0.28, 0.62, 0.22, a * 1.05),
             _ => Color::rgba(0.42, 0.38, 0.32, a),
         };
         let s = p.size * (0.65 + 0.35 * t);

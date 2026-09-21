@@ -5,7 +5,7 @@ use spark_renderer::DrawList;
 use tr_core::ItemId;
 
 use crate::player::Player;
-use crate::world::{TILE, WORLD_H, World, screen_of, wrap_delta_x, wrap_tx, wrap_xf};
+use crate::world::{TILE, World, screen_of, wrap_delta_x};
 
 const HOOK_SPEED: f32 = TILE * 38.0;
 const MAX_LEN: f32 = TILE * 18.0;
@@ -113,7 +113,7 @@ pub fn advance_hook(player: &mut Player, world: &World, dt: f32) {
     let (px, py, pw, ph) = player.hitbox();
     let ox = px + pw * 0.5;
     let oy = py + ph * 0.35;
-    let world_h_px = WORLD_H as f32 * TILE;
+    let world_h_px = world.height() as f32 * TILE;
 
     match g.phase {
         GrapplePhase::Flying {
@@ -126,7 +126,7 @@ pub fn advance_hook(player: &mut Player, world: &World, dt: f32) {
             let step_dt = dt / steps as f32;
             let mut latched = None;
             for _ in 0..steps {
-                x = wrap_xf(x + vx * step_dt);
+                x = world.wrap_xf(x + vx * step_dt);
                 y += vy * step_dt;
                 if y < 0.0 || y >= world_h_px {
                     player.grapple = None;
@@ -137,11 +137,11 @@ pub fn advance_hook(player: &mut Player, world: &World, dt: f32) {
                     player.grapple = None;
                     return;
                 }
-                let tx = wrap_tx((x / TILE).floor() as i32);
+                let tx = world.wrap_tx((x / TILE).floor() as i32);
                 let ty = (y / TILE).floor() as i32;
                 if world.in_bounds(tx, ty) && world.get(tx, ty).blocks_motion() {
                     latched = Some((
-                        wrap_xf(tx as f32 * TILE + TILE * 0.5),
+                        world.wrap_xf(tx as f32 * TILE + TILE * 0.5),
                         ty as f32 * TILE + TILE * 0.5,
                     ));
                     break;

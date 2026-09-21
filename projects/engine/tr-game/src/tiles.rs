@@ -9,7 +9,7 @@ use spark_image::PixelImage;
 use spark_renderer::{DrawList, TextureId};
 use tr_core::{BlockId, WallId};
 
-use crate::tile_frame::{self, CELL, STRIDE};
+use crate::tile_frame::{self, CELL, STRIDE, WALL_CELL, WALL_STRIDE};
 use crate::world::World;
 
 /// 仅无 PNG 时的程序化兜底边长。
@@ -29,8 +29,8 @@ struct SheetMeta {
     tex: TextureId,
     w: u32,
     h: u32,
-    /// 无法 framing 时的兜底 UV（满连接中心格）。
-    fallback_uv: Rect,
+    /// 非邻接采样用的默认格（满连接中心 `(18,18)`，越界则原点）。
+    default_uv: Rect,
 }
 
 /// 按方块 / 墙 / 特效用途索引的原尺寸纹理集。
@@ -69,8 +69,9 @@ impl TileAtlas {
             return;
         }
         self.ready = true;
-        let sheets = self.upload_sheets(draw, assets);
-        let wall_n = self.upload_wall_sheets(draw, assets);
+        // 只挂程序化兜底与内容表里登记过的少数种类；视口内未见过的 Tiles_N 按需 decode。
+        let sheets = self.upload_registered_sheets(draw, assets);
+        let wall_n = self.upload_registered_wall_sheets(draw, assets);
 
         for id in [
             BlockId::DIRT,
@@ -141,11 +142,27 @@ impl TileAtlas {
             framed = self.sheets.len(),
             walls = self.walls.len() + self.wall_sheets.len(),
             wall_sheets = wall_n,
-            "瓦片纹理已上传"
+            "瓦片纹理已上传（其余按视口按需）"
         );
     }
 
-    fn upload_sheets(
+    /// 视口内出现的方块 / 墙：缺图集则立刻 decode 一张，禁止一次挂全 Content。
+    pub fn ensure_visible(
+        &mut self,
+        draw: &mut DrawList,
+        assets: &crate::content_boot::ContentAssets,
+        block_ids: impl IntoIterator<Item = u32>,
+        wall_ids: impl IntoIterator<Item = u8>,
+    ) {
+        for id in block_ids {
+            self.ensure_block_sheet(draw, assets, id);
+        }
+        for id in wall_ids {
+            self.ensure_wall_sheet(draw, assets, id);
+        }
+    }
+
+    fn upload_registered_sheets(
         &mut self,
         draw: &mut DrawList,
         assets: &crate::content_boot::ContentAssets,
@@ -154,106 +171,132 @@ impl TileAtlas {
         let Some(content) = tr_core::try_content() else {
             return n;
         };
-        for (id, def) in content.iter_blocks() {
+        for (_id, def) in content.iter_blocks() {
             let Some(file_id) = def.texture_file else {
                 continue;
             };
-            let Some(path) = assets.tile_sheets.get(&file_id) else {
-                continue;
-            };
-            let Ok(tex) = crate::xnb::decode_texture_file(path) else {
-                tracing::warn!(file = file_id, "Content 方块图集解码失败");
-                continue;
-            };
-            let Ok(image) = PixelImage::from_rgba8(tex.width, tex.height, tex.rgba) else {
-                continue;
-            };
-            let w = image.width();
-            let h = image.height();
-            let framed = def.framed_terrain && w >= CELL && h >= CELL;
-            let fallback_uv = if framed {
-                // 满连接变体通常在 (18,18)，越界则退回原点格。
-                tile_frame::frame_to_uv(STRIDE as u16, STRIDE as u16, w, h)
-                    .or_else(|| tile_frame::frame_to_uv(0, 0, w, h))
-                    .unwrap_or(FULL_UV)
-            } else {
-                let Some(uv) = best_cell_uv(&image, id == BlockId::GRASS) else {
-                    tracing::info!(
-                        file = file_id,
-                        w,
-                        h,
-                        "方块图集小于一格画面，这块仍用程序化色块"
-                    );
-                    continue;
-                };
-                uv
-            };
-            let Some(gpu) = upload_rgba(draw, w, h, image.into_rgba()) else {
-                continue;
-            };
-            self.blocks.insert(id.0, gpu);
-            if framed {
-                self.sheets.insert(
-                    id.0,
-                    SheetMeta {
-                        tex: gpu,
-                        w,
-                        h,
-                        fallback_uv,
-                    },
-                );
-            } else {
-                self.block_uv.insert(id.0, fallback_uv);
+            if self.ensure_block_sheet(draw, assets, file_id) {
+                n += 1;
             }
-            n += 1;
         }
         n
     }
 
-    fn upload_wall_sheets(
+    fn upload_registered_wall_sheets(
         &mut self,
         draw: &mut DrawList,
         assets: &crate::content_boot::ContentAssets,
     ) -> u32 {
         let mut n = 0u32;
         for id in [WallId::DIRT, WallId::STONE, WallId::WOOD] {
-            let Some(file_id) = crate::sheets::wall_file(id) else {
-                continue;
-            };
-            let Some(path) = assets.wall_sheets.get(&file_id) else {
-                continue;
-            };
-            let Ok(tex) = crate::xnb::decode_texture_file(path) else {
-                tracing::warn!(file = file_id, "Content 墙图集解码失败");
-                continue;
-            };
-            let Ok(image) = PixelImage::from_rgba8(tex.width, tex.height, tex.rgba) else {
-                continue;
-            };
-            let w = image.width();
-            let h = image.height();
-            if w < CELL || h < CELL {
-                continue;
+            if self.ensure_wall_sheet(draw, assets, id.0) {
+                n += 1;
             }
-            let fallback_uv = tile_frame::frame_to_uv(STRIDE as u16, STRIDE as u16, w, h)
+        }
+        n
+    }
+
+    fn ensure_block_sheet(
+        &mut self,
+        draw: &mut DrawList,
+        assets: &crate::content_boot::ContentAssets,
+        file_id: u32,
+    ) -> bool {
+        if self.blocks.contains_key(&file_id) || self.sheets.contains_key(&file_id) {
+            return false;
+        }
+        let Some(path) = assets.tile_sheets.get(&file_id) else {
+            return false;
+        };
+        let Ok(tex) = crate::xnb::decode_texture_file(path) else {
+            tracing::warn!(file = file_id, "Content 方块图集解码失败");
+            return false;
+        };
+        let Ok(image) = PixelImage::from_rgba8(tex.width, tex.height, tex.rgba) else {
+            return false;
+        };
+        let w = image.width();
+        let h = image.height();
+        if w < CELL || h < CELL {
+            return false;
+        }
+        let content = tr_core::try_content();
+        let def = content.and_then(|c| c.block(tr_core::BlockId(file_id)));
+        let framed = def
+            .map(|d| d.framed_terrain)
+            .unwrap_or(false)
+            || (w >= STRIDE * 2 && h >= STRIDE * 2);
+        let default_uv = if framed {
+            tile_frame::frame_to_uv(STRIDE as u16, STRIDE as u16, w, h)
                 .or_else(|| tile_frame::frame_to_uv(0, 0, w, h))
-                .unwrap_or(FULL_UV);
-            let Some(gpu) = upload_rgba(draw, w, h, image.into_rgba()) else {
-                continue;
-            };
-            self.walls.insert(id.0, gpu);
-            self.wall_sheets.insert(
-                id.0,
+                .unwrap_or(FULL_UV)
+        } else {
+            best_cell_uv(&image, file_id == BlockId::GRASS.0).unwrap_or_else(|| {
+                tile_frame::frame_to_uv(0, 0, w, h).unwrap_or(FULL_UV)
+            })
+        };
+        let Some(gpu) = upload_rgba(draw, w, h, image.into_rgba()) else {
+            return false;
+        };
+        self.blocks.insert(file_id, gpu);
+        if framed {
+            self.sheets.insert(
+                file_id,
                 SheetMeta {
                     tex: gpu,
                     w,
                     h,
-                    fallback_uv,
+                    default_uv,
                 },
             );
-            n += 1;
+        } else {
+            self.block_uv.insert(file_id, default_uv);
         }
-        n
+        true
+    }
+
+    fn ensure_wall_sheet(
+        &mut self,
+        draw: &mut DrawList,
+        assets: &crate::content_boot::ContentAssets,
+        wid: u8,
+    ) -> bool {
+        if self.walls.contains_key(&wid) || self.wall_sheets.contains_key(&wid) {
+            return false;
+        }
+        let file_id = u32::from(wid);
+        let Some(path) = assets.wall_sheets.get(&file_id) else {
+            return false;
+        };
+        let Ok(tex) = crate::xnb::decode_texture_file(path) else {
+            tracing::warn!(file = file_id, "Content 墙图集解码失败");
+            return false;
+        };
+        let Ok(image) = PixelImage::from_rgba8(tex.width, tex.height, tex.rgba) else {
+            return false;
+        };
+        let w = image.width();
+        let h = image.height();
+        if w < WALL_CELL || h < WALL_CELL {
+            return false;
+        }
+        let default_uv = tile_frame::wall_frame_to_uv(WALL_STRIDE as u16, WALL_STRIDE as u16, w, h)
+            .or_else(|| tile_frame::wall_frame_to_uv(0, 0, w, h))
+            .unwrap_or(FULL_UV);
+        let Some(gpu) = upload_rgba(draw, w, h, image.into_rgba()) else {
+            return false;
+        };
+        self.walls.insert(wid, gpu);
+        self.wall_sheets.insert(
+            wid,
+            SheetMeta {
+                tex: gpu,
+                w,
+                h,
+                default_uv,
+            },
+        );
+        true
     }
 
     /// 静态采样（家具等）。地形请用 [`Self::block_framed`]。
@@ -261,7 +304,7 @@ impl TileAtlas {
         if let Some(meta) = self.sheets.get(&id.0) {
             return Some(TileView {
                 tex: meta.tex,
-                uv: meta.fallback_uv,
+                uv: meta.default_uv,
             });
         }
         let tex = *self.blocks.get(&id.0)?;
@@ -269,34 +312,30 @@ impl TileAtlas {
         Some(TileView { tex, uv })
     }
 
-    /// 按已写入的帧采样。没有帧时用图集上传时的兜底格（正版素材仍采样，不刷品红）。
+    /// 按已写入邻接帧从正版图集采样。帧缺失或越界则返回 `None`（由绘制侧刷品红标错）。
     pub fn block_framed(&self, world: &World, tx: i32, ty: i32) -> Option<TileView> {
         let id = world.get(tx, ty);
         if let Some(meta) = self.sheets.get(&id.0) {
-            if let Some((fx, fy)) = world.frame(tx, ty) {
-                if fx >= 0 && fy >= 0 {
-                    if let Some(uv) = tile_frame::frame_to_uv(fx as u16, fy as u16, meta.w, meta.h)
-                    {
-                        return Some(TileView { tex: meta.tex, uv });
-                    }
-                }
+            let (fx, fy) = world.frame(tx, ty)?;
+            if fx < 0 || fy < 0 {
+                return None;
             }
-            return Some(TileView {
-                tex: meta.tex,
-                uv: meta.fallback_uv,
-            });
+            let uv = tile_frame::frame_to_uv(fx as u16, fy as u16, meta.w, meta.h)?;
+            return Some(TileView { tex: meta.tex, uv });
         }
         self.block(id)
     }
 
-    /// 图集已绑定，但这格没有可采样的已写入帧（仍可用兜底格）。
+    /// 图集已绑定，但这一格没有可采样的已写入帧（或帧越界）。绘制侧应刷品红。
     pub fn missing_block_frame(&self, world: &World, tx: i32, ty: i32) -> bool {
         let id = world.get(tx, ty);
-        if !self.sheets.contains_key(&id.0) {
+        let Some(meta) = self.sheets.get(&id.0) else {
             return false;
-        }
+        };
         match world.frame(tx, ty) {
-            Some((fx, fy)) if fx >= 0 && fy >= 0 => false,
+            Some((fx, fy)) if fx >= 0 && fy >= 0 => {
+                tile_frame::frame_to_uv(fx as u16, fy as u16, meta.w, meta.h).is_none()
+            }
             _ => true,
         }
     }
@@ -305,40 +344,39 @@ impl TileAtlas {
         if let Some(meta) = self.wall_sheets.get(&id.0) {
             return Some(TileView {
                 tex: meta.tex,
-                uv: meta.fallback_uv,
+                uv: meta.default_uv,
             });
         }
         let tex = *self.walls.get(&id.0)?;
         Some(TileView { tex, uv: FULL_UV })
     }
 
-    /// 按已写入的墙帧采样。没有帧时用图集兜底格。
+    /// 按已写入邻接帧从正版墙图集采样。帧缺失或越界则返回 `None`。
     pub fn wall_framed(&self, world: &World, tx: i32, ty: i32) -> Option<TileView> {
         let id = world.get_wall(tx, ty);
         if id == WallId::NONE {
             return None;
         }
         if let Some(meta) = self.wall_sheets.get(&id.0) {
-            if let Some((fx, fy)) = world.wall_frame(tx, ty) {
-                if fx >= 0 && fy >= 0 {
-                    if let Some(uv) = tile_frame::frame_to_uv(fx as u16, fy as u16, meta.w, meta.h)
-                    {
-                        return Some(TileView { tex: meta.tex, uv });
-                    }
-                }
+            let (fx, fy) = world.wall_frame(tx, ty)?;
+            if fx < 0 || fy < 0 {
+                return None;
             }
-            return Some(TileView {
-                tex: meta.tex,
-                uv: meta.fallback_uv,
-            });
+            let uv = tile_frame::wall_frame_to_uv(fx as u16, fy as u16, meta.w, meta.h)
+                .unwrap_or(meta.default_uv);
+            return Some(TileView { tex: meta.tex, uv });
         }
         self.wall(id)
     }
 
-    /// 墙图集已绑定，但这格没有可采样的已写入帧（仍可用兜底格）。
+    /// 墙图集已绑定，但这一格没有可采样的已写入帧。
+    /// 帧越界时 [`Self::wall_framed`] 会回落到默认格，不算缺失。
     pub fn missing_wall_frame(&self, world: &World, tx: i32, ty: i32) -> bool {
         let id = world.get_wall(tx, ty);
-        if id == WallId::NONE || !self.wall_sheets.contains_key(&id.0) {
+        if id == WallId::NONE {
+            return false;
+        }
+        if !self.wall_sheets.contains_key(&id.0) {
             return false;
         }
         match world.wall_frame(tx, ty) {

@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 use tr_core::BlockId;
 
-use crate::world::{WORLD_H, World, wrap_tx};
+use crate::world::World;
 
 /// 单格光照采样：乘到材质色上（`shade`）。
 #[derive(Debug, Clone, Copy)]
@@ -43,25 +43,25 @@ impl LightMap {
     pub fn sample(&self, tx: i32, ty: i32) -> LightSample {
         if ty < self.y0 || ty >= self.y0 + self.h {
             return LightSample {
-                r: 0.05,
-                g: 0.05,
-                b: 0.06,
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
             };
         }
-        let x = wrap_tx(tx);
+        let x = tx.clamp(self.x0, self.x0 + self.w - 1);
         let lx = x - self.x0;
         if lx < 0 || lx >= self.w {
             return LightSample {
-                r: 0.05,
-                g: 0.05,
-                b: 0.06,
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
             };
         }
         let i = self.idx(lx, ty - self.y0);
         LightSample {
-            r: self.r[i].clamp(0.04, 1.35),
-            g: self.g[i].clamp(0.04, 1.35),
-            b: self.b[i].clamp(0.04, 1.35),
+            r: self.r[i].clamp(0.0, 1.35),
+            g: self.g[i].clamp(0.0, 1.35),
+            b: self.b[i].clamp(0.0, 1.35),
         }
     }
 
@@ -101,7 +101,7 @@ impl LightMap {
         let bx0 = x0 - pad;
         let by0 = (y0 - pad).max(0);
         let bx1 = x1 + pad;
-        let by1 = (y1 + pad).min(WORLD_H - 1);
+        let by1 = (y1 + pad).min(world.height() - 1);
         let w = bx1 - bx0 + 1;
         let h = by1 - by0 + 1;
         let n = (w * h) as usize;
@@ -110,9 +110,9 @@ impl LightMap {
             y0: by0,
             w,
             h,
-            r: vec![0.04f32; n],
-            g: vec![0.04f32; n],
-            b: vec![0.05f32; n],
+            r: vec![0.0f32; n],
+            g: vec![0.0f32; n],
+            b: vec![0.0f32; n],
         };
 
         let (sky_r, sky_g, sky_b) = sky_tint(dayness);
@@ -120,20 +120,22 @@ impl LightMap {
 
         // 1) 天空柱：自上而下，遇挡光固体切断。
         for lx in 0..w {
-            let tx = wrap_tx(bx0 + lx);
+            let tx = world.wrap_tx(bx0 + lx);
             let mut sky = sky_amb;
             for ly in 0..h {
                 let ty = by0 + ly;
                 let id = world.get(tx, ty);
                 let i = map.idx(lx, ly);
                 if id.blocks_light() {
-                    let s = sky * 0.22;
+                    let s = sky * 0.18;
                     let _ = map.bump_rgb(i, sky_r * s, sky_g * s, sky_b * s);
-                    sky = 0.04;
+                    sky = 0.0;
                 } else {
                     let _ = map.bump_rgb(i, sky_r * sky, sky_g * sky, sky_b * sky);
-                    sky = (sky * 0.985).max(0.04);
-                    queue.push_back((lx, ly));
+                    sky = (sky * 0.985).max(0.0);
+                    if sky > 0.02 {
+                        queue.push_back((lx, ly));
+                    }
                 }
             }
         }
@@ -141,7 +143,7 @@ impl LightMap {
         // 2) 人造光源注入（彩色）。
         for ly in 0..h {
             for lx in 0..w {
-                let tx = wrap_tx(bx0 + lx);
+                let tx = world.wrap_tx(bx0 + lx);
                 let ty = by0 + ly;
                 let id = world.get(tx, ty);
                 if !id.emits_light() {
@@ -163,10 +165,10 @@ impl LightMap {
             let cr = map.r[i];
             let cg = map.g[i];
             let cb = map.b[i];
-            if cr.max(cg).max(cb) <= 0.06 {
+            if cr.max(cg).max(cb) <= 0.03 {
                 continue;
             }
-            let tx = wrap_tx(bx0 + lx);
+            let tx = world.wrap_tx(bx0 + lx);
             let ty = by0 + ly;
             let cur_block = world.get(tx, ty);
             let from_solid = cur_block.blocks_light();
@@ -177,7 +179,7 @@ impl LightMap {
                 if nlx < 0 || nlx >= w || nly < 0 || nly >= h {
                     continue;
                 }
-                let ntx = wrap_tx(bx0 + nlx);
+                let ntx = world.wrap_tx(bx0 + nlx);
                 let nty = by0 + nly;
                 let nid = world.get(ntx, nty);
                 let to_solid = nid.blocks_light();
@@ -195,11 +197,14 @@ impl LightMap {
             }
         }
 
-        // 深度保底：极深洞穴保留微弱冷光，避免纯黑。
+        // 洞穴不再抬全局底光；极弱冷光只保留在几乎全黑时避免 UI 糊成一片。
         for i in 0..n {
-            map.r[i] = map.r[i].max(0.04);
-            map.g[i] = map.g[i].max(0.045);
-            map.b[i] = map.b[i].max(0.055);
+            let peak = map.r[i].max(map.g[i]).max(map.b[i]);
+            if peak < 0.01 {
+                map.r[i] = 0.008;
+                map.g[i] = 0.009;
+                map.b[i] = 0.012;
+            }
         }
 
         map

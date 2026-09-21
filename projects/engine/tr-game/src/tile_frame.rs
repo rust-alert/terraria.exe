@@ -6,12 +6,16 @@
 use spark_core::Rect;
 use tr_core::{BlockId, WallId, try_content, try_tile_sets};
 
-use crate::world::{WORLD_H, WORLD_W, World};
+use crate::world::World;
 
-/// 常见图集的像素步长。
+/// 常见方块图集的像素步长。
 pub const STRIDE: u32 = 18;
-/// 一格画面边长。
+/// 方块一格画面边长。
 pub const CELL: u32 = 16;
+/// 墙图集画面边长（正版 Wall_* 为 32，步长 36）。
+pub const WALL_CELL: u32 = 32;
+/// 墙图集像素步长。
+pub const WALL_STRIDE: u32 = 36;
 
 /// TerraFirma `uvRules`：`(mask, val, u0,v0, u1,v1, u2,v2)`。
 /// `mask`/`val` 编码四边是否同型（见 `neighbor_mask`）。
@@ -61,19 +65,28 @@ const WALL_UV: &[[u16; 8]] = &[
 
 /// 把像素帧换成归一化 UV。越界则没有可采样的格。
 pub fn frame_to_uv(u: u16, v: u16, sheet_w: u32, sheet_h: u32) -> Option<Rect> {
-    if sheet_w < CELL || sheet_h < CELL {
+    frame_to_uv_cell(u, v, sheet_w, sheet_h, CELL)
+}
+
+/// 墙图集采样（32×32）。
+pub fn wall_frame_to_uv(u: u16, v: u16, sheet_w: u32, sheet_h: u32) -> Option<Rect> {
+    frame_to_uv_cell(u, v, sheet_w, sheet_h, WALL_CELL)
+}
+
+fn frame_to_uv_cell(u: u16, v: u16, sheet_w: u32, sheet_h: u32, cell: u32) -> Option<Rect> {
+    if sheet_w < cell || sheet_h < cell {
         return None;
     }
     let ux = u as u32;
     let uy = v as u32;
-    if ux + CELL > sheet_w || uy + CELL > sheet_h {
+    if ux + cell > sheet_w || uy + cell > sheet_h {
         return None;
     }
     Some(Rect::new(
         ux as f32 / sheet_w as f32,
         uy as f32 / sheet_h as f32,
-        CELL as f32 / sheet_w as f32,
-        CELL as f32 / sheet_h as f32,
+        cell as f32 / sheet_w as f32,
+        cell as f32 / sheet_h as f32,
     ))
 }
 
@@ -95,8 +108,12 @@ pub fn wall_frame_uv_px(world: &World, tx: i32, ty: i32) -> Option<(u16, u16)> {
     Some((fx as u16, fy as u16))
 }
 
-fn uses_terrain_frame(id: BlockId) -> bool {
+fn uses_terrain_frame(world: &World, id: BlockId) -> bool {
     if id == BlockId::AIR || id.is_fluid() || id.is_tree() {
+        return false;
+    }
+    // 家具 / 树等 frameImportant：保留 .wld 或专用 stamp 写入的帧。
+    if world.type_frame_important(id) {
         return false;
     }
     if let Some(sets) = try_tile_sets() {
@@ -104,9 +121,17 @@ fn uses_terrain_frame(id: BlockId) -> bool {
             return true;
         }
     }
-    try_content()
+    if try_content()
         .and_then(|c| c.block(id))
         .is_some_and(|d| d.framed_terrain)
+    {
+        return true;
+    }
+    // .wld 里未登记的实心地形（丛林草等）：按邻接补帧，避免停在缺帧品红。
+    try_content()
+        .and_then(|c| c.block(id))
+        .map(|d| d.solid && !d.frame_important)
+        .unwrap_or(true)
 }
 
 fn same_terrain(a: BlockId, b: BlockId) -> bool {
@@ -180,12 +205,12 @@ fn variant_at(tx: i32, ty: i32) -> usize {
 
 /// 给一格地形写入邻接帧。
 pub fn stamp_terrain_cell(world: &mut World, tx: i32, ty: i32) {
-    if tx < 0 || ty < 0 || tx >= WORLD_W || ty >= WORLD_H {
+    if tx < 0 || ty < 0 || tx >= world.width() || ty >= world.height() {
         return;
     }
     let id = world.get(tx, ty);
-    if !uses_terrain_frame(id) {
-        world.clear_frame(tx, ty);
+    if !uses_terrain_frame(world, id) {
+        // 树 / 家具等自有 `frameX/Y`；地形 stamp 不得清掉。
         return;
     }
     let mask = neighbor_mask(world, tx, ty, id);
@@ -202,13 +227,26 @@ pub fn stamp_terrain_around(world: &mut World, tx: i32, ty: i32) {
     }
 }
 
-/// 全图地形分帧。
-pub fn stamp_terrain_all(world: &mut World) {
-    for ty in 0..WORLD_H {
-        for tx in 0..WORLD_W {
+/// 只给矩形区域补地形 / 墙帧（进游戏与镜头移动时用，禁止全图扫）。
+pub fn stamp_region(world: &mut World, x0: i32, y0: i32, x1: i32, y1: i32) {
+    let x0 = x0.max(0);
+    let y0 = y0.max(0);
+    let x1 = x1.min(world.width() - 1);
+    let y1 = y1.min(world.height() - 1);
+    if x0 > x1 || y0 > y1 {
+        return;
+    }
+    for ty in y0..=y1 {
+        for tx in x0..=x1 {
             stamp_terrain_cell(world, tx, ty);
+            stamp_wall_cell(world, tx, ty);
         }
     }
+}
+
+/// 全图地形分帧（仅小世界生成 / 测试；大 `.wld` 禁止调用）。
+pub fn stamp_terrain_all(world: &mut World) {
+    stamp_region(world, 0, 0, world.width() - 1, world.height() - 1);
 }
 
 fn wall_neighbor_index(world: &World, tx: i32, ty: i32, center: WallId) -> usize {
@@ -221,7 +259,7 @@ fn wall_neighbor_index(world: &World, tx: i32, ty: i32, center: WallId) -> usize
 
 /// 给一格墙写入邻接帧。
 pub fn stamp_wall_cell(world: &mut World, tx: i32, ty: i32) {
-    if tx < 0 || ty < 0 || tx >= WORLD_W || ty >= WORLD_H {
+    if tx < 0 || ty < 0 || tx >= world.width() || ty >= world.height() {
         return;
     }
     let id = world.get_wall(tx, ty);
@@ -244,10 +282,10 @@ pub fn stamp_walls_around(world: &mut World, tx: i32, ty: i32) {
     }
 }
 
-/// 全图墙分帧。
+/// 全图墙分帧（仅小世界生成 / 测试；大 `.wld` 禁止调用）。
 pub fn stamp_walls_all(world: &mut World) {
-    for ty in 0..WORLD_H {
-        for tx in 0..WORLD_W {
+    for ty in 0..world.height() {
+        for tx in 0..world.width() {
             stamp_wall_cell(world, tx, ty);
         }
     }
@@ -256,7 +294,7 @@ pub fn stamp_walls_all(world: &mut World) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::World;
+    use crate::world::{WORLD_H, WORLD_W, World};
 
     #[test]
     fn converter_rejects_cells_outside_the_sheet() {
@@ -273,7 +311,7 @@ mod tests {
         for y in 1..WORLD_H - 1 {
             for x in 1..WORLD_W - 1 {
                 let id = world.get(x, y);
-                if !uses_terrain_frame(id) {
+                if !uses_terrain_frame(&world, id) {
                     continue;
                 }
                 if neighbor_mask(&world, x, y, id) == 0xffff {

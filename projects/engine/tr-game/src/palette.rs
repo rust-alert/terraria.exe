@@ -65,6 +65,14 @@ pub const WATER: MaterialSwatch = MaterialSwatch::new(
     Color::rgba(0.12, 0.32, 0.62, 0.55),
 );
 
+/// 熔岩：暖橙红，略不透明。
+pub const LAVA: MaterialSwatch = MaterialSwatch::new(
+    Color::rgba(0.92, 0.32, 0.08, 0.88),
+    Color::rgba(0.55, 0.12, 0.04, 0.92),
+    Color::rgba(1.0, 0.72, 0.28, 0.65),
+    Color::rgba(0.70, 0.18, 0.05, 0.7),
+);
+
 /// 沙：暖黄，顶面亮、底边暗。
 pub const SAND: MaterialSwatch = MaterialSwatch::new(
     Color::rgb(0.84, 0.72, 0.42),
@@ -153,6 +161,14 @@ pub const SKY_TUNDRA: SkyBand = SkyBand {
     dusk: Color::rgb(0.48, 0.36, 0.58),
     ridge: (0.09, 0.11, 0.15),
     hill: (0.11, 0.13, 0.17),
+};
+
+pub const SKY_UNDERWORLD: SkyBand = SkyBand {
+    day_top: Color::rgb(0.18, 0.04, 0.04),
+    day_bot: Color::rgb(0.42, 0.12, 0.06),
+    dusk: Color::rgb(0.55, 0.18, 0.08),
+    ridge: (0.12, 0.04, 0.03),
+    hill: (0.16, 0.05, 0.03),
 };
 
 pub const SKY_NIGHT_TOP: Color = Color::rgb(0.02, 0.03, 0.08);

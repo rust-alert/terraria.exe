@@ -6,8 +6,7 @@ use tr_core::{DamageHit, ItemId, ResistProfile, resolve_damage};
 
 use crate::player::Player;
 use crate::world::{
-    TILE, WORLD_H, WORLD_W, World, screen_len, screen_of, tile_x_near, world_pixel_w, wrap_delta_x,
-    wrap_tx,
+    TILE, World, screen_len, screen_of, wrap_delta_x,
 };
 
 const GRAVITY: f32 = TILE * 40.0;
@@ -382,10 +381,10 @@ fn rim_pre(enemy: &Enemy, flash: bool) -> Color {
 /// 在地表远离出生点刷几只凝胶。
 pub fn spawn_surface_slimes(world: &World, out: &mut Vec<Enemy>) {
     out.clear();
-    let spawn_tx = crate::world::SPAWN_TX;
+    let spawn_tx = world.spawn_tx;
     let mut x = 20;
-    while x < WORLD_W - 4 {
-        let tx = wrap_tx(x);
+    while x < world.width() - 4 {
+        let tx = world.wrap_tx(x);
         let near_spawn = (tx - spawn_tx).abs() < 24;
         if !near_spawn && (tx as u64 * 17 + world.seed) % 11 == 0 {
             let sh = world.surface_at(tx);
@@ -398,8 +397,8 @@ pub fn spawn_surface_slimes(world: &World, out: &mut Vec<Enemy>) {
         }
     }
     if out.is_empty() {
-        let a = wrap_tx(spawn_tx + 40);
-        let b = wrap_tx(spawn_tx - 40);
+        let a = world.wrap_tx(spawn_tx + 40);
+        let b = world.wrap_tx(spawn_tx - 40);
         let sh = world.surface_at(a);
         out.push(Enemy::slime(a as f32 * TILE, sh as f32 * TILE - SLIME_H));
         let sh2 = world.surface_at(b);
@@ -488,7 +487,7 @@ pub fn update_enemies(
                 let on_ground = e.vy == 0.0
                     || world
                         .get(
-                            wrap_tx(((e.x + ew * 0.5) / TILE).floor() as i32),
+                            world.wrap_tx(((e.x + ew * 0.5) / TILE).floor() as i32),
                             ((e.y + eh + 1.0) / TILE).floor() as i32,
                         )
                         .blocks_motion();
@@ -549,31 +548,31 @@ fn move_enemy(world: &World, e: &mut Enemy, dx: f32, dy: f32) {
     e.x += dx;
     e.y += dy;
     if dx != 0.0 {
-        e.x = e.x.clamp(0.0, world_pixel_w() - ew);
+        e.x = e.x.clamp(0.0, world.pixel_w() - ew);
     }
     let min_tx = (e.x / TILE).floor() as i32 - 1;
     let max_tx = ((e.x + ew) / TILE).floor() as i32 + 1;
     let min_ty = (e.y / TILE).floor() as i32;
     let max_ty = ((e.y + eh) / TILE).floor() as i32;
     for ty in min_ty..=max_ty {
-        if ty < 0 || ty >= WORLD_H {
+        if ty < 0 || ty >= world.height() {
             continue;
         }
         for tx in min_tx..=max_tx {
             if !world.get(tx, ty).blocks_motion() {
                 continue;
             }
-            let bx = tile_x_near(tx, e.x + ew * 0.5);
+            let bx = world.wrap_tx(tx) as f32 * TILE;
             let by = ty as f32 * TILE;
             if !aabb(e.x, e.y, ew, eh, bx, by, TILE, TILE) {
                 continue;
             }
             if dx > 0.0 {
-                e.x = (bx - ew).clamp(0.0, world_pixel_w() - ew);
+                e.x = (bx - ew).clamp(0.0, world.pixel_w() - ew);
                 e.vx = 0.0;
                 e.facing = -1.0;
             } else if dx < 0.0 {
-                e.x = (bx + TILE).clamp(0.0, world_pixel_w() - ew);
+                e.x = (bx + TILE).clamp(0.0, world.pixel_w() - ew);
                 e.vx = 0.0;
                 e.facing = 1.0;
             }
@@ -586,7 +585,7 @@ fn move_enemy(world: &World, e: &mut Enemy, dx: f32, dy: f32) {
             }
         }
     }
-    e.y = e.y.clamp(0.0, WORLD_H as f32 * TILE - eh);
+    e.y = e.y.clamp(0.0, world.height() as f32 * TILE - eh);
 }
 
 fn aabb(ax: f32, ay: f32, aw: f32, ah: f32, bx: f32, by: f32, bw: f32, bh: f32) -> bool {
@@ -634,7 +633,7 @@ pub fn try_melee(
         last_actual = actual;
         hit_any = true;
         if e.hp <= 0.0 {
-            let tx = wrap_tx((ecx / TILE).floor() as i32);
+            let tx = world.wrap_tx((ecx / TILE).floor() as i32);
             let ty = (ecy / TILE).floor() as i32;
             e.drop_loot(world, dust, ecx, ecy, tx, ty);
             killed = Some(format!(

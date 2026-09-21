@@ -88,6 +88,8 @@ pub struct GroundDrop {
 #[derive(Debug, Clone)]
 pub struct World {
     pub seed: u64,
+    pub(crate) width: i32,
+    pub(crate) height: i32,
     blocks: Vec<BlockId>,
     walls: Vec<WallId>,
     /// 与方块表同尺寸；仅 `WATER` 格有效，其它忽略。
@@ -100,11 +102,15 @@ pub struct World {
     grow_t: HashMap<(i32, i32), f32>,
     /// 木箱内容（稀疏）。
     pub chests: HashMap<(i32, i32), HashMap<ItemId, u32>>,
+    /// 告示牌文字（稀疏，键为牌格）。
+    pub signs: HashMap<(i32, i32), String>,
     pub drops: Vec<GroundDrop>,
     /// 稀疏帧。自然树和地形在生成 / 读档 / 编辑时写入，绘制只读。
     frames: HashMap<(i32, i32), (i16, i16)>,
     /// 背景墙帧。与前景帧分开，同一格可以同时有墙和方块。
     wall_frames: HashMap<(i32, i32), (i16, i16)>,
+    /// 斜坡 / 半砖（仅非默认时写入）。
+    shapes: HashMap<(i32, i32), (tr_core::SlopeKind, bool)>,
     /// 世界属性级地表基准。
     pub surface_level: i32,
     /// 世界属性级岩石层基准。
@@ -115,14 +121,62 @@ pub struct World {
     surface_y: Vec<i32>,
     /// 每列岩石层 Y。
     pub(crate) rock_y: Vec<i32>,
+    /// 本地出生列（生成世界为中段；`.wld` 裁切后为文件出生点映射）。
+    pub spawn_tx: i32,
+    /// 本地出生行（脚底所在格偏上；绘制用 [`Self::spawn_pos`]）。
+    pub spawn_ty: i32,
+    /// 世界显示名（来自 `.wld` 标题或会话名）。
+    pub title: String,
+    /// `.wld` 文件头里的 frameImportant 位表（按类型 id）。空 = 仅信内容表。
+    frame_important_by_type: Vec<bool>,
 }
 
 impl World {
-    pub fn generate(seed: u64) -> Self {
+    pub fn width(&self) -> i32 {
+        self.width
+    }
+
+    pub fn height(&self) -> i32 {
+        self.height
+    }
+
+    pub fn pixel_w(&self) -> f32 {
+        self.width as f32 * TILE
+    }
+
+    pub fn pixel_h(&self) -> f32 {
+        self.height as f32 * TILE
+    }
+
+    pub fn x_in_bounds(&self, x: i32) -> bool {
+        x >= 0 && x < self.width
+    }
+
+    pub fn wrap_tx(&self, x: i32) -> i32 {
+        x.clamp(0, self.width - 1)
+    }
+
+    pub fn wrap_xf(&self, x: f32) -> f32 {
+        x.clamp(0.0, (self.width as f32 * TILE - 1.0).max(0.0))
+    }
+
+    fn cell_idx(&self, x: i32, y: i32) -> usize {
+        (y * self.width + x) as usize
+    }
+
+    /// 指定尺寸的空白玩法网格（`.wld` 全图载入等）。
+    pub(crate) fn blank_sized(
+        seed: u64,
+        title: impl Into<String>,
+        width: i32,
+        height: i32,
+    ) -> Self {
         crate::content_boot::register_play_content();
-        let n = (WORLD_W * WORLD_H) as usize;
-        let mut w = Self {
+        let n = (width * height) as usize;
+        Self {
             seed,
+            width,
+            height,
             blocks: vec![BlockId::AIR; n],
             walls: vec![WallId::NONE; n],
             fluid: vec![FluidLevel::SOURCE; n],
@@ -130,14 +184,56 @@ impl World {
             wall_hp: HashMap::new(),
             grow_t: HashMap::new(),
             chests: HashMap::new(),
+            signs: HashMap::new(),
             drops: Vec::new(),
             frames: HashMap::new(),
             wall_frames: HashMap::new(),
+            shapes: HashMap::new(),
+            surface_level: height / 4,
+            rock_level: height / 2,
+            lava_line: (height as f32 * 0.8) as i32,
+            surface_y: vec![height / 4; width as usize],
+            rock_y: vec![height / 2; width as usize],
+            spawn_tx: width / 2,
+            spawn_ty: height / 4,
+            title: title.into(),
+            frame_important_by_type: Vec::new(),
+        }
+    }
+
+    /// 默认 420×180 空网格（程序化生成 / 测试）。
+    pub(crate) fn blank_play_grid(seed: u64, title: impl Into<String>) -> Self {
+        Self::blank_sized(seed, title, WORLD_W, WORLD_H)
+    }
+
+    pub fn generate(seed: u64) -> Self {
+        crate::content_boot::register_play_content();
+        let n = (WORLD_W * WORLD_H) as usize;
+        let mut w = Self {
+            seed,
+            width: WORLD_W,
+            height: WORLD_H,
+            blocks: vec![BlockId::AIR; n],
+            walls: vec![WallId::NONE; n],
+            fluid: vec![FluidLevel::SOURCE; n],
+            damage_hp: HashMap::new(),
+            wall_hp: HashMap::new(),
+            grow_t: HashMap::new(),
+            chests: HashMap::new(),
+            signs: HashMap::new(),
+            drops: Vec::new(),
+            frames: HashMap::new(),
+            wall_frames: HashMap::new(),
+            shapes: HashMap::new(),
             surface_level: WORLD_H / 4,
             rock_level: WORLD_H / 2,
             lava_line: (WORLD_H as f32 * 0.8) as i32,
             surface_y: vec![WORLD_H / 4; WORLD_W as usize],
             rock_y: vec![WORLD_H / 2; WORLD_W as usize],
+            spawn_tx: SPAWN_TX,
+            spawn_ty: WORLD_H / 4,
+            title: format!("World-{seed:08x}"),
+            frame_important_by_type: Vec::new(),
         };
 
         let profile = crate::worldgen::generate_into(&mut w, seed);
@@ -146,14 +242,15 @@ impl World {
         w.lava_line = profile.lava_line;
         w.surface_y = profile.surface_y;
         w.rock_y = profile.rock_y;
+        w.spawn_ty = w.surface_at(w.spawn_tx);
 
         // 出生点旁火把与补给箱
-        let stx = wrap_tx(SPAWN_TX + 2);
+        let stx = w.wrap_tx(SPAWN_TX + 2);
         let sty = w.surface_at(stx) - 2;
         if w.get(stx, sty) == BlockId::AIR {
             w.set(stx, sty, BlockId::TORCH);
         }
-        let ctx = wrap_tx(stx + 2);
+        let ctx = w.wrap_tx(stx + 2);
         let cty = w.surface_at(ctx) - 1;
         if w.get(ctx, cty) == BlockId::AIR {
             w.set(ctx, cty, BlockId::CHEST);
@@ -165,9 +262,9 @@ impl World {
             }
         }
 
-        crate::trees::stamp_frames(&mut w);
         crate::tile_frame::stamp_terrain_all(&mut w);
         crate::tile_frame::stamp_walls_all(&mut w);
+        crate::trees::stamp_frames(&mut w);
         w
     }
 
@@ -176,10 +273,11 @@ impl World {
         if !self.in_bounds(x, y) {
             return;
         }
-        let idx = (y * WORLD_W + x) as usize;
+        let idx = (y * self.width + x) as usize;
         self.blocks[idx] = id;
         self.damage_hp.remove(&(x, y));
         self.frames.remove(&(x, y));
+        self.shapes.remove(&(x, y));
         if id != BlockId::WATER {
             // 非水格清掉液量占位。
         }
@@ -193,7 +291,7 @@ impl World {
         if !self.in_bounds(x, y) {
             return;
         }
-        self.walls[(y * WORLD_W + x) as usize] = id;
+        self.walls[(y * self.width + x) as usize] = id;
         self.wall_hp.remove(&(x, y));
         self.wall_frames.remove(&(x, y));
     }
@@ -203,7 +301,7 @@ impl World {
         if !self.in_bounds(x, y) {
             return;
         }
-        self.fluid[(y * WORLD_W + x) as usize] = level.clamp_valid();
+        self.fluid[(y * self.width + x) as usize] = level.clamp_valid();
     }
 
     /// 生成期清液量。
@@ -211,7 +309,7 @@ impl World {
         if !self.in_bounds(x, y) {
             return;
         }
-        self.fluid[(y * WORLD_W + x) as usize] = FluidLevel::SOURCE;
+        self.fluid[(y * self.width + x) as usize] = FluidLevel::SOURCE;
     }
 
     /// 一次性按过渡期水位规则烘焙流动/下落。
@@ -242,8 +340,8 @@ impl World {
     #[allow(dead_code)]
     fn tick_fluids_once(&mut self) -> bool {
         let mut sources = Vec::new();
-        for y in 0..WORLD_H {
-            for x in 0..WORLD_W {
+        for y in 0..self.height {
+            for x in 0..self.width {
                 if self.get(x, y) == BlockId::WATER {
                     sources.push((x, y, self.fluid_level(x, y)));
                 }
@@ -267,7 +365,7 @@ impl World {
                 continue;
             };
             for dx in [-1i32, 1] {
-                let nx = wrap_tx(x + dx);
+                let nx = self.wrap_tx(x + dx);
                 let cur = self.get(nx, y);
                 if cur == BlockId::AIR {
                     self.set_water(nx, y, next);
@@ -284,8 +382,8 @@ impl World {
 
         // 退水：非源格若失去支撑则变浅或消失。
         let mut shrink = Vec::new();
-        for y in 0..WORLD_H {
-            for x in 0..WORLD_W {
+        for y in 0..self.height {
+            for x in 0..self.width {
                 if self.get(x, y) != BlockId::WATER {
                     continue;
                 }
@@ -327,7 +425,7 @@ impl World {
             }
         }
         for dx in [-1i32, 1] {
-            let nx = wrap_tx(x + dx);
+            let nx = self.wrap_tx(x + dx);
             if self.get(nx, y) != BlockId::WATER {
                 continue;
             }
@@ -346,7 +444,7 @@ impl World {
         if !self.in_bounds(x, y) {
             return;
         }
-        let idx = (y * WORLD_W + x) as usize;
+        let idx = (y * self.width + x) as usize;
         if self.blocks[idx] == BlockId::WATER {
             self.blocks[idx] = BlockId::AIR;
             self.fluid[idx] = FluidLevel::SOURCE;
@@ -387,22 +485,18 @@ impl World {
         (water_area / body).clamp(0.0, 1.0)
     }
 
-    fn fluid_idx(x: i32, y: i32) -> usize {
-        (y * WORLD_W + x) as usize
-    }
-
     pub fn fluid_level(&self, x: i32, y: i32) -> FluidLevel {
         if !self.y_in_bounds(y) || self.get(x, y) != BlockId::WATER {
             return FluidLevel::SOURCE;
         }
-        self.fluid[Self::fluid_idx(x, y)].clamp_valid()
+        self.fluid[self.cell_idx(x, y)].clamp_valid()
     }
 
     pub fn set_water(&mut self, x: i32, y: i32, level: FluidLevel) {
         if !self.in_bounds(x, y) {
             return;
         }
-        let idx = (y * WORLD_W + x) as usize;
+        let idx = (y * self.width + x) as usize;
         self.blocks[idx] = BlockId::WATER;
         self.fluid[idx] = level.clamp_valid();
         self.damage_hp.remove(&(x, y));
@@ -413,7 +507,7 @@ impl World {
 
     /// 在地表草皮上长出一棵树（`surface_y` 为草皮格 Y）。
     pub fn grow_tree_at(&mut self, tx: i32, surface_y: i32, trunk: i32) {
-        if !x_in_bounds(tx) {
+        if !self.x_in_bounds(tx) {
             return;
         }
         let trunk = trunk.clamp(3, 8);
@@ -468,7 +562,7 @@ impl World {
         if !self.can_plant_sapling(tx, ty) {
             return false;
         }
-        let tx = wrap_tx(tx);
+        let tx = self.wrap_tx(tx);
         self.set(tx, ty, BlockId::SAPLING);
         true
     }
@@ -503,14 +597,14 @@ impl World {
             if soil == BlockId::DIRT {
                 self.set(tx, soil_y, BlockId::GRASS);
             }
-            let trunk = 4 + (hash2(self.seed, tx, ty.wrapping_add(3)) % 4) as i32;
+            let trunk = 4 + (hash2(self.seed, self.width, tx, ty.wrapping_add(3)) % 4) as i32;
             self.grow_tree_at(tx, soil_y, trunk);
         }
 
         // 草皮缓慢蔓延到邻接泥土（每帧抽样，避免全图扫描）
-        let sample = ((self.seed ^ (dt.to_bits() as u64)) % WORLD_W as u64) as i32;
+        let sample = ((self.seed ^ (dt.to_bits() as u64)) % self.width as u64) as i32;
         for k in 0..6 {
-            let x = wrap_tx(sample + k * 17);
+            let x = self.wrap_tx(sample + k * 17);
             let h = self.surface_at(x);
             if self.get(x, h) != BlockId::DIRT {
                 continue;
@@ -519,13 +613,88 @@ impl World {
                 .iter()
                 .any(|dx| self.get(x + dx, h) == BlockId::GRASS)
                 || self.get(x, h - 1) == BlockId::GRASS;
-            if neighbor_grass && hash2(self.seed, x, h.wrapping_add(41)) % 40 == 0 {
+            if neighbor_grass && hash2(self.seed, self.width, x, h.wrapping_add(41)) % 40 == 0 {
                 // 上方须为空气才铺草
                 if self.get(x, h - 1) == BlockId::AIR || !self.get(x, h - 1).blocks_motion() {
                     self.set(x, h, BlockId::GRASS);
                 }
             }
         }
+    }
+
+    /// 写入斜坡 / 半砖。默认实心不占表。
+    pub fn set_shape(&mut self, x: i32, y: i32, slope: tr_core::SlopeKind, half: bool) {
+        if !self.in_bounds(x, y) {
+            return;
+        }
+        if slope == tr_core::SlopeKind::None && !half {
+            self.shapes.remove(&(x, y));
+        } else {
+            self.shapes.insert((x, y), (slope, half));
+        }
+    }
+
+    pub fn shape(&self, x: i32, y: i32) -> (tr_core::SlopeKind, bool) {
+        self.shapes
+            .get(&(x, y))
+            .copied()
+            .unwrap_or((tr_core::SlopeKind::None, false))
+    }
+
+    /// 世界坐标点是否落在该格固体部分（含斜坡 / 半砖）。
+    pub fn tile_solid_at(&self, tx: i32, ty: i32, wx: f32, wy: f32) -> bool {
+        let id = self.get(tx, ty);
+        if !id.blocks_motion() {
+            return false;
+        }
+        if id.is_platform() {
+            return false;
+        }
+        let bx = self.wrap_tx(tx) as f32 * TILE;
+        let by = ty as f32 * TILE;
+        let lx = wx - bx;
+        let ly = wy - by;
+        if lx < 0.0 || lx >= TILE || ly < 0.0 || ly >= TILE {
+            return false;
+        }
+        let (slope, half) = self.shape(tx, ty);
+        if half {
+            return ly >= TILE * 0.5;
+        }
+        match slope {
+            tr_core::SlopeKind::None => true,
+            // 切掉左上：对角线下方为实心。
+            tr_core::SlopeKind::TopLeft => ly >= TILE - lx,
+            tr_core::SlopeKind::TopRight => ly >= lx,
+            tr_core::SlopeKind::BottomLeft => ly <= lx,
+            tr_core::SlopeKind::BottomRight => ly <= TILE - lx,
+        }
+    }
+
+    /// 脚底落点对应的格顶面世界 Y（斜坡 / 半砖）。无可行顶面则 `None`。
+    pub fn tile_floor_y(&self, tx: i32, ty: i32, foot_x: f32) -> Option<f32> {
+        let id = self.get(tx, ty);
+        if !id.blocks_motion() {
+            return None;
+        }
+        let bx = self.wrap_tx(tx) as f32 * TILE;
+        let by = ty as f32 * TILE;
+        let lx = (foot_x - bx).clamp(0.0, TILE - 0.001);
+        let (slope, half) = self.shape(tx, ty);
+        if id.is_platform() {
+            return Some(by);
+        }
+        if half {
+            return Some(by + TILE * 0.5);
+        }
+        let offset = match slope {
+            tr_core::SlopeKind::None => 0.0,
+            tr_core::SlopeKind::TopLeft => TILE - lx,
+            tr_core::SlopeKind::TopRight => lx,
+            // 下斜主要挡头，顶面仍按满格。
+            tr_core::SlopeKind::BottomLeft | tr_core::SlopeKind::BottomRight => 0.0,
+        };
+        Some(by + offset)
     }
 
     /// 已写入的图集帧。没有记录表示绘制不得临场猜测。
@@ -575,12 +744,27 @@ impl World {
     }
 
     pub fn y_in_bounds(&self, y: i32) -> bool {
-        y >= 0 && y < WORLD_H
+        y >= 0 && y < self.height
     }
 
     /// 格是否在有限世界内。
     pub fn in_bounds(&self, x: i32, y: i32) -> bool {
-        x_in_bounds(x) && self.y_in_bounds(y)
+        self.x_in_bounds(x) && self.y_in_bounds(y)
+    }
+
+    /// 该类型在 `.wld` / 内容表中是否为 frameImportant（家具等，勿被地形 stamp 覆盖）。
+    pub fn type_frame_important(&self, id: BlockId) -> bool {
+        if id.frame_important() {
+            return true;
+        }
+        self.frame_important_by_type
+            .get(id.0 as usize)
+            .copied()
+            .unwrap_or(false)
+    }
+
+    pub fn set_frame_important_table(&mut self, flags: Vec<bool>) {
+        self.frame_important_by_type = flags;
     }
 
     pub fn get(&self, x: i32, y: i32) -> BlockId {
@@ -588,24 +772,24 @@ impl World {
             return BlockId::STONE;
         }
         // 水平出界视为基岩墙，阻挡玩家离开地图。
-        if !x_in_bounds(x) {
+        if !self.x_in_bounds(x) {
             return BlockId::STONE;
         }
-        self.blocks[(y * WORLD_W + x) as usize]
+        self.blocks[(y * self.width + x) as usize]
     }
 
     pub fn get_wall(&self, x: i32, y: i32) -> WallId {
         if !self.in_bounds(x, y) {
             return WallId::NONE;
         }
-        self.walls[(y * WORLD_W + x) as usize]
+        self.walls[(y * self.width + x) as usize]
     }
 
     pub fn set_wall(&mut self, x: i32, y: i32, id: WallId) {
         if !self.in_bounds(x, y) {
             return;
         }
-        self.walls[(y * WORLD_W + x) as usize] = id;
+        self.walls[(y * self.width + x) as usize] = id;
         self.wall_hp.remove(&(x, y));
         self.wall_frames.remove(&(x, y));
         crate::tile_frame::stamp_walls_around(self, x, y);
@@ -646,7 +830,7 @@ impl World {
         let next = left.saturating_sub(dmg);
         if next == 0 {
             self.wall_hp.remove(&key);
-            self.walls[(y * WORLD_W + x) as usize] = WallId::NONE;
+            self.walls[(y * self.width + x) as usize] = WallId::NONE;
             self.wall_frames.remove(&key);
             crate::tile_frame::stamp_walls_around(self, x, y);
             Some(id)
@@ -660,17 +844,17 @@ impl World {
         if !self.in_bounds(x, y) {
             return;
         }
-        let prev = self.blocks[(y * WORLD_W + x) as usize];
-        self.blocks[(y * WORLD_W + x) as usize] = id;
+        let prev = self.blocks[(y * self.width + x) as usize];
+        self.blocks[(y * self.width + x) as usize] = id;
         self.damage_hp.remove(&(x, y));
         self.frames.remove(&(x, y));
         if id == BlockId::WATER {
             // 外部裸 set 默认为源；精细水位走 set_water
             if prev != BlockId::WATER {
-                self.fluid[(y * WORLD_W + x) as usize] = FluidLevel::SOURCE;
+                self.fluid[(y * self.width + x) as usize] = FluidLevel::SOURCE;
             }
         } else {
-            self.fluid[(y * WORLD_W + x) as usize] = FluidLevel::SOURCE;
+            self.fluid[(y * self.width + x) as usize] = FluidLevel::SOURCE;
         }
         if prev == BlockId::SAPLING && id != BlockId::SAPLING {
             self.grow_t.remove(&(x, y));
@@ -684,8 +868,11 @@ impl World {
                 }
             }
         }
+        if prev == BlockId::SIGN && id != BlockId::SIGN {
+            self.signs.remove(&(x, y));
+        }
         if id == BlockId::SAPLING && prev != BlockId::SAPLING {
-            let secs = 10.0 + (hash2(self.seed, x, y) % 90) as f32 * 0.1;
+            let secs = 10.0 + (hash2(self.seed, self.width, x, y) % 90) as f32 * 0.1;
             self.grow_t.insert((x, y), secs);
         }
         if id == BlockId::CHEST && prev != BlockId::CHEST {
@@ -702,6 +889,46 @@ impl World {
     }
 
     pub fn near_chest(&self, px: f32, py: f32, pw: f32, ph: f32) -> Option<(i32, i32)> {
+        self.near_interact(px, py, pw, ph, tr_core::InteractKind::Chest)
+    }
+
+    /// 附近告示牌：优先带文字的牌格，否则任意 `InteractKind::Sign`。
+    pub fn near_sign(&self, px: f32, py: f32, pw: f32, ph: f32) -> Option<(i32, i32)> {
+        let cx = px + pw * 0.5;
+        let cy = py + ph * 0.5;
+        let tx = (cx / TILE).floor() as i32;
+        let ty = (cy / TILE).floor() as i32;
+        let mut fallback = None;
+        for dy in -2..=2 {
+            for dx in -2..=2 {
+                let x = tx + dx;
+                let y = ty + dy;
+                if !self.in_bounds(x, y) {
+                    continue;
+                }
+                if self.signs.contains_key(&(x, y)) {
+                    return Some((x, y));
+                }
+                if self.get(x, y).interact() == Some(tr_core::InteractKind::Sign)
+                    && fallback.is_none()
+                {
+                    fallback = Some((x, y));
+                }
+            }
+        }
+        fallback
+    }
+
+    pub fn sign_text(&self, x: i32, y: i32) -> Option<&str> {
+        self.signs.get(&(x, y)).map(|s| s.as_str())
+    }
+
+    fn is_door_tile(id: BlockId) -> bool {
+        id.door_role().is_some()
+    }
+
+    /// 附近的门（关或开）。
+    pub fn near_door(&self, px: f32, py: f32, pw: f32, ph: f32) -> Option<(i32, i32)> {
         let cx = px + pw * 0.5;
         let cy = py + ph * 0.5;
         let tx = (cx / TILE).floor() as i32;
@@ -710,12 +937,55 @@ impl World {
             for dx in -2..=2 {
                 let x = tx + dx;
                 let y = ty + dy;
-                if self.in_bounds(x, y) && self.get(x, y) == BlockId::CHEST {
+                if self.in_bounds(x, y) && Self::is_door_tile(self.get(x, y)) {
                     return Some((x, y));
                 }
             }
         }
         None
+    }
+
+    /// 改类型但保留帧（门开关用）。
+    pub fn set_id_keep_frame(&mut self, x: i32, y: i32, id: BlockId) {
+        if !self.in_bounds(x, y) {
+            return;
+        }
+        let fr = self.frame(x, y);
+        let idx = (y * self.width + x) as usize;
+        self.blocks[idx] = id;
+        self.damage_hp.remove(&(x, y));
+        if let Some((fx, fy)) = fr {
+            self.frames.insert((x, y), (fx, fy));
+        }
+    }
+
+    /// 切换一扇门（同列相连的门格一起开/关）。返回是否改为打开。
+    pub fn toggle_door_at(&mut self, x: i32, y: i32) -> Option<bool> {
+        if !self.in_bounds(x, y) {
+            return None;
+        }
+        let role = self.get(x, y).door_role()?;
+        let opening = matches!(role, tr_core::DoorRole::Closed { .. });
+        // 向上找到门顶。
+        let mut y0 = y;
+        while y0 > 0 && Self::is_door_tile(self.get(x, y0 - 1)) {
+            y0 -= 1;
+        }
+        let mut y1 = y;
+        while y1 + 1 < self.height() && Self::is_door_tile(self.get(x, y1 + 1)) {
+            y1 += 1;
+        }
+        for ty in y0..=y1 {
+            let Some(r) = self.get(x, ty).door_role() else {
+                continue;
+            };
+            let target = match r {
+                tr_core::DoorRole::Closed { opens_to } => opens_to,
+                tr_core::DoorRole::Open { closes_to } => closes_to,
+            };
+            self.set_id_keep_frame(x, ty, target);
+        }
+        Some(opening)
     }
 
     /// 导出木箱（存档）。
@@ -773,14 +1043,14 @@ impl World {
                     }
                 }
             }
-            self.chests.insert((wrap_tx(x), y), inv);
+            self.chests.insert((self.wrap_tx(x), y), inv);
         }
         true
     }
 
     /// 树苗剩余生长秒数（调试 / HUD）。
     pub fn sapling_left(&self, x: i32, y: i32) -> Option<f32> {
-        self.grow_t.get(&(wrap_tx(x), y)).copied()
+        self.grow_t.get(&(self.wrap_tx(x), y)).copied()
     }
 
     /// 剩余 HP；满血时返回 `max_hp`。
@@ -790,7 +1060,7 @@ impl World {
         if max == 0 || max == u16::MAX {
             return max;
         }
-        let x = wrap_tx(x);
+        let x = self.wrap_tx(x);
         self.damage_hp.get(&(x, y)).copied().unwrap_or(max)
     }
 
@@ -815,7 +1085,7 @@ impl World {
             return None;
         }
         let max = id.max_hp();
-        let x = wrap_tx(x);
+        let x = self.wrap_tx(x);
         let key = (x, y);
         let left = self.damage_hp.get(&key).copied().unwrap_or(max);
         let next = left.saturating_sub(dmg);
@@ -835,7 +1105,7 @@ impl World {
         if count == 0 {
             return;
         }
-        let tx = wrap_tx(tx);
+        let tx = self.wrap_tx(tx);
         let x = tx as f32 * TILE + TILE * 0.5 - 4.0;
         let y = ty as f32 * TILE + TILE * 0.35;
         self.drops.push(GroundDrop {
@@ -843,7 +1113,7 @@ impl World {
             y,
             item,
             count,
-            bob: (hash2(self.seed, tx, ty) % 100) as f32 * 0.01,
+            bob: (hash2(self.seed, self.width, tx, ty) % 100) as f32 * 0.01,
         });
     }
 
@@ -853,7 +1123,7 @@ impl World {
         let mut grounded_y: Vec<(usize, Option<f32>)> = Vec::with_capacity(self.drops.len());
         for (i, d) in self.drops.iter().enumerate() {
             let foot = d.y + 10.0;
-            let tx = wrap_tx((d.x / TILE).floor() as i32);
+            let tx = self.wrap_tx((d.x / TILE).floor() as i32);
             let ty = (foot / TILE).floor() as i32;
             let snap = if self.y_in_bounds(ty) && self.get(tx, ty).blocks_motion() {
                 Some(ty as f32 * TILE - 10.0)
@@ -862,7 +1132,7 @@ impl World {
             };
             grounded_y.push((i, snap));
         }
-        let max_y = WORLD_H as f32 * TILE - 12.0;
+        let max_y = self.height as f32 * TILE - 12.0;
         for (i, snap) in grounded_y {
             let d = &mut self.drops[i];
             d.bob += dt;
@@ -904,23 +1174,52 @@ impl World {
 
     /// 玩家附近是否有工作台（制作站）。
     pub fn near_workbench(&self, px: f32, py: f32, pw: f32, ph: f32) -> bool {
-        self.near_block(px, py, pw, ph, BlockId::WORKBENCH, 3)
+        self.near_craft_station(px, py, pw, ph, tr_core::RecipeStation::Workbench)
     }
 
     pub fn near_furnace(&self, px: f32, py: f32, pw: f32, ph: f32) -> bool {
-        self.near_block(px, py, pw, ph, BlockId::FURNACE, 3)
+        self.near_craft_station(px, py, pw, ph, tr_core::RecipeStation::Furnace)
     }
 
     pub fn near_bed(&self, px: f32, py: f32, pw: f32, ph: f32) -> Option<(i32, i32)> {
+        self.near_interact(px, py, pw, ph, tr_core::InteractKind::Bed)
+    }
+
+    fn near_craft_station(
+        &self,
+        px: f32,
+        py: f32,
+        pw: f32,
+        ph: f32,
+        station: tr_core::RecipeStation,
+    ) -> bool {
+        self.near_interact(
+            px,
+            py,
+            pw,
+            ph,
+            tr_core::InteractKind::CraftStation(station),
+        )
+        .is_some()
+    }
+
+    fn near_interact(
+        &self,
+        px: f32,
+        py: f32,
+        pw: f32,
+        ph: f32,
+        kind: tr_core::InteractKind,
+    ) -> Option<(i32, i32)> {
         let cx = px + pw * 0.5;
         let cy = py + ph * 0.5;
-        let tx = wrap_tx((cx / TILE).floor() as i32);
+        let tx = self.wrap_tx((cx / TILE).floor() as i32);
         let ty = (cy / TILE).floor() as i32;
         for dy in -2..=2 {
             for dx in -2..=2 {
-                let x = wrap_tx(tx + dx);
+                let x = self.wrap_tx(tx + dx);
                 let y = ty + dy;
-                if self.get(x, y) == BlockId::BED {
+                if self.get(x, y).interact() == Some(kind) {
                     return Some((x, y));
                 }
             }
@@ -928,32 +1227,79 @@ impl World {
         None
     }
 
-    fn near_block(&self, px: f32, py: f32, pw: f32, ph: f32, id: BlockId, r: i32) -> bool {
-        let cx = px + pw * 0.5;
-        let cy = py + ph * 0.5;
-        let tx = wrap_tx((cx / TILE).floor() as i32);
-        let ty = (cy / TILE).floor() as i32;
-        for dy in -r..=r {
-            for dx in -r..=r {
-                if self.get(tx + dx, ty + dy) == id {
-                    return true;
+    pub fn biome_at_x(&self, x: i32) -> BiomeId {
+        let x = self.wrap_tx(x);
+        let y = self.surface_at(x).saturating_sub(1).max(0);
+        self.biome_from_tiles(x, y)
+    }
+
+    /// 含深度：靠近熔岩线 / 底部或灰烬带时为地狱。
+    pub fn biome_at_xy(&self, x: i32, y: i32) -> BiomeId {
+        let x = self.wrap_tx(x);
+        let y = y.clamp(0, self.height.max(1) - 1);
+        if y >= self.lava_line {
+            return BiomeId::Underworld;
+        }
+        self.biome_from_tiles(x, y)
+    }
+
+    /// 按玩家附近物块计票定群系；票不够时回落种子分段（程序化世界空区）。
+    fn biome_from_tiles(&self, x: i32, y: i32) -> BiomeId {
+        let mut desert = 0u32;
+        let mut tundra = 0u32;
+        let mut jungle = 0u32;
+        let mut underworld = 0u32;
+        let mut forest = 0u32;
+        let rx = 24;
+        let ry = 12;
+        for dy in -ry..=ry {
+            for dx in -rx..=rx {
+                let id = self.get(x + dx, y + dy);
+                if id == BlockId::AIR || id.is_fluid() {
+                    continue;
+                }
+                match tr_core::biome_tile_vote(id.0) {
+                    Some(BiomeId::Desert) => desert += 1,
+                    Some(BiomeId::Tundra) => tundra += 1,
+                    Some(BiomeId::Jungle) => jungle += 1,
+                    Some(BiomeId::Underworld) => underworld += 1,
+                    Some(BiomeId::Forest) | Some(BiomeId::Meadow) => forest += 1,
+                    None => {}
                 }
             }
         }
-        false
-    }
-
-    pub fn biome_at_x(&self, x: i32) -> BiomeId {
-        biome_at(self.seed, wrap_tx(x))
+        let thresh = 18u32;
+        if underworld >= thresh {
+            return BiomeId::Underworld;
+        }
+        let best = [
+            (jungle, BiomeId::Jungle),
+            (desert, BiomeId::Desert),
+            (tundra, BiomeId::Tundra),
+            (forest, BiomeId::Forest),
+        ];
+        let mut top = (0u32, BiomeId::Meadow);
+        for (n, id) in best {
+            if n > top.0 {
+                top = (n, id);
+            }
+        }
+        if top.0 >= thresh {
+            return top.1;
+        }
+        if forest >= 8 {
+            return BiomeId::Meadow;
+        }
+        biome_at(self.seed, x, self.width)
     }
 
     pub fn surface_at(&self, x: i32) -> i32 {
-        let x = wrap_tx(x);
+        let x = self.wrap_tx(x);
         if let Some(&y) = self.surface_y.get(x as usize) {
             return y;
         }
         // 旧存档无剖面时按列扫描首块实心。
-        for y in 0..WORLD_H {
+        for y in 0..self.height {
             if self.get(x, y).solid() {
                 return y;
             }
@@ -961,45 +1307,66 @@ impl World {
         self.surface_level
     }
 
-    /// 按当前方块表重建每列地表剖面（读档后调用）。
+    /// 按当前方块表重建每列地表剖面（小世界 / 测试）。
     pub fn rebuild_surface_profile(&mut self) {
-        if self.surface_y.len() != WORLD_W as usize {
-            self.surface_y = vec![self.surface_level; WORLD_W as usize];
-        }
-        if self.rock_y.len() != WORLD_W as usize {
-            self.rock_y = vec![self.rock_level; WORLD_W as usize];
-        }
+        self.rebuild_surface_columns(0, self.width - 1);
         let mut sum_s = 0i64;
         let mut sum_r = 0i64;
-        for x in 0..WORLD_W {
+        for x in 0..self.width {
+            sum_s += self.surface_y[x as usize] as i64;
+            sum_r += self.rock_y[x as usize] as i64;
+        }
+        if self.width > 0 {
+            self.surface_level = (sum_s / self.width as i64) as i32;
+            self.rock_level = (sum_r / self.width as i64) as i32;
+        }
+        self.lava_line = ((self.height as f32 * 0.8) as i32).min(self.height - 8);
+    }
+
+    /// 用已有 `surface_level` / `rock_level` 填平剖面（大世界进档用，O(宽)）。
+    pub fn fill_surface_profile_from_levels(&mut self) {
+        let w = self.width.max(0) as usize;
+        self.surface_y = vec![self.surface_level; w];
+        self.rock_y = vec![self.rock_level; w];
+    }
+
+    /// 只重扫 `[x0, x1]` 列的地表 / 岩石剖面。
+    pub fn rebuild_surface_columns(&mut self, x0: i32, x1: i32) {
+        if self.surface_y.len() != self.width as usize {
+            self.surface_y = vec![self.surface_level; self.width.max(0) as usize];
+        }
+        if self.rock_y.len() != self.width as usize {
+            self.rock_y = vec![self.rock_level; self.width.max(0) as usize];
+        }
+        let x0 = x0.max(0);
+        let x1 = x1.min(self.width - 1);
+        for x in x0..=x1 {
             let mut sy = self.surface_level;
-            for y in 0..WORLD_H {
+            for y in 0..self.height {
                 if self.get(x, y).solid() {
                     sy = y;
                     break;
                 }
             }
             self.surface_y[x as usize] = sy;
-            // 岩石层：地表以下首块石头或深度兜底。
-            let mut ry = (sy + ((WORLD_H - sy) * 2) / 5).min(WORLD_H - 1);
-            for y in sy..WORLD_H {
+            let mut ry = (sy + ((self.height - sy) * 2) / 5).min(self.height - 1);
+            for y in sy..self.height {
                 if self.get(x, y) == BlockId::STONE {
                     ry = y;
                     break;
                 }
             }
             self.rock_y[x as usize] = ry.max(sy + 2);
-            sum_s += sy as i64;
-            sum_r += self.rock_y[x as usize] as i64;
         }
-        self.surface_level = (sum_s / WORLD_W as i64) as i32;
-        self.rock_level = (sum_r / WORLD_W as i64) as i32;
-        self.lava_line = ((WORLD_H as f32 * 0.8) as i32).min(WORLD_H - 8);
     }
 
     pub fn spawn_pos(&self) -> (f32, f32) {
-        let tx = SPAWN_TX;
-        let sh = self.surface_at(tx);
+        let tx = self.wrap_tx(self.spawn_tx);
+        let sh = if self.in_bounds(tx, self.spawn_ty) && self.spawn_ty > 0 {
+            self.spawn_ty
+        } else {
+            self.surface_at(tx)
+        };
         let feet_y = sh as f32 * TILE;
         let x = tx as f32 * TILE + (TILE - PLAYER_HIT_W) * 0.5;
         (x, feet_y - PLAYER_HIT_H)
@@ -1025,8 +1392,8 @@ impl World {
     /// 稀疏导出水位（仅水格）。
     pub fn encode_fluids(&self) -> String {
         let mut parts = Vec::new();
-        for y in 0..WORLD_H {
-            for x in 0..WORLD_W {
+        for y in 0..self.height {
+            for x in 0..self.width {
                 if self.get(x, y) != BlockId::WATER {
                     continue;
                 }
@@ -1039,9 +1406,9 @@ impl World {
 
     pub fn decode_fluids(&mut self, raw: &str) -> bool {
         // 缺省：所有水格视为源
-        for y in 0..WORLD_H {
-            for x in 0..WORLD_W {
-                let idx = (y * WORLD_W + x) as usize;
+        for y in 0..self.height {
+            for x in 0..self.width {
+                let idx = (y * self.width + x) as usize;
                 if self.blocks[idx] == BlockId::WATER {
                     self.fluid[idx] = FluidLevel::SOURCE;
                 }
@@ -1067,9 +1434,10 @@ impl World {
             if !self.y_in_bounds(y) {
                 continue;
             }
-            let x = wrap_tx(x);
+            let x = self.wrap_tx(x);
             if self.get(x, y) == BlockId::WATER {
-                self.fluid[Self::fluid_idx(x, y)] = FluidLevel(lv).clamp_valid();
+                let idx = self.cell_idx(x, y);
+                self.fluid[idx] = FluidLevel(lv).clamp_valid();
             }
         }
         true
@@ -1079,7 +1447,7 @@ impl World {
     ///
     /// `fixture_ids` 为真时按旧夹具编号迁移；否则数值已是当前身份。
     pub fn decode_blocks(&mut self, raw: &str, fixture_ids: bool) -> bool {
-        let expect = (WORLD_W * WORLD_H) as usize;
+        let expect = (self.width * self.height) as usize;
         let vals: Vec<u32> = raw
             .split(',')
             .filter(|s| !s.is_empty())
@@ -1107,12 +1475,12 @@ impl World {
         self.rebuild_surface_profile();
         self.promote_living_trees();
         self.frames.clear();
-        crate::trees::stamp_frames(self);
         crate::tile_frame::stamp_terrain_all(self);
-        for y in 0..WORLD_H {
-            for x in 0..WORLD_W {
+        crate::trees::stamp_frames(self);
+        for y in 0..self.height {
+            for x in 0..self.width {
                 if self.get(x, y) == BlockId::SAPLING {
-                    let secs = 10.0 + (hash2(self.seed, x, y) % 90) as f32 * 0.1;
+                    let secs = 10.0 + (hash2(self.seed, self.width, x, y) % 90) as f32 * 0.1;
                     self.grow_t.insert((x, y), secs);
                 }
             }
@@ -1122,15 +1490,15 @@ impl World {
 
     /// 旧存档：地表上的实心 `WOOD` 树干升为可穿越 `TREE`，并清掉假 `LEAF` 树冠格。
     fn promote_living_trees(&mut self) {
-        for x in 0..WORLD_W {
+        for x in 0..self.width {
             let mut y = 1;
-            while y < WORLD_H - 1 {
+            while y < self.height - 1 {
                 if self.get(x, y) != BlockId::WOOD {
                     y += 1;
                     continue;
                 }
                 let top = y;
-                while y < WORLD_H && self.get(x, y) == BlockId::WOOD {
+                while y < self.height && self.get(x, y) == BlockId::WOOD {
                     y += 1;
                 }
                 let height = y - top;
@@ -1150,7 +1518,7 @@ impl World {
                 // 清掉旧假叶冠占位。
                 for dy in -3i32..=2 {
                     for dx in -3i32..=3 {
-                        let lx = wrap_tx(x + dx);
+                        let lx = self.wrap_tx(x + dx);
                         let ly = top + dy;
                         if self.y_in_bounds(ly) && self.get(lx, ly) == BlockId::LEAF {
                             self.set(lx, ly, BlockId::AIR);
@@ -1160,15 +1528,15 @@ impl World {
             }
         }
         // 已是 TREE 的柱旁残留假叶也清掉。
-        for x in 0..WORLD_W {
-            for y in 0..WORLD_H {
+        for x in 0..self.width {
+            for y in 0..self.height {
                 if self.get(x, y) != BlockId::LEAF {
                     continue;
                 }
                 let mut near_tree = false;
                 for dx in -2..=2 {
                     for dy in -2..=2 {
-                        if self.get(wrap_tx(x + dx), y + dy) == BlockId::TREE {
+                        if self.get(self.wrap_tx(x + dx), y + dy) == BlockId::TREE {
                             near_tree = true;
                         }
                     }
@@ -1181,7 +1549,7 @@ impl World {
     }
 
     pub fn decode_walls(&mut self, raw: &str, fixture_ids: bool) -> bool {
-        let expect = (WORLD_W * WORLD_H) as usize;
+        let expect = (self.width * self.height) as usize;
         let vals: Vec<u8> = raw
             .split(',')
             .filter(|s| !s.is_empty())
@@ -1204,8 +1572,8 @@ impl World {
 }
 
 /// 有限边界哈希（生长 / 草皮抽样用）。
-fn hash2(seed: u64, x: i32, y: i32) -> u64 {
-    let x = x.clamp(0, WORLD_W) as u64;
+fn hash2(seed: u64, width: i32, x: i32, y: i32) -> u64 {
+    let x = x.clamp(0, width) as u64;
     let mut v =
         seed ^ x.wrapping_mul(0x9E3779B97F4A7C15) ^ (y as u64).wrapping_mul(0xBF58476D1CE4E5B9);
     v = (v ^ (v >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
@@ -1408,8 +1776,8 @@ mod tests {
         let world = World::generate(4);
         let mut dirt = 0;
         let mut framed = 0;
-        for y in 0..WORLD_H {
-            for x in 0..WORLD_W {
+        for y in 0..world.height() {
+            for x in 0..world.width() {
                 let id = world.get(x, y);
                 if !matches!(
                     id,
@@ -1439,8 +1807,8 @@ mod tests {
         let world = World::generate(5);
         let mut walls = 0;
         let mut framed = 0;
-        for y in 0..WORLD_H {
-            for x in 0..WORLD_W {
+        for y in 0..world.height() {
+            for x in 0..world.width() {
                 if world.get_wall(x, y) == tr_core::WallId::NONE {
                     continue;
                 }

@@ -6,7 +6,7 @@ use tr_core::{DamageHit, DamageType, ItemId, WeaponKind, WeaponStats};
 
 use crate::enemy::Enemy;
 use crate::player::Player;
-use crate::world::{TILE, WORLD_H, World, screen_len, screen_of, wrap_delta_x, wrap_tx, wrap_xf};
+use crate::world::{TILE, World, screen_len, screen_of, wrap_delta_x};
 
 #[derive(Debug, Clone)]
 pub struct Projectile {
@@ -127,12 +127,12 @@ pub fn update_projectiles(
         if p.life <= 0.0 {
             return false;
         }
-        p.x = wrap_xf(p.x + p.vx * dt);
+        p.x = world.wrap_xf(p.x + p.vx * dt);
         p.y += p.vy * dt;
-        if p.y < 0.0 || p.y > WORLD_H as f32 * TILE {
+        if p.y < 0.0 || p.y > world.height() as f32 * TILE {
             return false;
         }
-        let tx = wrap_tx((p.x / TILE).floor() as i32);
+        let tx = world.wrap_tx((p.x / TILE).floor() as i32);
         let ty = (p.y / TILE).floor() as i32;
         if world.in_bounds(tx, ty) && world.get(tx, ty).blocks_motion() {
             return false;
@@ -150,7 +150,7 @@ pub fn update_projectiles(
                 if e.hp <= 0.0 {
                     let ecx = ex + ew * 0.5;
                     let ecy = ey + eh * 0.5;
-                    let etx = wrap_tx((ecx / TILE).floor() as i32);
+                    let etx = world.wrap_tx((ecx / TILE).floor() as i32);
                     let ety = (ecy / TILE).floor() as i32;
                     e.drop_loot(world, dust, ecx, ecy, etx, ety);
                     kill_msg = Some(format!("击杀（{} −{actual:.0}）", p.dtype.name()));

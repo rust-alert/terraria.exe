@@ -1,13 +1,15 @@
 //! 自然树：权威格是不挡移动的 `TREE` 树干；树冠与侧枝是特殊绘制。
 //!
 //! 绘制落在实心物块之前（背景物）。不使用假 `LEAF` 格，也不用整图遮盖错误逻辑块。
+//! 树干帧由本模块 stamp；地形 framing 不得清掉这些帧。
 
 use spark_core::{Color, Rect};
 use spark_renderer::{DrawList, TextureId};
 use tr_core::BlockId;
 
+use crate::fx::DustParticle;
 use crate::tile_frame::CELL;
-use crate::world::{TILE, WORLD_H, World, screen_len, screen_of, x_in_bounds};
+use crate::world::{TILE, World, screen_len, screen_of};
 
 /// 树图集帧步长（`Tiles_5`）：16 画面 + 6 间距。
 const TREE_STRIDE: u32 = 22;
@@ -67,7 +69,7 @@ impl TreeAtlas {
         );
     }
 
-    /// 画在实心物块之前：树干 → 侧枝 → 树冠。
+    /// 画在实心物块之前：树干 → 侧枝 → 树冠。`wind_t` 驱动摇晃相位。
     pub fn paint_behind_solids<F>(
         &self,
         draw: &mut DrawList,
@@ -78,6 +80,7 @@ impl TreeAtlas {
         y0: i32,
         x1: i32,
         y1: i32,
+        wind_t: f32,
         tint_at: F,
     ) where
         F: Fn(i32, i32) -> Color,
@@ -95,7 +98,9 @@ impl TreeAtlas {
             let top_style = world
                 .frame(tx, trunk.top)
                 .map(|(fx, _)| (fx.max(0) as u32) / TREE_STRIDE)
-                .unwrap_or(0);
+                .unwrap_or(0)
+                % 3;
+            let sway = wind_sway(wind_t, tx, trunk.top);
 
             for y in trunk.top..trunk.soil {
                 if y < y0 - 1 || y > y1 + 1 {
@@ -105,6 +110,8 @@ impl TreeAtlas {
                     continue;
                 };
                 let (fu, fv, branch) = unpack_frame(fx, fy);
+                // 树干随高度略偏，树冠摇得更明显。
+                let lean = sway * ((trunk.soil - y) as f32 / (trunk.soil - trunk.top).max(1) as f32);
                 paint_trunk_cell(
                     draw,
                     self.trunks.as_ref(),
@@ -115,15 +122,37 @@ impl TreeAtlas {
                     y,
                     cam_x,
                     cam_y,
+                    lean,
                     tint,
                 );
                 if let (Some(branches), Some((side, row))) = (&self.branches, branch) {
-                    paint_branch(draw, branches, side, row, tx, y, cam_x, cam_y, tint);
+                    paint_branch(
+                        draw,
+                        branches,
+                        side,
+                        row,
+                        tx,
+                        y,
+                        cam_x,
+                        cam_y,
+                        sway * 1.15,
+                        tint,
+                    );
                 }
             }
 
             if let Some(tops) = &self.tops {
-                paint_top(draw, tops, top_style, tx, trunk.top, cam_x, cam_y, tint);
+                paint_top(
+                    draw,
+                    tops,
+                    top_style,
+                    tx,
+                    trunk.top,
+                    cam_x,
+                    cam_y,
+                    sway * 1.35,
+                    tint,
+                );
             }
         }
     }
@@ -162,13 +191,13 @@ struct Trunk {
 }
 
 fn trunk_at(world: &World, tx: i32) -> Option<Trunk> {
-    if !x_in_bounds(tx) {
+    if !world.x_in_bounds(tx) {
         return None;
     }
     // 从地表往上找连续 `TREE`，不依赖生成时的噪声地表函数是否仍准确。
     let mut y = 0;
     let mut found_soil = None;
-    while y < WORLD_H {
+    while y < world.height() {
         let id = world.get(tx, y);
         if matches!(
             id,
@@ -202,7 +231,7 @@ fn trunk_at(world: &World, tx: i32) -> Option<Trunk> {
 
 /// 给世界上每一列自然树写入帧。绘制只读这些值。
 pub fn stamp_frames(world: &mut World) {
-    for x in 0..crate::world::WORLD_W {
+    for x in 0..world.width() {
         stamp_column(world, x);
     }
 }
@@ -212,7 +241,14 @@ pub fn stamp_column(world: &mut World, tx: i32) {
     let Some(trunk) = trunk_at(world, tx) else {
         return;
     };
-    let style = (tx.rem_euclid(3) as i16) * TREE_STRIDE as i16;
+    // `.wld` 已带 frameImportant 树帧时禁止覆盖，否则树冠/侧枝会错成自制编码。
+    if world.type_frame_important(BlockId::TREES) {
+        if world.frame(tx, trunk.top).is_some() {
+            return;
+        }
+    }
+    // 树冠三变体 + 树干列，用种子打散，避免列间距整齐时全长一样。
+    let style = tree_style(world.seed, tx) as i16 * TREE_STRIDE as i16;
     for y in trunk.top..trunk.soil {
         let row = if y + 1 == trunk.soil {
             2
@@ -222,15 +258,44 @@ pub fn stamp_column(world: &mut World, tx: i32) {
             1
         };
         let mut fy = row * TREE_STRIDE as i16;
-        if y > trunk.top && y + 1 < trunk.soil && (tx + y).rem_euclid(3) == 0 {
-            let side: i16 = if tx.rem_euclid(2) == 0 { 0 } else { 1 };
-            let brow = (y.rem_euclid(3)) as i16;
+        if y > trunk.top && y + 1 < trunk.soil && branch_at(world.seed, tx, y) {
+            let side: i16 = if (world.seed ^ tx as u64).wrapping_mul(0x9e37) & 1 == 0 {
+                0
+            } else {
+                1
+            };
+            let brow = ((world.seed as i32)
+                .wrapping_add(tx.wrapping_mul(3))
+                .wrapping_add(y)
+                .rem_euclid(3)) as i16;
             fy |= BRANCH_BIT;
             fy |= side << 9;
             fy |= brow << 10;
         }
         world.set_frame(tx, y, style, fy);
     }
+}
+
+fn tree_style(seed: u64, tx: i32) -> u32 {
+    let h = seed
+        .wrapping_mul(0x9e3779b97f4a7c15)
+        .wrapping_add(tx as u64)
+        .wrapping_mul(0xc2b2ae3d27d4eb4f);
+    (h % 3) as u32
+}
+
+fn branch_at(seed: u64, tx: i32, y: i32) -> bool {
+    let h = seed
+        .wrapping_add((tx as u64).wrapping_mul(131))
+        .wrapping_add((y as u64).wrapping_mul(17));
+    h % 5 == 0
+}
+
+/// 风摆水平位移（世界像素）。每棵树相位不同。
+fn wind_sway(wind_t: f32, tx: i32, top: i32) -> f32 {
+    let phase = wind_t * 1.15 + tx as f32 * 0.37 + top as f32 * 0.11;
+    let gust = (wind_t * 0.31 + tx as f32 * 0.09).sin() * 0.35 + 0.65;
+    phase.sin() * TILE * 0.22 * gust
 }
 
 /// `frame_y` 第 8 位表示这格带侧枝。
@@ -257,9 +322,10 @@ fn paint_trunk_cell(
     ty: i32,
     cam_x: f32,
     cam_y: f32,
+    sway_x: f32,
     tint: Color,
 ) {
-    let sx = screen_of(tx as f32 * TILE, cam_x);
+    let sx = screen_of(tx as f32 * TILE, cam_x) + screen_len(sway_x);
     let sy = screen_of(ty as f32 * TILE, cam_y);
     let tile_px = screen_len(TILE);
 
@@ -310,6 +376,7 @@ fn paint_top(
     top: i32,
     cam_x: f32,
     cam_y: f32,
+    sway_x: f32,
     tint: Color,
 ) {
     let u = (frame * TOP_STRIDE) as f32 / TOP_SHEET_W;
@@ -320,7 +387,7 @@ fn paint_top(
         TOP_CELL as f32 / TOP_SHEET_H,
     );
     let sprite = screen_len(TILE * (TOP_CELL as f32 / 16.0));
-    let foot_x = screen_of(tx as f32 * TILE + TILE * 0.5, cam_x);
+    let foot_x = screen_of(tx as f32 * TILE + TILE * 0.5, cam_x) + screen_len(sway_x);
     let foot_y = screen_of((top as f32 + 1.0) * TILE, cam_y);
     draw.tex_rect(
         sheet.tex,
@@ -339,6 +406,7 @@ fn paint_branch(
     ty: i32,
     cam_x: f32,
     cam_y: f32,
+    sway_x: f32,
     tint: Color,
 ) {
     let u = (side * BRANCH_STRIDE) as f32 / BRANCH_SHEET_W;
@@ -350,7 +418,7 @@ fn paint_branch(
         BRANCH_CELL as f32 / BRANCH_SHEET_H,
     );
     let sprite = screen_len(TILE * (BRANCH_CELL as f32 / 16.0));
-    let tile_x = screen_of(tx as f32 * TILE, cam_x);
+    let tile_x = screen_of(tx as f32 * TILE, cam_x) + screen_len(sway_x);
     let tile_y = screen_of(ty as f32 * TILE, cam_y);
     let tile_px = screen_len(TILE);
     let x = if side == 0 {
@@ -360,4 +428,89 @@ fn paint_branch(
     };
     let y = tile_y + (tile_px - sprite) * 0.5;
     draw.tex_rect(sheet.tex, Rect::new(x, y, sprite, sprite), uv, tint);
+}
+
+/// 视野内树冠偶发落叶。`dt` 控制发射率。
+pub fn emit_falling_leaves(
+    world: &World,
+    dust: &mut Vec<DustParticle>,
+    cam_x: f32,
+    cam_y: f32,
+    view_w: f32,
+    view_h: f32,
+    wind_t: f32,
+    dt: f32,
+) {
+    let x0 = (cam_x / TILE).floor() as i32 - 2;
+    let x1 = ((cam_x + view_w) / TILE).ceil() as i32 + 2;
+    let y0 = (cam_y / TILE).floor() as i32 - 2;
+    let y1 = ((cam_y + view_h) / TILE).ceil() as i32 + 2;
+    // 约每秒每棵树 0.35 片，按列相位打散。
+    let chance = (0.35 * dt).clamp(0.0, 0.2);
+    for tx in x0..=x1 {
+        let Some(trunk) = trunk_at(world, tx) else {
+            continue;
+        };
+        if trunk.top < y0 - 4 || trunk.top > y1 + 2 {
+            continue;
+        }
+        let phase = (wind_t * 2.7 + tx as f32 * 1.13).fract();
+        if phase > chance {
+            continue;
+        }
+        let sway = wind_sway(wind_t, tx, trunk.top);
+        let ox = (tx as f32 + 0.5) * TILE + sway + (phase - 0.5) * TILE * 2.5;
+        let oy = trunk.top as f32 * TILE + TILE * 0.2;
+        dust.push(DustParticle {
+            x: ox,
+            y: oy,
+            vx: sway * 4.0 + (phase - 0.5) * 18.0,
+            vy: 8.0 + phase * 12.0,
+            ttl: 1.6 + phase,
+            max_ttl: 1.6 + phase,
+            size: 2.2 + phase * 1.6,
+            tint: 3,
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::World;
+
+    #[test]
+    fn tree_frames_survive_terrain_stamp() {
+        crate::content_boot::register_play_content();
+        let mut world = World::generate(7);
+        let mut before = 0;
+        for x in 0..crate::world::WORLD_W {
+            if let Some(t) = trunk_at(&world, x) {
+                for y in t.top..t.soil {
+                    assert!(world.frame(x, y).is_some(), "生成后树干应有帧");
+                    before += 1;
+                }
+            }
+        }
+        assert!(before > 0, "世界应有树");
+        crate::tile_frame::stamp_terrain_all(&mut world);
+        let mut after = 0;
+        let mut styles = [0u32; 3];
+        for x in 0..crate::world::WORLD_W {
+            if let Some(t) = trunk_at(&world, x) {
+                for y in t.top..t.soil {
+                    let (fx, _) = world.frame(x, y).expect("地形 stamp 后树帧仍在");
+                    after += 1;
+                    if y == t.top {
+                        styles[((fx.max(0) as u32) / TREE_STRIDE % 3) as usize] += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(before, after);
+        assert!(
+            styles.iter().filter(|&&n| n > 0).count() >= 2,
+            "树冠样式应有多种，得到 {styles:?}"
+        );
+    }
 }

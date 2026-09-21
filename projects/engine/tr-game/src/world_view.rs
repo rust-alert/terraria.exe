@@ -7,7 +7,7 @@ use tr_core::{BiomeId, BlockId, ItemId};
 use crate::app::TerrariaApp;
 use crate::lightmap::{LightMap, LightSample};
 use crate::world::{
-    TILE, WORLD_H, World, screen_len, screen_of, view_extent, wrap_delta_x, wrap_tx,
+    TILE, World, screen_len, screen_of, view_extent, wrap_delta_x,
 };
 
 fn paint_cracks(draw: &mut DrawList, sx: f32, sy: f32, ratio: f32) {
@@ -72,6 +72,110 @@ fn stamp_can_flip_y(id: BlockId) -> bool {
     )
 }
 
+/// 半砖 / 斜坡：把整格绘制拆成若干 dest+uv 条带，避免斜坡仍画成满格。
+fn shaped_tile_quads(
+    sx: f32,
+    sy: f32,
+    tile_px: f32,
+    uv: Rect,
+    slope: tr_core::SlopeKind,
+    half: bool,
+) -> Vec<(Rect, Rect)> {
+    if half {
+        return vec![(
+            Rect::new(sx, sy + tile_px * 0.5, tile_px, tile_px * 0.5),
+            Rect::new(uv.x, uv.y + uv.h * 0.5, uv.w, uv.h * 0.5),
+        )];
+    }
+    // 细条近似斜边；条数越多越接近正版对角线。
+    let strips = 8;
+    match slope {
+        tr_core::SlopeKind::None => vec![(Rect::new(sx, sy, tile_px, tile_px), uv)],
+        tr_core::SlopeKind::TopRight => {
+            // 实心 ly >= lx：每行从左画到对角线。
+            (0..strips)
+                .map(|i| {
+                    let t0 = i as f32 / strips as f32;
+                    let t1 = (i + 1) as f32 / strips as f32;
+                    let mid = (t0 + t1) * 0.5;
+                    let w_frac = mid.clamp(0.05, 1.0);
+                    (
+                        Rect::new(sx, sy + t0 * tile_px, tile_px * w_frac, tile_px / strips as f32),
+                        Rect::new(uv.x, uv.y + t0 * uv.h, uv.w * w_frac, uv.h / strips as f32),
+                    )
+                })
+                .collect()
+        }
+        tr_core::SlopeKind::TopLeft => {
+            // 实心 ly >= TILE-lx：每行从对角线画到右。
+            (0..strips)
+                .map(|i| {
+                    let t0 = i as f32 / strips as f32;
+                    let t1 = (i + 1) as f32 / strips as f32;
+                    let mid = (t0 + t1) * 0.5;
+                    let empty = (1.0 - mid).clamp(0.0, 0.95);
+                    let w_frac = 1.0 - empty;
+                    (
+                        Rect::new(
+                            sx + tile_px * empty,
+                            sy + t0 * tile_px,
+                            tile_px * w_frac,
+                            tile_px / strips as f32,
+                        ),
+                        Rect::new(
+                            uv.x + uv.w * empty,
+                            uv.y + t0 * uv.h,
+                            uv.w * w_frac,
+                            uv.h / strips as f32,
+                        ),
+                    )
+                })
+                .collect()
+        }
+        tr_core::SlopeKind::BottomLeft => {
+            // 实心 ly <= lx：上宽下窄，左侧空。
+            (0..strips)
+                .map(|i| {
+                    let t0 = i as f32 / strips as f32;
+                    let t1 = (i + 1) as f32 / strips as f32;
+                    let mid = (t0 + t1) * 0.5;
+                    let empty = mid.clamp(0.0, 0.95);
+                    let w_frac = (1.0 - empty).max(0.05);
+                    (
+                        Rect::new(
+                            sx + tile_px * empty,
+                            sy + t0 * tile_px,
+                            tile_px * w_frac,
+                            tile_px / strips as f32,
+                        ),
+                        Rect::new(
+                            uv.x + uv.w * empty,
+                            uv.y + t0 * uv.h,
+                            uv.w * w_frac,
+                            uv.h / strips as f32,
+                        ),
+                    )
+                })
+                .collect()
+        }
+        tr_core::SlopeKind::BottomRight => {
+            // 实心 ly <= TILE-lx：上宽下窄，右侧空。
+            (0..strips)
+                .map(|i| {
+                    let t0 = i as f32 / strips as f32;
+                    let t1 = (i + 1) as f32 / strips as f32;
+                    let mid = (t0 + t1) * 0.5;
+                    let w_frac = (1.0 - mid).clamp(0.05, 1.0);
+                    (
+                        Rect::new(sx, sy + t0 * tile_px, tile_px * w_frac, tile_px / strips as f32),
+                        Rect::new(uv.x, uv.y + t0 * uv.h, uv.w * w_frac, uv.h / strips as f32),
+                    )
+                })
+                .collect()
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct LightSrc {
     x: i32,
@@ -83,12 +187,12 @@ struct LightSrc {
 fn collect_lights(world: &World, x0: i32, y0: i32, x1: i32, y1: i32) -> Vec<LightSrc> {
     let mut out = Vec::new();
     let pad = 12;
-    for ty in (y0 - pad).max(0)..=(y1 + pad).min(WORLD_H - 1) {
+    for ty in (y0 - pad).max(0)..=(y1 + pad).min(world.height() - 1) {
         for tx in (x0 - pad)..=(x1 + pad) {
             let id = world.get(tx, ty);
             if id.emits_light() {
                 out.push(LightSrc {
-                    x: wrap_tx(tx),
+                    x: world.wrap_tx(tx),
                     y: ty,
                     radius: id.light_radius(),
                     kind: id,
@@ -216,11 +320,10 @@ fn paint_interactable_accents(
             Color::rgba(edge.r, edge.g, edge.b, a * 0.75),
         );
     }
-    match id {
-        BlockId::TORCH => {
+    match id.interact() {
+        None if id.emits_light() && id.light_radius() >= 8 => {
             let flicker = 0.75 + 0.25 * (day_t * 11.0 + tx as f32).sin();
             let glow = crate::palette::GLOW_TORCH;
-            // 地面暖色泼溅，让附近土石读到火把色温。
             draw.fill_rect(
                 Rect::new(sx + 2.0, sy + TILE - 3.0, TILE - 4.0, 2.0),
                 Color::rgba(glow.r, glow.g * 0.7, glow.b * 0.35, 0.22 + 0.12 * flicker),
@@ -229,7 +332,6 @@ fn paint_interactable_accents(
                 Rect::new(sx + TILE * 0.28, sy + TILE * 0.08, TILE * 0.44, TILE * 0.18),
                 Color::rgba(1.0, 0.85, 0.45, 0.2 + 0.15 * flicker),
             );
-            // 上升烟丝：三点相位错开，弱化静态感。
             for i in 0..3 {
                 let phase = day_t * (2.4 + i as f32 * 0.85) + tx as f32 * 0.37 + i as f32;
                 let rise = (phase.sin() * 0.5 + 0.5).clamp(0.0, 1.0);
@@ -244,10 +346,9 @@ fn paint_interactable_accents(
                 );
             }
         }
-        BlockId::FURNACE => {
+        Some(tr_core::InteractKind::CraftStation(tr_core::RecipeStation::Furnace)) => {
             let flicker = 0.8 + 0.2 * (day_t * 7.5 + tx as f32 * 0.4).sin();
             let glow = crate::palette::GLOW_FURNACE;
-            // 炉口：深腔 + 橙心 + 外晕。
             draw.fill_rect(
                 Rect::new(sx + TILE * 0.22, sy + TILE * 0.38, TILE * 0.56, TILE * 0.42),
                 Color::rgba(0.08, 0.05, 0.04, 0.85),
@@ -260,14 +361,12 @@ fn paint_interactable_accents(
                 Rect::new(sx + TILE * 0.36, sy + TILE * 0.54, TILE * 0.28, TILE * 0.16),
                 Color::rgba(1.0, 0.82, 0.35, 0.4 + 0.35 * flicker),
             );
-            // 顶沿余烬
             draw.fill_rect(
                 Rect::new(sx + 3.0, sy + 2.0, TILE - 6.0, 2.0),
                 Color::rgba(glow.r, glow.g * 0.6, glow.b * 0.3, 0.25 + 0.15 * flicker),
             );
         }
-        BlockId::CHEST => {
-            // 箱盖缝与铜扣，让箱子和木板区分开。
+        Some(tr_core::InteractKind::Chest) => {
             draw.fill_rect(
                 Rect::new(sx + 2.0, sy + TILE * 0.42, TILE - 4.0, 2.0),
                 Color::rgba(0.28, 0.16, 0.08, 0.85),
@@ -277,7 +376,7 @@ fn paint_interactable_accents(
                 Color::rgba(0.92, 0.78, 0.32, 0.9),
             );
         }
-        BlockId::BED => {
+        Some(tr_core::InteractKind::Bed) => {
             draw.fill_rect(
                 Rect::new(sx + 2.0, sy + 3.0, TILE * 0.38, TILE * 0.28),
                 Color::rgba(0.92, 0.9, 0.86, 0.85),
@@ -287,7 +386,7 @@ fn paint_interactable_accents(
                 Color::rgba(0.35, 0.18, 0.12, 0.7),
             );
         }
-        BlockId::WORKBENCH => {
+        Some(tr_core::InteractKind::CraftStation(tr_core::RecipeStation::Workbench)) => {
             let pulse = 0.5 + 0.5 * (day_t * 2.2 + tx as f32 * 0.2).sin();
             draw.fill_rect(
                 Rect::new(sx + TILE * 0.18, sy + TILE * 0.22, TILE * 0.28, 3.0),
@@ -369,16 +468,22 @@ fn paint_biome_backdrop(
     let base_y = sh * 0.68 + py;
     let a = 0.28 + 0.22 * dayness;
     let parallax = 0.22;
+    let mid_ty = ((cam_y + sh * 0.5) / TILE).floor() as i32;
+    let deep = mid_ty >= world.lava_line - 40;
     let tx0 = ((cam_x * parallax) / TILE).floor() as i32 - 1;
     let tx1 = (((cam_x + sw) * parallax) / TILE).ceil() as i32 + 2;
     for wx in tx0..=tx1 {
-        let biome = world.biome_at_x(wx);
+        let biome = if deep {
+            BiomeId::Underworld
+        } else {
+            world.biome_at_x(wx)
+        };
         let sx = wx as f32 * TILE * parallax - cam_x * parallax;
         if sx < -40.0 || sx > sw + 40.0 {
             continue;
         }
         match biome {
-            BiomeId::Forest => {
+            BiomeId::Forest | BiomeId::Jungle => {
                 let c = Color::rgba(0.05, 0.12, 0.07, a);
                 let h = 40.0 + ((wx * 13).rem_euclid(7)) as f32 * 6.0;
                 draw.fill_rect(Rect::new(sx, base_y - h, 10.0, h), c);
@@ -424,6 +529,15 @@ fn paint_biome_backdrop(
                     );
                 }
             }
+            BiomeId::Underworld => {
+                let c = Color::rgba(0.22, 0.06, 0.04, a * 0.95);
+                let h = 36.0 + ((wx * 7).rem_euclid(8)) as f32 * 5.0;
+                draw.fill_rect(Rect::new(sx, base_y - h, 12.0, h), c);
+                draw.fill_rect(
+                    Rect::new(sx - 4.0, base_y - 10.0, 20.0, 6.0),
+                    Color::rgba(0.55, 0.18, 0.05, a * 0.7),
+                );
+            }
         }
     }
 }
@@ -439,7 +553,7 @@ fn paint_surface_fog(
     dayness: f32,
     player: &crate::player::Player,
 ) {
-    let ptx = wrap_tx(((player.x + crate::player::HIT_W * 0.5) / TILE).floor() as i32);
+    let ptx = world.wrap_tx(((player.x + crate::player::HIT_W * 0.5) / TILE).floor() as i32);
     let pty = (player.y / TILE).floor() as i32;
     let depth = (world.surface_at(ptx) - pty).max(0) as f32;
     // 深入地下时雾变薄，突出洞穴 vignette。
@@ -458,7 +572,7 @@ fn paint_surface_fog(
             Color::rgba(0.55, 0.68, 0.82, base_a),
             Color::rgba(0.72, 0.58, 0.62, base_a * 0.55),
         ),
-        BiomeId::Forest => (
+        BiomeId::Forest | BiomeId::Jungle => (
             Color::rgba(0.42, 0.58, 0.48, base_a * 1.05),
             Color::rgba(0.35, 0.48, 0.38, base_a * 0.5),
         ),
@@ -470,13 +584,17 @@ fn paint_surface_fog(
             Color::rgba(0.62, 0.74, 0.92, base_a * 1.1),
             Color::rgba(0.55, 0.62, 0.78, base_a * 0.4),
         ),
+        BiomeId::Underworld => (
+            Color::rgba(0.45, 0.12, 0.08, base_a * 1.2),
+            Color::rgba(0.70, 0.25, 0.08, base_a * 0.6),
+        ),
     };
 
     // 按列采样地表，画窄带雾，避免整屏糊死。
     let step = 8.0;
     let mut x = 0.0;
     while x < sw {
-        let wx = wrap_tx(((cam_x + x + step * 0.5) / TILE).floor() as i32);
+        let wx = world.wrap_tx(((cam_x + x + step * 0.5) / TILE).floor() as i32);
         let sy = world.surface_at(wx) as f32 * TILE - cam_y;
         // 雾带：地表上方一小段 + 贴地薄层。
         let band_top = sy - 28.0;
@@ -509,7 +627,7 @@ fn paint_cave_fog(
     sh: f32,
     player: &crate::player::Player,
 ) {
-    let ptx = wrap_tx(((player.x + crate::player::HIT_W * 0.5) / TILE).floor() as i32);
+    let ptx = world.wrap_tx(((player.x + crate::player::HIT_W * 0.5) / TILE).floor() as i32);
     let pty = (player.y / TILE).floor() as i32;
     let depth = (world.surface_at(ptx) - pty).max(0) as f32;
     let cave = ((depth - 3.0) / 16.0).clamp(0.0, 1.0);
@@ -539,7 +657,7 @@ fn paint_biome_motes(
     day_t: f32,
     player: &crate::player::Player,
 ) {
-    let ptx = wrap_tx(((player.x + crate::player::HIT_W * 0.5) / TILE).floor() as i32);
+    let ptx = world.wrap_tx(((player.x + crate::player::HIT_W * 0.5) / TILE).floor() as i32);
     let pty = (player.y / TILE).floor() as i32;
     let depth = (world.surface_at(ptx) - pty).max(0) as f32;
     if depth > 8.0 {
@@ -548,9 +666,10 @@ fn paint_biome_motes(
     let biome = world.biome_at_x(ptx);
     let n = match biome {
         BiomeId::Meadow => 14,
-        BiomeId::Forest => 18,
+        BiomeId::Forest | BiomeId::Jungle => 18,
         BiomeId::Desert => 16,
         BiomeId::Tundra => 12,
+        BiomeId::Underworld => 0,
     };
     for i in 0..n {
         let seed = (i as f32 * 17.13 + ptx as f32 * 0.31).sin() * 43758.5453;
@@ -562,7 +681,7 @@ fn paint_biome_motes(
             BiomeId::Tundra => (day_t * 4.0 + i as f32).cos() * 6.0,
             _ => (day_t * 6.0 + i as f32 * 1.7).sin() * 10.0,
         };
-        let wx = wrap_tx(((cam_x + sx + drift) / TILE).floor() as i32);
+        let wx = world.wrap_tx(((cam_x + sx + drift) / TILE).floor() as i32);
         let surf = world.surface_at(wx) as f32 * TILE - cam_y;
         let sy = surf - 8.0 - fy * 70.0;
         if sy < -4.0 || sy > sh {
@@ -570,9 +689,10 @@ fn paint_biome_motes(
         }
         let (c, size) = match biome {
             BiomeId::Meadow => (Color::rgba(0.85, 0.92, 0.55, 0.28), 2.0),
-            BiomeId::Forest => (Color::rgba(0.55, 0.85, 0.40, 0.22), 2.2),
+            BiomeId::Forest | BiomeId::Jungle => (Color::rgba(0.55, 0.85, 0.40, 0.22), 2.2),
             BiomeId::Desert => (Color::rgba(0.92, 0.78, 0.48, 0.32), 1.8),
             BiomeId::Tundra => (Color::rgba(0.88, 0.94, 1.0, 0.35), 2.4),
+            BiomeId::Underworld => (Color::rgba(1.0, 0.4, 0.1, 0.2), 2.0),
         };
         let bob = (day_t * 3.0 + i as f32).sin() * 2.0;
         draw.fill_rect(Rect::new(sx + drift * 0.15, sy + bob, size, size), c);
@@ -591,7 +711,7 @@ fn paint_biome_weather(
     dayness: f32,
     player: &crate::player::Player,
 ) {
-    let ptx = wrap_tx(((player.x + crate::player::HIT_W * 0.5) / TILE).floor() as i32);
+    let ptx = world.wrap_tx(((player.x + crate::player::HIT_W * 0.5) / TILE).floor() as i32);
     let pty = (player.y / TILE).floor() as i32;
     let depth = (world.surface_at(ptx) - pty).max(0) as f32;
     if depth > 6.0 {
@@ -599,7 +719,7 @@ fn paint_biome_weather(
     }
     let biome = world.biome_at_x(ptx);
     match biome {
-        BiomeId::Forest if dayness < 0.62 => {
+        BiomeId::Forest | BiomeId::Jungle if dayness < 0.62 => {
             let fall = (day_t * 90.0) % 18.0;
             for i in 0..28 {
                 let x = ((i as f32 * 47.0 + day_t * 12.0) % sw).abs();
@@ -680,8 +800,9 @@ impl TerrariaApp {
         let phase = self.day_t / 180.0;
         let dayness = dayness_from_phase(phase);
         let sky_amb = sky_ambient(dayness);
-        let ptx = wrap_tx(((player.x + crate::player::HIT_W * 0.5) / TILE).floor() as i32);
-        let biome = world.biome_at_x(ptx);
+        let ptx = world.wrap_tx(((player.x + crate::player::HIT_W * 0.5) / TILE).floor() as i32);
+        let pty = (player.y / TILE).floor() as i32;
+        let biome = world.biome_at_xy(ptx, pty);
         crate::sky::paint_sky_parallax(
             draw,
             &self.sky_atlas,
@@ -708,9 +829,10 @@ impl TerrariaApp {
         for ty in y0..=y1 {
             for tx in x0..=x1 {
                 let wall = world.get_wall(tx, ty);
-                let Some((r, g, b)) = wall.color() else {
+                if wall == tr_core::WallId::NONE {
                     continue;
-                };
+                }
+                let (r, g, b) = wall.color().unwrap_or((0.30, 0.30, 0.34));
                 let light = lmap.sample(tx, ty);
                 let sx = screen_of(tx as f32 * TILE, self.cam_x);
                 let sy = screen_of(ty as f32 * TILE, self.cam_y);
@@ -720,6 +842,12 @@ impl TerrariaApp {
                         Rect::new(sx, sy, tile_px, tile_px),
                         view.uv,
                         shade(Color::rgb(1.0, 1.0, 1.0), light),
+                    );
+                } else if self.tile_atlas.missing_wall_frame(world, tx, ty) {
+                    // 图集在、帧不对：品红标错，禁止静默猜 UV。
+                    draw.fill_rect(
+                        Rect::new(sx, sy, tile_px, tile_px),
+                        shade(Color::rgb(1.0, 0.0, 1.0), light),
                     );
                 } else if let Some(view) = self.tile_atlas.wall(wall) {
                     draw.tex_rect(
@@ -760,19 +888,24 @@ impl TerrariaApp {
             y0,
             x1,
             y1,
+            self.day_t,
             |tx, ty| shade(Color::rgb(1.0, 1.0, 1.0), lmap.sample(tx, ty)),
         );
 
         // 液体后层：墙和树之后、实心物块之前。
         for ty in y0..=y1 {
             for tx in x0..=x1 {
-                if world.get(tx, ty) != BlockId::WATER {
+                if world.get(tx, ty) != BlockId::WATER && world.get(tx, ty) != BlockId::LAVA {
                     continue;
                 }
                 let light = lmap.sample(tx, ty);
                 let sx = screen_of(tx as f32 * TILE, self.cam_x);
                 let sy = screen_of(ty as f32 * TILE, self.cam_y);
-                self.draw_water_body(draw, world, tx, ty, sx, sy, light);
+                if world.get(tx, ty) == BlockId::LAVA {
+                    self.draw_lava_body(draw, world, tx, ty, sx, sy, light);
+                } else {
+                    self.draw_water_body(draw, world, tx, ty, sx, sy, light);
+                }
             }
         }
 
@@ -799,6 +932,7 @@ impl TerrariaApp {
                 if id.is_tree()
                     || id == BlockId::LEAF
                     || id == BlockId::WATER
+                    || id == BlockId::LAVA
                     || (self.tree_atlas.ready() && crate::trees::hides_block(world, tx, ty))
                 {
                     continue;
@@ -823,70 +957,67 @@ impl TerrariaApp {
                     } else {
                         varied_uv(view.uv, tx, ty, stamp_can_flip_y(id))
                     };
-                    draw.tex_rect(
-                        view.tex,
-                        Rect::new(sx, sy, tile_px, tile_px),
-                        uv,
-                        shade(Color::rgb(1.0, 1.0, 1.0), light),
-                    );
+                    let (slope, half) = world.shape(tx, ty);
+                    let tint = shade(Color::rgb(1.0, 1.0, 1.0), light);
+                    for (dest, quv) in shaped_tile_quads(sx, sy, tile_px, uv, slope, half) {
+                        draw.tex_rect(view.tex, dest, quv, tint);
+                    }
+                    true
+                } else if self.tile_atlas.missing_block_frame(world, tx, ty) {
+                    // 图集在、帧不对：品红标错，禁止静默猜 UV。
+                    let (slope, half) = world.shape(tx, ty);
+                    let tint = shade(Color::rgb(1.0, 0.0, 1.0), light);
+                    for (dest, _) in shaped_tile_quads(
+                        sx,
+                        sy,
+                        tile_px,
+                        Rect::new(0.0, 0.0, 1.0, 1.0),
+                        slope,
+                        half,
+                    ) {
+                        draw.fill_rect(dest, tint);
+                    }
                     true
                 } else {
                     false
                 };
 
                 if !drawn_atlas {
-                    use crate::palette::{DIRT, GRASS, STONE};
-                    let color = match id {
-                        BlockId::DIRT => DIRT.base,
-                        BlockId::GRASS => GRASS.base,
-                        BlockId::STONE => STONE.base,
-                        BlockId::WOOD => Color::rgb(0.55, 0.35, 0.18),
-                        id if id.is_tree() => Color::rgb(0.55, 0.35, 0.18),
-                        BlockId::LEAF => Color::rgba(0.22, 0.55, 0.22, 0.85),
-                        BlockId::WORKBENCH => Color::rgb(0.62, 0.42, 0.22),
-                        BlockId::SAPLING => Color::rgb(0.35, 0.72, 0.28),
-                        BlockId::TORCH => Color::rgb(0.55, 0.32, 0.12),
-                        BlockId::PLATFORM => Color::rgb(0.5, 0.32, 0.16),
-                        BlockId::CHEST => Color::rgb(0.58, 0.38, 0.18),
-                        BlockId::LADDER => Color::rgb(0.48, 0.3, 0.14),
-                        BlockId::ROPE => Color::rgb(0.68, 0.5, 0.26),
-                        BlockId::SAND => Color::rgb(0.82, 0.72, 0.42),
-                        BlockId::SNOW => Color::rgb(0.88, 0.92, 0.96),
-                        BlockId::COPPER_ORE => Color::rgb(0.72, 0.48, 0.28),
-                        BlockId::IRON_ORE => Color::rgb(0.55, 0.58, 0.62),
-                        BlockId::FURNACE => Color::rgb(0.35, 0.32, 0.30),
-                        BlockId::BED => Color::rgb(0.7, 0.25, 0.3),
-                        _ => Color::rgb(1.0, 0.0, 1.0),
-                    };
-                    if id == BlockId::LADDER {
-                        draw.fill_rect(
-                            Rect::new(sx + TILE * 0.28, sy, TILE * 0.12, TILE),
-                            shade(Color::rgb(0.55, 0.35, 0.16), light),
-                        );
-                        draw.fill_rect(
-                            Rect::new(sx + TILE * 0.6, sy, TILE * 0.12, TILE),
-                            shade(Color::rgb(0.55, 0.35, 0.16), light),
-                        );
-                        for k in 0..3 {
-                            let ry = sy + 4.0 + k as f32 * (TILE / 3.0);
+                    let c = id.color();
+                    let color = Color::rgba(c[0], c[1], c[2], c[3]);
+                    if id.is_ladder() && !id.is_platform() {
+                        // 本地木梯用横档剪影；绳索类用竖条。
+                        let ladder_rails = id == BlockId::LADDER;
+                        if ladder_rails {
                             draw.fill_rect(
-                                Rect::new(sx + TILE * 0.28, ry, TILE * 0.44, 3.0),
-                                shade(Color::rgb(0.7, 0.48, 0.22), light),
+                                Rect::new(sx + TILE * 0.28, sy, TILE * 0.12, TILE),
+                                shade(Color::rgb(0.55, 0.35, 0.16), light),
                             );
-                        }
-                    } else if id == BlockId::ROPE {
-                        draw.fill_rect(
-                            Rect::new(sx + TILE * 0.42, sy, TILE * 0.16, TILE),
-                            shade(Color::rgb(0.72, 0.55, 0.28), light),
-                        );
-                        for k in 0..4 {
-                            let ry = sy + 2.0 + k as f32 * (TILE / 4.0);
                             draw.fill_rect(
-                                Rect::new(sx + TILE * 0.34, ry, TILE * 0.32, 2.0),
-                                shade(Color::rgb(0.55, 0.40, 0.18), light),
+                                Rect::new(sx + TILE * 0.6, sy, TILE * 0.12, TILE),
+                                shade(Color::rgb(0.55, 0.35, 0.16), light),
                             );
+                            for k in 0..3 {
+                                let ry = sy + 4.0 + k as f32 * (TILE / 3.0);
+                                draw.fill_rect(
+                                    Rect::new(sx + TILE * 0.28, ry, TILE * 0.44, 3.0),
+                                    shade(Color::rgb(0.7, 0.48, 0.22), light),
+                                );
+                            }
+                        } else {
+                            draw.fill_rect(
+                                Rect::new(sx + TILE * 0.42, sy, TILE * 0.16, TILE),
+                                shade(Color::rgb(0.72, 0.55, 0.28), light),
+                            );
+                            for k in 0..4 {
+                                let ry = sy + 2.0 + k as f32 * (TILE / 4.0);
+                                draw.fill_rect(
+                                    Rect::new(sx + TILE * 0.34, ry, TILE * 0.32, 2.0),
+                                    shade(Color::rgb(0.55, 0.40, 0.18), light),
+                                );
+                            }
                         }
-                    } else if id == BlockId::PLATFORM {
+                    } else if id.is_platform() {
                         draw.fill_rect(
                             Rect::new(sx, sy + TILE * 0.55, TILE, TILE * 0.35),
                             shade(Color::rgb(0.62, 0.4, 0.2), light),
@@ -896,11 +1027,22 @@ impl TerrariaApp {
                             shade(Color::rgb(0.8, 0.55, 0.3), light),
                         );
                     } else {
-                        draw.fill_rect(Rect::new(sx, sy, tile_px, tile_px), shade(color, light));
+                        let (slope, half) = world.shape(tx, ty);
+                        let tint = shade(color, light);
+                        for (dest, _) in shaped_tile_quads(
+                            sx,
+                            sy,
+                            tile_px,
+                            Rect::new(0.0, 0.0, 1.0, 1.0),
+                            slope,
+                            half,
+                        ) {
+                            draw.fill_rect(dest, tint);
+                        }
                     }
                 }
 
-                if id == BlockId::TORCH && !drawn_atlas {
+                if id.emits_light() && id.light_radius() >= 8 && !drawn_atlas {
                     let flicker = 0.75 + 0.25 * (self.day_t * 11.0 + tx as f32).sin();
                     draw.fill_rect(
                         Rect::new(sx + TILE * 0.42, sy + TILE * 0.35, TILE * 0.16, TILE * 0.5),
@@ -911,16 +1053,9 @@ impl TerrariaApp {
                         Color::rgba(1.0, 0.7, 0.25, 0.55 + 0.35 * flicker),
                     );
                 }
-                if matches!(
-                    id,
-                    BlockId::TORCH
-                        | BlockId::FURNACE
-                        | BlockId::CHEST
-                        | BlockId::BED
-                        | BlockId::WORKBENCH
-                ) {
+                if id.interact().is_some() || id.emits_light() {
                     let ptx =
-                        wrap_tx(((player.x + crate::player::HIT_W * 0.5) / TILE).floor() as i32);
+                        world.wrap_tx(((player.x + crate::player::HIT_W * 0.5) / TILE).floor() as i32);
                     let pty = ((player.y + crate::player::HIT_H * 0.5) / TILE).floor() as i32;
                     let dx = wrap_delta_x(ptx as f32 * TILE, tx as f32 * TILE).abs() / TILE;
                     let dy = (pty - ty).abs() as f32;
@@ -961,13 +1096,18 @@ impl TerrariaApp {
         // 液体前层：水面高光与落水条纹，盖在物块边缘上，仍在实体之前。
         for ty in y0..=y1 {
             for tx in x0..=x1 {
-                if world.get(tx, ty) != BlockId::WATER {
+                let id = world.get(tx, ty);
+                if id != BlockId::WATER && id != BlockId::LAVA {
                     continue;
                 }
                 let light = lmap.sample(tx, ty);
                 let sx = screen_of(tx as f32 * TILE, self.cam_x);
                 let sy = screen_of(ty as f32 * TILE, self.cam_y);
-                self.draw_water_front(draw, world, tx, ty, sx, sy, light);
+                if id == BlockId::LAVA {
+                    self.draw_lava_front(draw, world, tx, ty, sx, sy, light);
+                } else {
+                    self.draw_water_front(draw, world, tx, ty, sx, sy, light);
+                }
             }
         }
 
@@ -991,22 +1131,8 @@ impl TerrariaApp {
             let ty = (d.y / TILE).floor() as i32;
             let amb = lmap.sample(tx, ty);
             let light = amb;
-            let c = match d.item {
-                ItemId::DIRT => Color::rgb(0.55, 0.38, 0.22),
-                ItemId::STONE => Color::rgb(0.55, 0.58, 0.62),
-                ItemId::WOOD => Color::rgb(0.7, 0.48, 0.25),
-                ItemId::WORKBENCH => Color::rgb(0.8, 0.55, 0.3),
-                ItemId::SAPLING => Color::rgb(0.4, 0.85, 0.35),
-                ItemId::WOOD_PICK | ItemId::STONE_PICK => Color::rgb(0.7, 0.7, 0.75),
-                ItemId::WOOD_SWORD => Color::rgb(0.85, 0.75, 0.4),
-                ItemId::TORCH => Color::rgb(1.0, 0.7, 0.25),
-                ItemId::GEL => Color::rgb(0.75, 0.35, 0.85),
-                ItemId::PLATFORM => Color::rgb(0.7, 0.48, 0.25),
-                ItemId::CHEST => Color::rgb(0.85, 0.6, 0.28),
-                ItemId::LADDER => Color::rgb(0.65, 0.42, 0.2),
-                ItemId::WOOD_ARMOR => Color::rgb(0.55, 0.4, 0.25),
-                _ => Color::rgb(1.0, 1.0, 0.4),
-            };
+            let c = d.item.color();
+            let c = Color::rgb(c[0], c[1], c[2]);
             draw.fill_rect(Rect::new(sx, sy, 8.0, 8.0), shade(c, light));
             draw.fill_rect(
                 Rect::new(sx + 1.0, sy + 1.0, 6.0, 2.0),
@@ -1065,7 +1191,7 @@ impl TerrariaApp {
 
         // 后期叠层：盖住世界与角色，不盖 HUD。
         {
-            let ptx = wrap_tx(((player.x + crate::player::HIT_W * 0.5) / TILE).floor() as i32);
+            let ptx = world.wrap_tx(((player.x + crate::player::HIT_W * 0.5) / TILE).floor() as i32);
             let pty = (player.y / TILE).floor() as i32;
             let depth = (world.surface_at(ptx) - pty).max(0) as f32;
             let cave = ((depth - 4.0) / 18.0).clamp(0.0, 1.0);
@@ -1200,6 +1326,67 @@ impl TerrariaApp {
             draw.fill_rect(
                 Rect::new(sx + TILE * 0.58, sy, TILE * 0.1, TILE),
                 Color::rgba(0.55, 0.78, 0.98, 0.1 + 0.08 * pulse),
+            );
+        }
+    }
+
+    fn draw_lava_body(
+        &self,
+        draw: &mut DrawList,
+        world: &World,
+        tx: i32,
+        ty: i32,
+        sx: f32,
+        sy: f32,
+        light: LightSample,
+    ) {
+        let lv = world.fluid_level(tx, ty);
+        let fill = lv.fill_ratio().clamp(0.08, 1.0);
+        let tile_px = screen_len(TILE);
+        let h = tile_px * fill;
+        let top = sy + tile_px - h;
+        let body = shade(
+            Color::rgba(
+                crate::palette::LAVA.base.r,
+                crate::palette::LAVA.base.g,
+                crate::palette::LAVA.base.b,
+                0.82,
+            ),
+            light.max_with(0.55),
+        );
+        draw.fill_rect(Rect::new(sx, top, tile_px, h), body);
+        if world.get(tx, ty - 1) == BlockId::LAVA {
+            draw.fill_rect(
+                Rect::new(sx, sy, tile_px, tile_px),
+                shade(crate::palette::LAVA.shade, light.max_with(0.5)),
+            );
+        }
+    }
+
+    fn draw_lava_front(
+        &self,
+        draw: &mut DrawList,
+        world: &World,
+        tx: i32,
+        ty: i32,
+        sx: f32,
+        sy: f32,
+        light: LightSample,
+    ) {
+        let lv = world.fluid_level(tx, ty);
+        let fill = lv.fill_ratio().clamp(0.08, 1.0);
+        let tile_px = screen_len(TILE);
+        let h = tile_px * fill;
+        let top = sy + tile_px - h;
+        if world.get(tx, ty - 1) != BlockId::LAVA {
+            let glow = (self.day_t * 5.0 + tx as f32 * 0.9 + ty as f32 * 0.4).sin();
+            let hl = crate::palette::LAVA.highlight;
+            draw.fill_rect(
+                Rect::new(sx, top, TILE, 2.0f32.max(h.min(3.0))),
+                shade(
+                    Color::rgba(hl.r, hl.g + 0.08 * glow, hl.b, 0.55 + 0.15 * glow),
+                    light.max_with(0.6),
+                ),
             );
         }
     }
