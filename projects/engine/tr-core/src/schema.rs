@@ -38,6 +38,8 @@ pub fn block_def_from_schema(path: &ContentPath, block: &TerrariaBlock) -> Block
         framed_terrain: false,
         house_space: false,
         house_furniture: false,
+        interact: None,
+        door_role: None,
     }
 }
 

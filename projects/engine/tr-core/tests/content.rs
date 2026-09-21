@@ -29,6 +29,8 @@ fn register_block_and_faces() {
             framed_terrain: false,
             house_space: false,
             house_furniture: false,
+            interact: None,
+            door_role: None,
         },
     )
     .unwrap();

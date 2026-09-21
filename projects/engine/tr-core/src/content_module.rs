@@ -146,6 +146,8 @@ impl ContentRegistry {
                 framed_terrain: false,
                 house_space: false,
                 house_furniture: false,
+                interact: None,
+                door_role: None,
             },
         }
     }
@@ -226,6 +228,24 @@ impl TileRegistration<'_> {
     /// 是否满足房屋家具要求。
     pub fn house_furniture(mut self, value: bool) -> Self {
         self.def.house_furniture = value;
+        self
+    }
+
+    /// 显示色 RGBA。
+    pub fn color(mut self, rgba: [f32; 4]) -> Self {
+        self.def.color = rgba;
+        self
+    }
+
+    /// 玩家交互种类。
+    pub fn interact(mut self, kind: crate::InteractKind) -> Self {
+        self.def.interact = Some(kind);
+        self
+    }
+
+    /// 门角色与配对目标。
+    pub fn door_role(mut self, role: crate::DoorRole) -> Self {
+        self.def.door_role = Some(role);
         self
     }
 
@@ -401,6 +421,12 @@ impl ItemRegistration<'_> {
 
     pub fn weapon(mut self, stats: WeaponStats) -> Self {
         self.def.weapon = Some(stats);
+        self
+    }
+
+    /// 物品色板 RGB。
+    pub fn color(mut self, rgb: [f32; 3]) -> Self {
+        self.def.color = rgb;
         self
     }
 

@@ -149,6 +149,40 @@ pub struct BlockDef {
     pub house_space: bool,
     /// 是否满足房屋家具要求。
     pub house_furniture: bool,
+    /// 玩家交互种类。
+    pub interact: Option<InteractKind>,
+    /// 门开关角色（含配对目标）。
+    pub door_role: Option<DoorRole>,
+}
+
+/// 物块交互语义（玩法只认此枚举，不认具体 `BlockId`）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InteractKind {
+    /// 容器。
+    Chest,
+    /// 告示牌。
+    Sign,
+    /// 门。
+    Door,
+    /// 床（休息 / 重生点）。
+    Bed,
+    /// 制作站。
+    CraftStation(crate::RecipeStation),
+}
+
+/// 门的开合角色与配对目标。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DoorRole {
+    /// 关着的门；`opens_to` 为打开后的类型。
+    Closed {
+        /// 打开后变成的物块。
+        opens_to: BlockId,
+    },
+    /// 开着的门；`closes_to` 为关上后的类型。
+    Open {
+        /// 关上后变成的物块。
+        closes_to: BlockId,
+    },
 }
 
 impl BlockDef {
@@ -328,9 +362,9 @@ impl ContentRegistry {
         self.block(id).cloned().unwrap_or_else(|| BlockDef {
             key: format!("unknown:{}", id.0),
             name: "未登记".into(),
-            // 未登记不是默认实心。查询方应视为 Unsupported。
-            solid: false,
-            blocks_motion: false,
+            // 物理安全默认实心；不可挖、无贴图推断（品红诊断色）。
+            solid: true,
+            blocks_motion: true,
             ladder: false,
             replaceable: false,
             max_hp: 0,
@@ -350,6 +384,8 @@ impl ContentRegistry {
             framed_terrain: false,
             house_space: false,
             house_furniture: false,
+            interact: None,
+            door_role: None,
         })
     }
 
