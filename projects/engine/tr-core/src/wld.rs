@@ -85,6 +85,45 @@ impl WldFileHeader {
         }
         Ok(off as usize)
     }
+
+    /// 箱子段起始偏移。分区表第 3 项（下标 2）。
+    pub fn chest_section_offset(&self) -> Result<usize, WldError> {
+        let off = self
+            .section_pointers
+            .get(2)
+            .copied()
+            .ok_or(WldError::BadSection)?;
+        if off < 0 {
+            return Err(WldError::BadSection);
+        }
+        Ok(off as usize)
+    }
+
+    /// NPC 段起始偏移。分区表第 5 项（下标 4）。
+    pub fn npc_section_offset(&self) -> Result<usize, WldError> {
+        let off = self
+            .section_pointers
+            .get(4)
+            .copied()
+            .ok_or(WldError::BadSection)?;
+        if off < 0 {
+            return Err(WldError::BadSection);
+        }
+        Ok(off as usize)
+    }
+
+    /// 告示牌段起始偏移。分区表第 4 项（下标 3）。
+    pub fn sign_section_offset(&self) -> Result<usize, WldError> {
+        let off = self
+            .section_pointers
+            .get(3)
+            .copied()
+            .ok_or(WldError::BadSection)?;
+        if off < 0 {
+            return Err(WldError::BadSection);
+        }
+        Ok(off as usize)
+    }
 }
 
 /// 1.4.5 种子开关（属性前缀内）。
@@ -145,6 +184,10 @@ pub struct WldProperties {
     pub ground_level: f64,
     /// 岩石层高。
     pub rock_level: f64,
+    /// 当前时刻（正版 `Main.time`，约 `0..=54000`）。
+    pub time: f64,
+    /// 是否白天（正版 `Main.dayTime`）。
+    pub day_time: bool,
     /// 是否猩红（否则为腐化侧）。
     pub crimson: bool,
 }
@@ -270,6 +313,10 @@ impl<'a> Rd<'a> {
 
     fn f64(&mut self) -> Result<f64, WldError> {
         Ok(f64::from_le_bytes(self.u64()?.to_le_bytes()))
+    }
+
+    fn f32(&mut self) -> Result<f32, WldError> {
+        Ok(f32::from_bits(self.u32()?))
     }
 
     fn net_i32(&mut self) -> Result<i32, WldError> {
@@ -409,8 +456,8 @@ pub fn read_world_properties(
     let spawn_y = r.i32()?;
     let ground_level = r.f64()?;
     let rock_level = r.f64()?;
-    let _time = r.f64()?;
-    let _day = r.bool()?;
+    let time = r.f64()?;
+    let day_time = r.bool()?;
     let _moon_phase = r.i32()?;
     let _blood = r.bool()?;
     let _eclipse = r.bool()?;
@@ -435,6 +482,8 @@ pub fn read_world_properties(
             spawn_y,
             ground_level,
             rock_level,
+            time,
+            day_time,
             crimson,
         },
         r.i,
@@ -588,6 +637,185 @@ pub fn read_tiles(
     Ok(out)
 }
 
+/// 箱子段一格物品。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WldChestItem {
+    /// 正版 `Item.netID`。
+    pub net_id: i32,
+    /// 堆叠。
+    pub stack: i16,
+    /// 词缀。
+    pub prefix: u8,
+}
+
+/// `.wld` 箱子。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WldChest {
+    /// 格坐标 X（通常为箱子左上）。
+    pub x: i16,
+    /// 格坐标 Y。
+    pub y: i16,
+    /// 箱子名（可空）。
+    pub name: String,
+    /// 非空槽。
+    pub items: Vec<WldChestItem>,
+}
+
+/// `.wld` 告示牌。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WldSign {
+    /// 告示牌文字。
+    pub text: String,
+    /// 格坐标 X。
+    pub x: i32,
+    /// 格坐标 Y。
+    pub y: i32,
+}
+
+/// 读取箱子段。失败时返回空（不拖垮进档）。
+pub fn read_chests(bytes: &[u8], version: u32) -> Result<Vec<WldChest>, WldError> {
+    if version < 269 {
+        return Err(WldError::UnsupportedVersion(version));
+    }
+    let mut r = Rd::new(bytes);
+    let count = r.i16()?;
+    if count < 0 {
+        return Err(WldError::BadSection);
+    }
+    let max_items = r.i16()?;
+    if max_items <= 0 || max_items > 100 {
+        return Err(WldError::BadSection);
+    }
+    let mut out = Vec::with_capacity(count as usize);
+    for _ in 0..count {
+        let x = r.i16()?;
+        let y = r.i16()?;
+        let name = r.net_string().unwrap_or_default();
+        let mut items = Vec::new();
+        for _ in 0..max_items {
+            let stack = r.i16()?;
+            if stack > 0 {
+                let net_id = r.i32()?;
+                let prefix = r.u8()?;
+                items.push(WldChestItem {
+                    net_id,
+                    stack,
+                    prefix,
+                });
+            }
+        }
+        out.push(WldChest { x, y, name, items });
+    }
+    Ok(out)
+}
+
+/// 读取告示牌段。
+pub fn read_signs(bytes: &[u8], version: u32) -> Result<Vec<WldSign>, WldError> {
+    if version < 269 {
+        return Err(WldError::UnsupportedVersion(version));
+    }
+    let mut r = Rd::new(bytes);
+    let count = r.i16()?;
+    if count < 0 || count > 10_000 {
+        return Err(WldError::BadSection);
+    }
+    let mut out = Vec::with_capacity(count as usize);
+    for _ in 0..count {
+        let text = r.net_string().unwrap_or_default();
+        let x = r.i32()?;
+        let y = r.i32()?;
+        out.push(WldSign { text, x, y });
+    }
+    Ok(out)
+}
+
+/// `.wld` 城镇 NPC（NPC 段）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct WldTownNpc {
+    /// 正版 `NPCID` / `netID`。
+    pub net_id: i32,
+    /// 显示名。
+    pub name: String,
+    /// 世界像素坐标（命中盒左上，与正版一致）。
+    pub x: f32,
+    /// 世界像素 Y。
+    pub y: f32,
+    /// 无家可归。
+    pub homeless: bool,
+    /// 住房格 X（无家可归时仍写入文件）。
+    pub home_x: i32,
+    /// 住房格 Y。
+    pub home_y: i32,
+    /// 是否闪烁形态。
+    pub shimmered: bool,
+}
+
+/// 读取 NPC 段中的城镇 NPC。柱状敌怪记录会被跳过。
+pub fn read_town_npcs(bytes: &[u8], version: u32) -> Result<Vec<WldTownNpc>, WldError> {
+    if version < 269 {
+        return Err(WldError::UnsupportedVersion(version));
+    }
+    let mut r = Rd::new(bytes);
+    let mut shimmered = Vec::new();
+    if version > 268 {
+        let n = r.i32()?;
+        if n < 0 || n > 10_000 {
+            return Err(WldError::BadSection);
+        }
+        shimmered.reserve(n as usize);
+        for _ in 0..n {
+            shimmered.push(r.i32()?);
+        }
+    }
+    let mut out = Vec::new();
+    loop {
+        if !r.bool()? {
+            break;
+        }
+        let net_id = r.i32()?;
+        let name = r.net_string().unwrap_or_default();
+        let x = r.f32()?;
+        let y = r.f32()?;
+        let homeless = r.bool()?;
+        let home_x = r.i32()?;
+        let home_y = r.i32()?;
+        if version >= 225 && r.bool()? {
+            let _variation = r.i32()?;
+        }
+        if version >= 315 {
+            let _homeless_despawn = r.bool()?;
+        }
+        let is_shimmered = shimmered.iter().any(|&id| id == net_id);
+        out.push(WldTownNpc {
+            net_id,
+            name,
+            x,
+            y,
+            homeless,
+            home_x,
+            home_y,
+            shimmered: is_shimmered,
+        });
+    }
+    // 天界柱等：bool + id + x + y，读完即丢。
+    while r.bool()? {
+        let _id = r.i32()?;
+        let _x = r.f32()?;
+        let _y = r.f32()?;
+    }
+    Ok(out)
+}
+
+/// 把正版 `time` / `dayTime` 映到玩法 `day_t`（`0..180` 循环）。
+pub fn day_t_from_wld(time: f64, day_time: bool) -> f32 {
+    let t = (time / 54_000.0).clamp(0.0, 1.0) as f32;
+    if day_time {
+        t * 90.0
+    } else {
+        90.0 + t * 90.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -611,6 +839,9 @@ mod tests {
         push_u64(buf, v as u64);
     }
     fn push_f64(buf: &mut Vec<u8>, v: f64) {
+        buf.extend_from_slice(&v.to_le_bytes());
+    }
+    fn push_f32(buf: &mut Vec<u8>, v: f32) {
         buf.extend_from_slice(&v.to_le_bytes());
     }
     fn push_str(buf: &mut Vec<u8>, s: &str) {
@@ -696,6 +927,8 @@ mod tests {
         assert_eq!(props.spawn_y, 320);
         assert!((props.ground_level - 380.5).abs() < 1e-9);
         assert!((props.rock_level - 900.0).abs() < 1e-9);
+        assert!((props.time - 0.0).abs() < 1e-9);
+        assert!(props.day_time);
         assert!(props.crimson);
         assert!(!props.seeds.drunk);
     }
@@ -733,5 +966,47 @@ mod tests {
         let cells = read_tiles(&buf, 326, 1, 1, &[false]).unwrap();
         assert_eq!(cells[0].liquid_kind, LiquidKind::Water);
         assert_eq!(cells[0].liquid_amount, 200);
+    }
+
+    #[test]
+    fn reads_town_npc_section() {
+        let mut buf = Vec::new();
+        // shimmered ids: [22]
+        push_i32(&mut buf, 1);
+        push_i32(&mut buf, 22);
+        // one town NPC
+        buf.push(1);
+        push_i32(&mut buf, 22);
+        push_str(&mut buf, "Andrew");
+        push_f32(&mut buf, 1600.0);
+        push_f32(&mut buf, 320.0);
+        buf.push(0); // not homeless
+        push_i32(&mut buf, 100);
+        push_i32(&mut buf, 20);
+        buf.push(1); // has variation
+        push_i32(&mut buf, 0);
+        buf.push(0); // homelessDespawn
+        buf.push(0); // end town NPCs
+        buf.push(0); // end pillars
+        let npcs = read_town_npcs(&buf, WORLD_VERSION_1_4_5_8).unwrap();
+        assert_eq!(npcs.len(), 1);
+        assert_eq!(npcs[0].net_id, 22);
+        assert_eq!(npcs[0].name, "Andrew");
+        assert!((npcs[0].x - 1600.0).abs() < 0.01);
+        assert!(!npcs[0].homeless);
+        assert!(npcs[0].shimmered);
+    }
+
+    #[test]
+    fn reads_sign_section() {
+        let mut buf = Vec::new();
+        push_i16(&mut buf, 1);
+        push_str(&mut buf, "Hello");
+        push_i32(&mut buf, 42);
+        push_i32(&mut buf, 7);
+        let signs = read_signs(&buf, WORLD_VERSION_1_4_5_8).unwrap();
+        assert_eq!(signs.len(), 1);
+        assert_eq!(signs[0].text, "Hello");
+        assert_eq!((signs[0].x, signs[0].y), (42, 7));
     }
 }
