@@ -3,12 +3,16 @@
 //! 按文件原始尺寸分配 [`World`] 网格。邻接帧只在出生点附近与镜头视口惰性
 //! `stamp_region`，禁止进档时全图扫帧（大世界会卡死主线程）。
 
+
+use tr_content::queries::{BlockQueries, ItemQueries, WallQueries};
+
 use std::path::Path;
 
-use tr_core::{
-    BlockId, FluidLevel, ItemId, LiquidKind, SlopeKind, WallId, WldCell, WldProperties,
-    WldTownNpc, day_t_from_wld, read_chests, read_file_header, read_signs, read_tiles,
-    read_town_npcs, read_world_properties,
+use tr_types::{BlockId, ItemId, LiquidKind, SlopeKind, WallId};
+use crate::fluid::FluidLevel;
+use crate::wld::{
+    WldCell, WldProperties, WldTownNpc, day_t_from_wld, read_chests, read_file_header, read_signs,
+    read_tiles, read_town_npcs, read_world_properties,
 };
 
 use crate::world::World;
@@ -106,7 +110,7 @@ fn load_world_from_wld_bytes(
         sy + LOAD_STAMP_PAD,
     );
     for tx in (sx - LOAD_STAMP_PAD).max(0)..=(sx + LOAD_STAMP_PAD).min(world.width() - 1) {
-        crate::trees::stamp_column(&mut world, tx);
+        crate::tree_frame::stamp_column(&mut world, tx);
     }
 
     let mut chest_n = 0usize;
@@ -271,47 +275,3 @@ fn apply_cell(world: &mut World, x: i32, y: i32, cell: WldCell, frame_important:
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::session::GameSession;
-
-    #[test]
-    fn loads_selected_user_wld_when_present() {
-        let mut session = GameSession::default();
-        if session.refresh_worlds().is_err() || session.worlds.is_empty() {
-            return;
-        }
-        session.selected_world = Some(0);
-        let path = &session.worlds[0].path;
-        let loaded = load_world_from_wld(path).expect("应能读入正版 .wld");
-        let world = &loaded.world;
-        let props = &loaded.props;
-        assert!(world.height() >= 1000, "全图高度应含地狱层，得到 {}", world.height());
-        assert_eq!(world.width(), props.tiles_wide);
-        assert_eq!(world.height(), props.tiles_high);
-        assert!(world.spawn_tx >= 0 && world.spawn_tx < world.width());
-        let mut solid = 0;
-        let mut deep_solid = 0;
-        let hell_y = (world.height() as f32 * 0.9) as i32;
-        for y in 0..world.height() {
-            for x in 0..world.width() {
-                let id = world.get(x, y);
-                if id != BlockId::AIR && !id.is_fluid() {
-                    solid += 1;
-                    if y >= hell_y {
-                        deep_solid += 1;
-                    }
-                }
-            }
-        }
-        assert!(solid > 100, "全图应有实心物块，得到 {solid}");
-        assert!(
-            deep_solid > 0,
-            "近底部应有物块（地狱可达），hell_y={hell_y} deep={deep_solid}"
-        );
-        // 箱子 / NPC 段：有则应能解析（空世界可无）。
-        let _ = world.chests.len();
-        let _ = loaded.town_npcs.len();
-    }
-}

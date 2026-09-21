@@ -1,7 +1,8 @@
 //! 视口光照图：天空柱 + 人造光源 BFS，RGB 通道各自传播（彩色光照）。
 
 use std::collections::VecDeque;
-use tr_core::BlockId;
+use tr_content::queries::BlockQueries;
+use tr_types::BlockId;
 
 use crate::world::World;
 
@@ -224,10 +225,9 @@ fn sky_tint(dayness: f32) -> (f32, f32, f32) {
 }
 
 fn emitter_rgb(id: BlockId) -> (f32, f32, f32, f32) {
-    use crate::palette::{GLOW_DEFAULT, GLOW_FURNACE, GLOW_TORCH};
-    match id {
-        BlockId::TORCH => (1.0, GLOW_TORCH.r, GLOW_TORCH.g, GLOW_TORCH.b),
-        BlockId::FURNACE => (0.92, GLOW_FURNACE.r, GLOW_FURNACE.g, GLOW_FURNACE.b),
-        _ => (0.75, GLOW_DEFAULT.r, GLOW_DEFAULT.g, GLOW_DEFAULT.b),
+        match id {
+        BlockId::TORCH => (1.0, 1.0, 0.72, 0.32),
+        BlockId::FURNACE => (0.92, 1.0, 0.45, 0.18),
+        _ => (0.75, 1.0, 0.85, 0.55),
     }
 }

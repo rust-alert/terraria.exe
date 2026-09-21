@@ -3,7 +3,8 @@
 //! 室内格与家具资格由物块登记上的 `house_space` / `house_furniture` 提供。
 //! 带 `DoorRole` 的物块算封闭边界（合法入口），洪水不会穿出门洞。
 
-use tr_core::{BlockId, WallId};
+use tr_content::queries::{BlockQueries, WallQueries};
+use tr_types::{BlockId, NpcId, WallId};
 
 use crate::world::World;
 
@@ -217,7 +218,7 @@ fn pick_stand(world: &World, tiles: &[(i32, i32)]) -> Option<(i32, i32)> {
 pub struct HouseSlot {
     pub stand: (i32, i32),
     pub tiles: Vec<(i32, i32)>,
-    pub occupied: Option<crate::npc::TownKind>,
+    pub occupied: Option<NpcId>,
 }
 
 impl HouseSlot {

@@ -3,8 +3,12 @@
 //! 正版 `Tiles_N` 画面 16、步长 18。规则来源：https://seancode.com/terrafirma/uvs.html
 //! （与 TerraFirma `uvRules`、TEdit `BlendRules` base 区一致）。绘制只消费已写入的帧。
 
+
+use tr_content::queries::{BlockQueries, ItemQueries, WallQueries};
+
 use spark_core::Rect;
-use tr_core::{BlockId, WallId, try_content, try_tile_sets};
+use tr_content::{try_content, try_tile_sets};
+use tr_types::{BlockId, WallId};
 
 use crate::world::World;
 
@@ -304,7 +308,7 @@ mod tests {
 
     #[test]
     fn fully_surrounded_dirt_gets_center_variant() {
-        crate::content_boot::register_play_content();
+        tr_content::register_play_content();
         let mut world = World::generate(4);
         // 找一块四周都是泥土族的格。
         let mut found = false;

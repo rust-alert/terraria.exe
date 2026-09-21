@@ -3,8 +3,13 @@
 //! 坐标：`y = 0` 为世界顶（天空），`y` 增大向地心。
 //! 有限边界（不回环）。逻辑格固定 16 像素。屏幕 2× 只走 [`DISPLAY_SCALE`]，不写进 `TILE`。
 
+
+use tr_content::queries::{BlockQueries, ItemQueries, WallQueries};
+
 use std::collections::HashMap;
-use tr_core::{BiomeId, BlockId, FluidLevel, ItemId, WallId, biome_at};
+use tr_types::{BlockId, ItemId, WallId};
+use crate::biome::{BiomeId, biome_at};
+use crate::fluid::FluidLevel;
 
 /// 约小世界规模宽度的 1/10，兼顾可玩宽度与生成耗时。
 pub const WORLD_W: i32 = 420;
@@ -110,7 +115,7 @@ pub struct World {
     /// 背景墙帧。与前景帧分开，同一格可以同时有墙和方块。
     wall_frames: HashMap<(i32, i32), (i16, i16)>,
     /// 斜坡 / 半砖（仅非默认时写入）。
-    shapes: HashMap<(i32, i32), (tr_core::SlopeKind, bool)>,
+    shapes: HashMap<(i32, i32), (tr_types::SlopeKind, bool)>,
     /// 世界属性级地表基准。
     pub surface_level: i32,
     /// 世界属性级岩石层基准。
@@ -171,7 +176,7 @@ impl World {
         width: i32,
         height: i32,
     ) -> Self {
-        crate::content_boot::register_play_content();
+        tr_content::register_play_content();
         let n = (width * height) as usize;
         Self {
             seed,
@@ -207,7 +212,7 @@ impl World {
     }
 
     pub fn generate(seed: u64) -> Self {
-        crate::content_boot::register_play_content();
+        tr_content::register_play_content();
         let n = (WORLD_W * WORLD_H) as usize;
         let mut w = Self {
             seed,
@@ -264,7 +269,7 @@ impl World {
 
         crate::tile_frame::stamp_terrain_all(&mut w);
         crate::tile_frame::stamp_walls_all(&mut w);
-        crate::trees::stamp_frames(&mut w);
+        crate::tree_frame::stamp_frames(&mut w);
         w
     }
 
@@ -528,7 +533,7 @@ impl World {
             }
             self.set(tx, y, BlockId::TREE);
         }
-        crate::trees::stamp_column(self, tx);
+        crate::tree_frame::stamp_column(self, tx);
     }
 
     /// 树苗是否可种在 `(tx,ty)`：格为空/可覆盖，下方为草皮，上方净空。
@@ -623,22 +628,22 @@ impl World {
     }
 
     /// 写入斜坡 / 半砖。默认实心不占表。
-    pub fn set_shape(&mut self, x: i32, y: i32, slope: tr_core::SlopeKind, half: bool) {
+    pub fn set_shape(&mut self, x: i32, y: i32, slope: tr_types::SlopeKind, half: bool) {
         if !self.in_bounds(x, y) {
             return;
         }
-        if slope == tr_core::SlopeKind::None && !half {
+        if slope == tr_types::SlopeKind::None && !half {
             self.shapes.remove(&(x, y));
         } else {
             self.shapes.insert((x, y), (slope, half));
         }
     }
 
-    pub fn shape(&self, x: i32, y: i32) -> (tr_core::SlopeKind, bool) {
+    pub fn shape(&self, x: i32, y: i32) -> (tr_types::SlopeKind, bool) {
         self.shapes
             .get(&(x, y))
             .copied()
-            .unwrap_or((tr_core::SlopeKind::None, false))
+            .unwrap_or((tr_types::SlopeKind::None, false))
     }
 
     /// 世界坐标点是否落在该格固体部分（含斜坡 / 半砖）。
@@ -662,12 +667,12 @@ impl World {
             return ly >= TILE * 0.5;
         }
         match slope {
-            tr_core::SlopeKind::None => true,
+            tr_types::SlopeKind::None => true,
             // 切掉左上：对角线下方为实心。
-            tr_core::SlopeKind::TopLeft => ly >= TILE - lx,
-            tr_core::SlopeKind::TopRight => ly >= lx,
-            tr_core::SlopeKind::BottomLeft => ly <= lx,
-            tr_core::SlopeKind::BottomRight => ly <= TILE - lx,
+            tr_types::SlopeKind::TopLeft => ly >= TILE - lx,
+            tr_types::SlopeKind::TopRight => ly >= lx,
+            tr_types::SlopeKind::BottomLeft => ly <= lx,
+            tr_types::SlopeKind::BottomRight => ly <= TILE - lx,
         }
     }
 
@@ -688,11 +693,11 @@ impl World {
             return Some(by + TILE * 0.5);
         }
         let offset = match slope {
-            tr_core::SlopeKind::None => 0.0,
-            tr_core::SlopeKind::TopLeft => TILE - lx,
-            tr_core::SlopeKind::TopRight => lx,
+            tr_types::SlopeKind::None => 0.0,
+            tr_types::SlopeKind::TopLeft => TILE - lx,
+            tr_types::SlopeKind::TopRight => lx,
             // 下斜主要挡头，顶面仍按满格。
-            tr_core::SlopeKind::BottomLeft | tr_core::SlopeKind::BottomRight => 0.0,
+            tr_types::SlopeKind::BottomLeft | tr_types::SlopeKind::BottomRight => 0.0,
         };
         Some(by + offset)
     }
@@ -889,7 +894,7 @@ impl World {
     }
 
     pub fn near_chest(&self, px: f32, py: f32, pw: f32, ph: f32) -> Option<(i32, i32)> {
-        self.near_interact(px, py, pw, ph, tr_core::InteractKind::Chest)
+        self.near_interact(px, py, pw, ph, tr_content::InteractKind::Chest)
     }
 
     /// 附近告示牌：优先带文字的牌格，否则任意 `InteractKind::Sign`。
@@ -909,7 +914,7 @@ impl World {
                 if self.signs.contains_key(&(x, y)) {
                     return Some((x, y));
                 }
-                if self.get(x, y).interact() == Some(tr_core::InteractKind::Sign)
+                if self.get(x, y).interact() == Some(tr_content::InteractKind::Sign)
                     && fallback.is_none()
                 {
                     fallback = Some((x, y));
@@ -965,7 +970,7 @@ impl World {
             return None;
         }
         let role = self.get(x, y).door_role()?;
-        let opening = matches!(role, tr_core::DoorRole::Closed { .. });
+        let opening = matches!(role, tr_content::DoorRole::Closed { .. });
         // 向上找到门顶。
         let mut y0 = y;
         while y0 > 0 && Self::is_door_tile(self.get(x, y0 - 1)) {
@@ -980,8 +985,8 @@ impl World {
                 continue;
             };
             let target = match r {
-                tr_core::DoorRole::Closed { opens_to } => opens_to,
-                tr_core::DoorRole::Open { closes_to } => closes_to,
+                tr_content::DoorRole::Closed { opens_to } => opens_to,
+                tr_content::DoorRole::Open { closes_to } => closes_to,
             };
             self.set_id_keep_frame(x, ty, target);
         }
@@ -1174,15 +1179,15 @@ impl World {
 
     /// 玩家附近是否有工作台（制作站）。
     pub fn near_workbench(&self, px: f32, py: f32, pw: f32, ph: f32) -> bool {
-        self.near_craft_station(px, py, pw, ph, tr_core::RecipeStation::Workbench)
+        self.near_craft_station(px, py, pw, ph, tr_content::RecipeStation::Workbench)
     }
 
     pub fn near_furnace(&self, px: f32, py: f32, pw: f32, ph: f32) -> bool {
-        self.near_craft_station(px, py, pw, ph, tr_core::RecipeStation::Furnace)
+        self.near_craft_station(px, py, pw, ph, tr_content::RecipeStation::Furnace)
     }
 
     pub fn near_bed(&self, px: f32, py: f32, pw: f32, ph: f32) -> Option<(i32, i32)> {
-        self.near_interact(px, py, pw, ph, tr_core::InteractKind::Bed)
+        self.near_interact(px, py, pw, ph, tr_content::InteractKind::Bed)
     }
 
     fn near_craft_station(
@@ -1191,14 +1196,14 @@ impl World {
         py: f32,
         pw: f32,
         ph: f32,
-        station: tr_core::RecipeStation,
+        station: tr_content::RecipeStation,
     ) -> bool {
         self.near_interact(
             px,
             py,
             pw,
             ph,
-            tr_core::InteractKind::CraftStation(station),
+            tr_content::InteractKind::CraftStation(station),
         )
         .is_some()
     }
@@ -1209,7 +1214,7 @@ impl World {
         py: f32,
         pw: f32,
         ph: f32,
-        kind: tr_core::InteractKind,
+        kind: tr_content::InteractKind,
     ) -> Option<(i32, i32)> {
         let cx = px + pw * 0.5;
         let cy = py + ph * 0.5;
@@ -1258,7 +1263,7 @@ impl World {
                 if id == BlockId::AIR || id.is_fluid() {
                     continue;
                 }
-                match tr_core::biome_tile_vote(id.0) {
+                match crate::biome::biome_tile_vote(id.0) {
                     Some(BiomeId::Desert) => desert += 1,
                     Some(BiomeId::Tundra) => tundra += 1,
                     Some(BiomeId::Jungle) => jungle += 1,
@@ -1476,7 +1481,7 @@ impl World {
         self.promote_living_trees();
         self.frames.clear();
         crate::tile_frame::stamp_terrain_all(self);
-        crate::trees::stamp_frames(self);
+        crate::tree_frame::stamp_frames(self);
         for y in 0..self.height {
             for x in 0..self.width {
                 if self.get(x, y) == BlockId::SAPLING {
@@ -1642,12 +1647,12 @@ mod tests {
         assert!(ItemId::CLOUD_BOTTLE.is_accessory());
         assert!(!ItemId::WOOD.is_accessory());
         assert_eq!(
-            tr_core::NpcId::BLUE_SLIME.texture_file(),
+            tr_types::NpcId::BLUE_SLIME.texture_file(),
             Some(1),
             "须对齐正版 NPCID.BlueSlime 贴图号"
         );
-        assert_eq!(tr_core::NpcId::GUIDE.texture_file(), Some(22));
-        assert_eq!(tr_core::NpcId::GUIDE.label(), "向导");
+        assert_eq!(tr_types::NpcId::GUIDE.texture_file(), Some(22));
+        assert_eq!(tr_types::NpcId::GUIDE.label(), "向导");
         assert_eq!(ItemId::WOOD_SWORD.weapon().map(|w| w.damage), Some(18.0));
         assert_eq!(ItemId::WOOD_BOW.weapon().map(|w| w.ammo), Some(Some(ItemId::WOOD_ARROW)));
         assert_eq!(ItemId::WOOD.label(), "木材");
@@ -1772,7 +1777,7 @@ mod tests {
 
     #[test]
     fn terrain_stamps_neighbor_frames() {
-        crate::content_boot::register_play_content();
+        tr_content::register_play_content();
         let world = World::generate(4);
         let mut dirt = 0;
         let mut framed = 0;
@@ -1803,13 +1808,13 @@ mod tests {
 
     #[test]
     fn walls_stamp_neighbor_frames() {
-        crate::content_boot::register_play_content();
+        tr_content::register_play_content();
         let world = World::generate(5);
         let mut walls = 0;
         let mut framed = 0;
         for y in 0..world.height() {
             for x in 0..world.width() {
-                if world.get_wall(x, y) == tr_core::WallId::NONE {
+                if world.get_wall(x, y) == tr_types::WallId::NONE {
                     continue;
                 }
                 walls += 1;

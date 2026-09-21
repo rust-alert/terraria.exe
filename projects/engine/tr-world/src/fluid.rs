@@ -5,7 +5,7 @@
 //!
 //! 目标：改为 `liquid_amount: u8`（`0..=255`）+ `liquid_kind`，由世界事务更新。
 
-/// 过渡期水位（仅 [`crate::BlockId::WATER`]；待替换为完整液量）。
+/// 过渡期水位（仅 [`tr_types::BlockId::WATER`]；待替换为完整液量）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct FluidLevel(pub u8);
 

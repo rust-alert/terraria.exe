@@ -1,0 +1,21 @@
+[package]
+name = "tr-world"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+readme.workspace = true
+description = "Terraria 世界数据与世界规则。不含绘制、输入与窗口"
+keywords = ["terraria", "sandbox"]
+categories = ["game-development"]
+publish = false
+
+[dependencies]
+tr-assets = { workspace = true }
+tr-content = { workspace = true }
+tr-types = { workspace = true }
+spark-core = { workspace = true }
+spark-ecs = { workspace = true }
+aes = "0.8"
+cbc = "0.1"
+tracing = { workspace = true }

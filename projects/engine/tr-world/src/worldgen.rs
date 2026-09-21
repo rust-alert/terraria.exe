@@ -6,7 +6,11 @@
 //! 团块是曼哈顿菱形漫游。步数按小世界 4200×1200 的绝对格数写成，再按当前高度缩短，
 //! 避免短图被长洞穴挖穿。截面强度仍是绝对格数。次数按面积或宽度取整。
 
-use tr_core::{BlockId, FluidLevel, WallId};
+
+use tr_content::queries::{BlockQueries, ItemQueries, WallQueries};
+
+use tr_types::{BlockId, WallId};
+use crate::fluid::FluidLevel;
 
 use crate::world::{WORLD_H, WORLD_W, World};
 

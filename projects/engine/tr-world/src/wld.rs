@@ -6,7 +6,7 @@
 
 use std::fmt;
 
-use crate::{LiquidKind, SlopeKind};
+use tr_types::{LiquidKind, SlopeKind};
 
 /// 1.4.5.0 起的世界文件版本。
 pub const WORLD_VERSION_1_4_5: u32 = 315;
