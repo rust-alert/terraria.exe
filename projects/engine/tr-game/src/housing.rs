@@ -1,19 +1,23 @@
 //! 房屋空间扫描：封闭房间 + 墙 + 光源 + 家具 的最小可玩判定。
 //!
 //! 室内格与家具资格由物块登记上的 `house_space` / `house_furniture` 提供。
-//! 门用平台开口近似。
+//! 带 `DoorRole` 的物块算封闭边界（合法入口），洪水不会穿出门洞。
 
 use tr_core::{BlockId, WallId};
 
-use crate::world::{WORLD_H, WORLD_W, World, x_in_bounds};
+use crate::world::World;
+
+fn is_door(id: BlockId) -> bool {
+    id.door_role().is_some()
+}
 
 /// 室内可通行 / 可计入面积的前景。
 fn is_room_fill(id: BlockId) -> bool {
-    id.house_space()
+    !is_door(id) && id.house_space()
 }
 
 fn is_boundary(id: BlockId) -> bool {
-    id.solid() && !id.is_platform() && !id.house_space()
+    is_door(id) || (id.solid() && !id.is_platform() && !id.house_space())
 }
 
 fn is_furniture(id: BlockId) -> bool {
@@ -73,12 +77,12 @@ pub fn scan_from(world: &World, seed_tx: i32, seed_ty: i32) -> HouseReport {
         tiles: Vec::new(),
         stand: None,
     };
-    if !x_in_bounds(seed_tx) || seed_ty < 0 || seed_ty >= WORLD_H {
+    if !world.x_in_bounds(seed_tx) || seed_ty < 0 || seed_ty >= world.height() {
         return empty;
     }
     if !is_room_fill(world.get(seed_tx, seed_ty)) {
         // 种子在实心上：向下找一格空气再扫。
-        if seed_ty + 1 < WORLD_H && is_room_fill(world.get(seed_tx, seed_ty + 1)) {
+        if seed_ty + 1 < world.height() && is_room_fill(world.get(seed_tx, seed_ty + 1)) {
             return scan_from(world, seed_tx, seed_ty + 1);
         }
         if seed_ty > 0 && is_room_fill(world.get(seed_tx, seed_ty - 1)) {
@@ -90,17 +94,17 @@ pub fn scan_from(world: &World, seed_tx: i32, seed_ty: i32) -> HouseReport {
     const MAX_TILES: usize = 400;
     const MIN_TILES: usize = 30;
 
-    let mut visited = vec![false; (WORLD_W * WORLD_H) as usize];
+    let mut visited = vec![false; (world.width() * world.height()) as usize];
     let mut stack = vec![(seed_tx, seed_ty)];
     let mut tiles = Vec::new();
     let mut open = false;
 
     while let Some((x, y)) = stack.pop() {
-        if !x_in_bounds(x) || y < 0 || y >= WORLD_H {
+        if !world.x_in_bounds(x) || y < 0 || y >= world.height() {
             open = true;
             continue;
         }
-        let idx = (y * WORLD_W + x) as usize;
+        let idx = (y * world.width() + x) as usize;
         if visited[idx] {
             continue;
         }
@@ -249,14 +253,14 @@ impl HouseSlot {
     }
 }
 
-/// 在玩家附近查询房屋资格（只读，不登记）。返回提示与高亮格。
+/// 在玩家附近查询房屋资格；合格则登记并尝试分配入住。
 pub fn query_near(world: &World, px: f32, py: f32) -> (String, Vec<(i32, i32)>) {
     let tx = (px / crate::world::TILE).floor() as i32;
     let ty = (py / crate::world::TILE).floor() as i32;
     let report = scan_from(world, tx, ty);
     let msg = if report.valid() {
         if let Some((sx, sy)) = report.stand {
-            format!("房屋：合格（站立格 {sx},{sy}）· 入住改由住房分配，不再按 H 登记")
+            format!("房屋：合格（站立格 {sx},{sy}）")
         } else {
             "房屋：合格".into()
         }
@@ -264,4 +268,21 @@ pub fn query_near(world: &World, px: f32, py: f32) -> (String, Vec<(i32, i32)>) 
         format!("房屋：{}", report.fail.label())
     };
     (msg, report.tiles)
+}
+
+/// 合格房屋写入列表（去重）。返回是否新登记。
+pub fn try_register(world: &World, houses: &mut Vec<HouseSlot>, px: f32, py: f32) -> Option<HouseReport> {
+    let tx = (px / crate::world::TILE).floor() as i32;
+    let ty = (py / crate::world::TILE).floor() as i32;
+    let report = scan_from(world, tx, ty);
+    if !report.valid() {
+        return None;
+    }
+    if houses.iter().any(|h| h.overlaps(&report)) {
+        return Some(report);
+    }
+    if let Some(slot) = HouseSlot::from_report(&report) {
+        houses.push(slot);
+    }
+    Some(report)
 }

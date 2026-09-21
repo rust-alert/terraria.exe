@@ -112,6 +112,18 @@ impl Inventory {
         n
     }
 
+    /// 热键栏优先，再背包：第一个带 `heal_amount` 的物品。
+    pub fn first_heal_item(&self) -> Option<ItemId> {
+        for slot in self.hotbar.iter().chain(self.bag.iter()) {
+            if let Some(s) = slot {
+                if s.count > 0 && s.id.heal_amount().is_some() {
+                    return Some(s.id);
+                }
+            }
+        }
+        None
+    }
+
     pub fn selected_stack(&self) -> Option<&ItemStack> {
         let i = self.hotbar_sel % HOTBAR_LEN;
         self.hotbar[i].as_ref()

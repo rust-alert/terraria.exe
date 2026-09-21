@@ -236,9 +236,9 @@ impl PlayerAtlas {
         }
     }
 
-    pub(crate) fn paint_icon(&self, draw: &mut DrawList, dest: Rect) {
+    pub(crate) fn paint_icon(&self, draw: &mut DrawList, dest: Rect) -> bool {
         let Some(sheet) = self.sheet else {
-            return;
+            return false;
         };
         draw.tex_rect(
             sheet.tex,
@@ -246,6 +246,7 @@ impl PlayerAtlas {
             sheet.frame_uv(0),
             Color::rgb(1.0, 1.0, 1.0),
         );
+        true
     }
 }
 

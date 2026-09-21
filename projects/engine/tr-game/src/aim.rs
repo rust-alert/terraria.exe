@@ -101,7 +101,7 @@ pub fn evaluate(world: &World, player: &Player, aim_wx: f32, aim_wy: f32) -> Opt
         }
     }
 
-    if item.as_block().is_some() || item == ItemId::SAPLING {
+    if item.as_block().is_some() {
         return Some(AimPreview {
             tx,
             ty,
@@ -140,19 +140,10 @@ pub fn evaluate(world: &World, player: &Player, aim_wx: f32, aim_wy: f32) -> Opt
 
 fn place_kind(world: &World, player: &Player, tx: i32, ty: i32, item: ItemId) -> AimKind {
     let target = world.get(tx, ty);
-    if !matches!(
-        target,
-        BlockId::AIR
-            | BlockId::LEAF
-            | BlockId::SAPLING
-            | BlockId::TORCH
-            | BlockId::LADDER
-            | BlockId::ROPE
-            | BlockId::WATER
-    ) {
+    if !(target == BlockId::AIR || target.is_fluid() || target.replaceable()) {
         return AimKind::Idle;
     }
-    if item == ItemId::SAPLING {
+    if item.as_block() == Some(BlockId::SAPLING) {
         if world.can_plant_sapling(tx, ty) {
             return AimKind::PlaceOk;
         }
@@ -185,24 +176,11 @@ fn has_support(world: &World, tx: i32, ty: i32) -> bool {
 }
 
 fn is_interactable(world: &World, tx: i32, ty: i32) -> bool {
-    matches!(
-        world.get(tx, ty),
-        BlockId::CHEST | BlockId::BED | BlockId::WORKBENCH | BlockId::FURNACE
-    )
+    world.get(tx, ty).interact().is_some() || world.signs.contains_key(&(tx, ty))
 }
 
 fn can_mine_wall_through(id: BlockId) -> bool {
-    matches!(
-        id,
-        BlockId::AIR
-            | BlockId::LEAF
-            | BlockId::SAPLING
-            | BlockId::TORCH
-            | BlockId::LADDER
-            | BlockId::ROPE
-            | BlockId::PLATFORM
-            | BlockId::WATER
-    )
+    id == BlockId::AIR || id.is_fluid() || id.replaceable() || id.is_platform()
 }
 
 fn aabb_overlap(ax: f32, ay: f32, aw: f32, ah: f32, bx: f32, by: f32, bw: f32, bh: f32) -> bool {

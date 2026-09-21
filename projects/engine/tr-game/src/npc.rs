@@ -7,7 +7,7 @@ use spark_renderer::DrawList;
 
 use crate::housing::HouseSlot;
 use crate::sprite_sheet::{CharacterSheet, SpriteAnchor};
-use crate::world::{TILE, World, screen_len, screen_of, wrap_tx};
+use crate::world::{TILE, World, screen_len, screen_of};
 
 /// 城镇 NPC 种类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,6 +23,15 @@ impl TownKind {
         match self {
             Self::Guide => "向导",
             Self::Merchant => "商人",
+        }
+    }
+
+    /// 从正版 `NPCID` 映射当前已实现的城镇种类。
+    pub fn from_npc_id(id: i32) -> Option<Self> {
+        match id {
+            22 => Some(Self::Guide),
+            17 => Some(Self::Merchant),
+            _ => None,
         }
     }
 
@@ -71,7 +80,7 @@ pub struct TownNpc {
 
 impl TownNpc {
     pub fn at_surface(world: &World, kind: TownKind, tx: i32) -> Self {
-        let tx = wrap_tx(tx);
+        let tx = world.wrap_tx(tx);
         let sh = world.surface_at(tx);
         let hit_h = TILE * (42.0 / 16.0);
         let hit_w = TILE * (20.0 / 16.0);
@@ -85,6 +94,20 @@ impl TownNpc {
             home: None,
             anim_t: 0.0,
         }
+    }
+
+    /// 用 `.wld` 像素坐标放置已实现的城镇 NPC。
+    pub fn from_wld(rec: &tr_core::WldTownNpc) -> Option<Self> {
+        let kind = TownKind::from_npc_id(rec.net_id)?;
+        Some(Self {
+            kind,
+            x: rec.x,
+            y: rec.y,
+            facing: -1.0,
+            line_i: 0,
+            home: None,
+            anim_t: 0.0,
+        })
     }
 
     pub fn guide_at(world: &World, tx: i32) -> Self {
@@ -294,7 +317,7 @@ fn upload_npc_sheet(
 
 /// 在出生点旁生成向导。
 pub fn spawn_guide(world: &World) -> TownNpc {
-    TownNpc::guide_at(world, crate::world::SPAWN_TX + 6)
+    TownNpc::guide_at(world, world.spawn_tx + 6)
 }
 
 /// 把无家可归的 NPC 填进空房；需要时生成商人。返回提示。

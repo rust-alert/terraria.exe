@@ -16,6 +16,7 @@ pub enum PrimaryOutcome {
     Melee(String),
     Ranged(String),
     Eat(String),
+    Teleport(String),
 }
 
 /// 左键：使用当前手持物。
@@ -40,6 +41,18 @@ pub fn primary_use(
         return None;
     }
 
+    // 魔镜：传回出生点 / 床铺家园。
+    if pressed && sel == ItemId::MAGIC_MIRROR {
+        let (hx, hy) = player
+            .home_spawn
+            .unwrap_or_else(|| world.spawn_pos());
+        player.x = hx;
+        player.y = hy;
+        player.vx = 0.0;
+        player.vy = 0.0;
+        return Some(PrimaryOutcome::Teleport("已用魔镜传回家园".into()));
+    }
+
     // 食物：按下沿食用。
     if pressed && sel.heal_amount().is_some() {
         return player.try_eat().map(PrimaryOutcome::Eat);
@@ -52,8 +65,8 @@ pub fn primary_use(
             .map(|msg| PrimaryOutcome::Place { msg, tx, ty });
     }
 
-    // 可放置方块 / 树苗：按下沿放置。
-    if pressed && (sel.as_block().is_some() || sel == ItemId::SAPLING) {
+    // 可放置方块：按下沿放置。
+    if pressed && sel.as_block().is_some() {
         return player
             .try_place(world, tx, ty)
             .map(|msg| PrimaryOutcome::Place { msg, tx, ty });

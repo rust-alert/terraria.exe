@@ -15,7 +15,7 @@ use tr_core::{BlockId, DamageHit, ItemId, ResistProfile, resolve_damage};
 
 use crate::craft::{CraftStation, recipes};
 use crate::grapple::Grapple;
-use crate::world::{TILE, WORLD_H, World, tile_x_near, world_pixel_w, wrap_delta_x, wrap_tx};
+use crate::world::{TILE, World, wrap_delta_x};
 
 pub const HIT_W: f32 = TILE * (20.0 / 16.0);
 pub const HIT_H: f32 = TILE * (42.0 / 16.0);
@@ -150,7 +150,7 @@ impl Player {
         let (px, py, pw, ph) = self.hitbox();
         let cx = px + pw * 0.5;
         let cy = py + ph * 0.5;
-        let tx = wrap_tx((cx / TILE).floor() as i32);
+        let tx = world.wrap_tx((cx / TILE).floor() as i32);
         let ty = (cy / TILE).floor() as i32;
         for dy in -1..=1 {
             for dx in -1..=1 {
@@ -240,7 +240,7 @@ impl Player {
         self.y += dy;
         if dx != 0.0 {
             // 有限边界：钳在地图内，不再回环。
-            self.x = self.x.clamp(0.0, world_pixel_w() - HIT_W);
+            self.x = self.x.clamp(0.0, world.pixel_w() - HIT_W);
         }
         if dy != 0.0 {
             // 水平步进不清落地标志；竖直步进时重算
@@ -253,7 +253,7 @@ impl Player {
         let max_ty = ((self.y + HIT_H) / TILE).floor() as i32;
 
         for ty in min_ty..=max_ty {
-            if ty < 0 || ty >= WORLD_H {
+            if ty < 0 || ty >= world.height() {
                 continue;
             }
             for tx in min_tx..=max_tx {
@@ -261,20 +261,34 @@ impl Player {
                 if !Self::collides_motion(block, dx, dy, self.drop_through_t > 0.0) {
                     continue;
                 }
-                let bx = tile_x_near(tx, self.x + HIT_W * 0.5);
+                let bx = world.wrap_tx(tx) as f32 * TILE;
                 let by = ty as f32 * TILE;
-                if !aabb_overlap(self.x, self.y, HIT_W, HIT_H, bx, by, TILE, TILE) {
-                    continue;
-                }
+                let (slope, half) = world.shape(tx, ty);
+                let shaped = half || slope != tr_core::SlopeKind::None;
 
-                // 平台不参与水平阻挡与上台阶。
                 if dx != 0.0 {
                     if block.is_platform() {
                         continue;
                     }
+                    // 斜坡 / 半砖：水平用采样点判断，避免整格 AABB 卡住。
+                    if shaped {
+                        let samples = [
+                            (self.x + 1.0, self.y + HIT_H * 0.35),
+                            (self.x + HIT_W - 1.0, self.y + HIT_H * 0.35),
+                            (self.x + HIT_W * 0.5, self.y + HIT_H * 0.7),
+                        ];
+                        let hit = samples
+                            .iter()
+                            .any(|&(px, py)| world.tile_solid_at(tx, ty, px, py));
+                        if !hit {
+                            continue;
+                        }
+                    } else if !aabb_overlap(self.x, self.y, HIT_W, HIT_H, bx, by, TILE, TILE) {
+                        continue;
+                    }
                     let step_y = by - HIT_H;
                     let lift = self.y - step_y;
-                    if lift > 0.0 && lift <= TILE + 0.05 {
+                    if !shaped && lift > 0.0 && lift <= TILE + 0.05 {
                         let old_y = self.y;
                         self.y = step_y;
                         if !Self::hitbox_blocked(world, self.x, self.y) {
@@ -284,36 +298,53 @@ impl Player {
                         self.y = old_y;
                     }
                     if dx > 0.0 {
-                        self.x = (bx - HIT_W).clamp(0.0, world_pixel_w() - HIT_W);
+                        self.x = (bx - HIT_W).clamp(0.0, world.pixel_w() - HIT_W);
                         self.vx = 0.0;
                     } else {
-                        self.x = (bx + TILE).clamp(0.0, world_pixel_w() - HIT_W);
+                        self.x = (bx + TILE).clamp(0.0, world.pixel_w() - HIT_W);
                         self.vx = 0.0;
                     }
                 }
 
                 if dy > 0.0 {
-                    // 只认「从上落下」：上一帧脚底须在方块顶面之上。
-                    // 否则侧面蹭树干会被当成落在树腰/树顶，再摔死。
                     let prev_foot = prev_y + HIT_H;
+                    let foot_x = self.x + HIT_W * 0.5;
+                    let floor = if block.is_platform() {
+                        Some(by)
+                    } else {
+                        world.tile_floor_y(tx, ty, foot_x)
+                    };
+                    let Some(floor_y) = floor else {
+                        continue;
+                    };
                     if block.is_platform() {
-                        // 平台更严：脚须从顶面上方落下，且非下穿窗。
-                        if self.drop_through_t > 0.0 || prev_foot > by + 0.05 {
+                        if self.drop_through_t > 0.0 || prev_foot > floor_y + 0.05 {
                             continue;
                         }
-                    } else if prev_foot > by + 0.05 {
+                    } else if prev_foot > floor_y + 0.05 {
                         continue;
                     }
-                    self.y = by - HIT_H;
+                    // 脚须大致落在该格水平范围内。
+                    if foot_x < bx - 1.0 || foot_x > bx + TILE + 1.0 {
+                        continue;
+                    }
+                    self.y = floor_y - HIT_H;
                     self.vy = 0.0;
                     self.on_ground = true;
                 } else if dy < 0.0 {
                     if block.is_platform() {
                         continue;
                     }
+                    if shaped {
+                        let head = (self.x + HIT_W * 0.5, self.y + 1.0);
+                        if !world.tile_solid_at(tx, ty, head.0, head.1) {
+                            continue;
+                        }
+                    } else if !aabb_overlap(self.x, self.y, HIT_W, HIT_H, bx, by, TILE, TILE) {
+                        continue;
+                    }
                     let prev_head = prev_y;
                     let block_bottom = by + TILE;
-                    // 只认头撞方块底；侧向重叠不把人吸进天花板。
                     if prev_head < block_bottom - 0.05 {
                         continue;
                     }
@@ -329,7 +360,7 @@ impl Player {
             self.vx = 0.0;
         }
 
-        self.y = self.y.clamp(0.0, WORLD_H as f32 * TILE - HIT_H);
+        self.y = self.y.clamp(0.0, world.height() as f32 * TILE - HIT_H);
     }
 
     /// 身体重叠检测：平台不挡身体（只挡自上而下的脚，见 `move_axis`）。
@@ -338,8 +369,14 @@ impl Player {
         let max_tx = ((x + HIT_W) / TILE).floor() as i32;
         let min_ty = (y / TILE).floor() as i32;
         let max_ty = ((y + HIT_H) / TILE).floor() as i32;
+        let samples = [
+            (x + 2.0, y + HIT_H * 0.25),
+            (x + HIT_W - 2.0, y + HIT_H * 0.25),
+            (x + HIT_W * 0.5, y + HIT_H * 0.55),
+            (x + HIT_W * 0.5, y + HIT_H * 0.85),
+        ];
         for ty in min_ty..=max_ty {
-            if ty < 0 || ty >= WORLD_H {
+            if ty < 0 || ty >= world.height() {
                 continue;
             }
             for tx in min_tx..=max_tx {
@@ -347,7 +384,17 @@ impl Player {
                 if !block.blocks_motion() || block.is_platform() {
                     continue;
                 }
-                let bx = tile_x_near(tx, x + HIT_W * 0.5);
+                let (slope, half) = world.shape(tx, ty);
+                if half || slope != tr_core::SlopeKind::None {
+                    if samples
+                        .iter()
+                        .any(|&(px, py)| world.tile_solid_at(tx, ty, px, py))
+                    {
+                        return true;
+                    }
+                    continue;
+                }
+                let bx = world.wrap_tx(tx) as f32 * TILE;
                 let by = ty as f32 * TILE;
                 if aabb_overlap(x, y, HIT_W, HIT_H, bx, by, TILE, TILE) {
                     return true;
@@ -386,7 +433,7 @@ impl Player {
         }
         let cx = self.x + HIT_W * 0.5;
         let cy = self.y + HIT_H * 0.5;
-        let bx = tile_x_near(tx, cx) + TILE * 0.5;
+        let bx = world.wrap_tx(tx) as f32 * TILE + TILE * 0.5;
         let by = ty as f32 * TILE + TILE * 0.5;
         let dist = (wrap_delta_x(cx, bx).hypot(by - cy)) / TILE;
         if dist > 4.5 {
@@ -410,7 +457,7 @@ impl Player {
             // 挖掉床则清除家园点（若指向此格）
             if broken == BlockId::BED {
                 if let Some((hx, hy)) = self.home_spawn {
-                    let bx = tile_x_near(tx, hx) + TILE * 0.5;
+                    let bx = world.wrap_tx(tx) as f32 * TILE + TILE * 0.5;
                     let by = ty as f32 * TILE + TILE * 0.5;
                     if (hx - bx).abs() < TILE && (hy - by).abs() < TILE {
                         self.home_spawn = None;
@@ -436,17 +483,7 @@ impl Player {
     }
 
     fn can_mine_wall_through(id: BlockId) -> bool {
-        matches!(
-            id,
-            BlockId::AIR
-                | BlockId::LEAF
-                | BlockId::SAPLING
-                | BlockId::TORCH
-                | BlockId::LADDER
-                | BlockId::ROPE
-                | BlockId::PLATFORM
-                | BlockId::WATER
-        )
+        id == BlockId::AIR || id.is_fluid() || id.replaceable() || id.is_platform()
     }
 
     /// 锤类专用：拆背景墙。
@@ -467,7 +504,7 @@ impl Player {
         }
         let cx = self.x + HIT_W * 0.5;
         let cy = self.y + HIT_H * 0.5;
-        let bx = tile_x_near(tx, cx) + TILE * 0.5;
+        let bx = world.wrap_tx(tx) as f32 * TILE + TILE * 0.5;
         let by = ty as f32 * TILE + TILE * 0.5;
         let dist = (wrap_delta_x(cx, bx).hypot(by - cy)) / TILE;
         if dist > 4.5 {
@@ -542,7 +579,7 @@ impl Player {
             }
             if left > 0 {
                 world.spawn_drop_at_tile(
-                    wrap_tx(((self.x + HIT_W * 0.5) / TILE).floor() as i32),
+                    world.wrap_tx(((self.x + HIT_W * 0.5) / TILE).floor() as i32),
                     ((self.y + HIT_H * 0.5) / TILE).floor() as i32,
                     item,
                     left,
@@ -560,21 +597,12 @@ impl Player {
             return None;
         }
         let target = world.get(tx, ty);
-        if !matches!(
-            target,
-            BlockId::AIR
-                | BlockId::LEAF
-                | BlockId::SAPLING
-                | BlockId::TORCH
-                | BlockId::LADDER
-                | BlockId::ROPE
-                | BlockId::WATER
-        ) {
+        if !(target == BlockId::AIR || target.is_fluid() || target.replaceable()) {
             return None;
         }
         let cx = self.x + HIT_W * 0.5;
         let cy = self.y + HIT_H * 0.5;
-        let bx = tile_x_near(tx, cx);
+        let bx = world.wrap_tx(tx) as f32 * TILE;
         let by = ty as f32 * TILE;
         if (wrap_delta_x(cx, bx + TILE * 0.5).hypot(by + TILE * 0.5 - cy)) / TILE > 4.5 {
             return Some("太远了".into());
@@ -588,7 +616,7 @@ impl Player {
         }
 
         let item = self.selected_item();
-        if item == ItemId::SAPLING {
+        if item.as_block() == Some(BlockId::SAPLING) {
             if self.inv.get(ItemId::SAPLING) == 0 {
                 return Some("没有树苗".into());
             }
@@ -609,7 +637,7 @@ impl Player {
         let _ = self.inv.try_take(item, 1);
         world.set(tx, ty, block);
         if block == BlockId::BED {
-            let bx = tile_x_near(tx, self.x) + TILE * 0.5;
+            let bx = world.wrap_tx(tx) as f32 * TILE + TILE * 0.5;
             let by = ty as f32 * TILE;
             self.home_spawn = Some((bx, by - HIT_H));
             return Some("床（已设为家园重生点）".into());
@@ -631,7 +659,7 @@ impl Player {
         }
         let cx = self.x + HIT_W * 0.5;
         let cy = self.y + HIT_H * 0.5;
-        let bx = tile_x_near(tx, cx) + TILE * 0.5;
+        let bx = world.wrap_tx(tx) as f32 * TILE + TILE * 0.5;
         let by = ty as f32 * TILE + TILE * 0.5;
         if (wrap_delta_x(cx, bx).hypot(by - cy)) / TILE > 4.5 {
             return Some("太远了".into());
@@ -659,6 +687,35 @@ impl Player {
         let _ = self.inv.try_take(item, 1);
         self.hp = (self.hp + heal).min(self.max_hp);
         Some(format!("食用{} +{heal:.0} HP", item.label()))
+    }
+
+    /// 快速治疗：扫描热键栏与背包中带回复量的物品。
+    pub fn quick_heal(&mut self) -> String {
+        if self.hp >= self.max_hp - 0.5 {
+            return "生命已满".into();
+        }
+        let Some(item) = self.inv.first_heal_item() else {
+            return "没有治疗物品".into();
+        };
+        let heal = item.heal_amount().unwrap_or(0.0);
+        if !self.inv.try_take(item, 1) {
+            return "没有治疗物品".into();
+        }
+        self.hp = (self.hp + heal).min(self.max_hp);
+        format!("快速治疗 {} +{heal:.0} HP", item.label())
+    }
+
+    /// 快速魔力：当前内容无魔力药水时提示。
+    pub fn quick_mana(&mut self) -> String {
+        if self.mp >= self.max_mp - 0.5 {
+            return "魔力已满".into();
+        }
+        "没有魔力药水".into()
+    }
+
+    /// 快速增益：当前内容无增益瓶时提示。
+    pub fn quick_buff(&mut self) -> String {
+        "没有增益物品".into()
     }
 
     /// 尝试制作：`recipe_idx` 为配方表下标。

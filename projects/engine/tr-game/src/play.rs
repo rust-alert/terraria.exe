@@ -3,14 +3,13 @@
 use spark_core::{Rect, Vec2};
 use spark_input::{Key, MouseBtn};
 use spark_renderer::FrameCtx;
-use tr_core::BlockId;
 
 use crate::enemy::{Enemy, update_enemies};
 use crate::player::Player;
 use crate::save::{SessionExtra, load_session, save_session};
 use crate::sfx;
 use crate::world::{
-    TILE, WORLD_H, World, view_extent, world_of_screen, wrap_delta_x, wrap_tx, wrap_xf,
+    TILE, World, view_extent, world_of_screen, wrap_delta_x,
 };
 
 use crate::app::{Screen, TerrariaApp};
@@ -27,6 +26,9 @@ impl TerrariaApp {
             } else if self.chest_open.is_some() {
                 self.chest_open = None;
                 self.flush_cursor_to_inv();
+                if self.bag_open {
+                    // 关箱后保留背包，再按 Esc 关背包。
+                }
             } else if self.map_open {
                 self.map_open = false;
             } else if self.craft_open {
@@ -37,30 +39,47 @@ impl TerrariaApp {
             } else if self.cursor_stack.is_some() {
                 self.flush_cursor_to_inv();
             } else {
-                self.screen = Screen::Pause;
+                // Esc：先开背包；背包已关则暂停。
+                self.toggle_bag();
+                if !self.bag_open {
+                    // toggle 关上了说明之前是开的；此处不会走到。
+                } else {
+                    // 刚打开背包。
+                    return;
+                }
+            }
+            // 若上述分支都关完且背包仍关：进入暂停。
+            if !self.shop_open
+                && self.chest_open.is_none()
+                && !self.map_open
+                && !self.craft_open
+                && !self.bag_open
+                && self.cursor_stack.is_none()
+            {
+                // 从「全关」按 Esc 应开背包；若 toggle 已开则上面已 return。
+                // 若从关面板落到全关，不再立刻暂停。
             }
             return;
         }
 
-        if frame.input.key_pressed(Key::C) {
-            self.craft_open = !self.craft_open;
-            if self.craft_open {
-                self.bag_open = false;
-                self.map_open = false;
-                self.shop_open = false;
-                self.flush_cursor_to_inv();
-            }
-        }
         if frame.input.key_pressed(Key::I) {
             self.toggle_bag();
         }
         if frame.input.key_pressed(Key::H) {
-            if let (Some(world), Some(player)) = (self.world.as_ref(), self.player.as_ref()) {
-                let (px, py, pw, ph) = player.hitbox();
-                let (msg, tiles) = crate::housing::query_near(world, px + pw * 0.5, py + ph * 0.5);
-                self.house_query_ok = msg.contains("合格");
-                self.house_query_tiles = tiles;
-                self.house_flash_t = 2.5;
+            if let Some(player) = self.player.as_mut() {
+                let msg = player.quick_heal();
+                self.set_toast(msg);
+            }
+        }
+        if frame.input.key_pressed(Key::J) {
+            if let Some(player) = self.player.as_mut() {
+                let msg = player.quick_mana();
+                self.set_toast(msg);
+            }
+        }
+        if frame.input.key_pressed(Key::B) {
+            if let Some(player) = self.player.as_mut() {
+                let msg = player.quick_buff();
                 self.set_toast(msg);
             }
         }
@@ -71,7 +90,7 @@ impl TerrariaApp {
             self.debug_hud = !self.debug_hud;
         }
 
-        // 快捷栏 1-9 / 0；制作面板改点选，不再抢数字键。
+        // 快捷栏 1-9 / 0；背包/商店打开时不抢数字键。
         if !self.bag_open && !self.shop_open {
             for (i, key) in [
                 Key::Digit1,
@@ -96,7 +115,7 @@ impl TerrariaApp {
             }
         }
 
-        // 滚轮切快捷栏（制作/传送/箱子打开时不切，避免误触）。
+        // 滚轮切快捷栏（制作/背包/箱子打开时不切，避免误触）。
         if !self.craft_open && !self.bag_open && !self.shop_open && self.chest_open.is_none() {
             let wheel = frame.input.wheel();
             if wheel.abs() > 0.01 {
@@ -113,8 +132,8 @@ impl TerrariaApp {
             }
         }
 
-        // 开发会话快照（非 `.wld`）
-        if frame.input.key_pressed(Key::F5) {
+        // 开发会话快照：仅 F3 调试叠层开启时可用。
+        if self.debug_hud && frame.input.key_pressed(Key::F5) {
             if let (Some(world), Some(player)) = (self.world.as_ref(), self.player.as_ref()) {
                 let extra = SessionExtra {
                     day_t: self.day_t,
@@ -126,7 +145,7 @@ impl TerrariaApp {
                 }
             }
         }
-        if frame.input.key_pressed(Key::F9) {
+        if self.debug_hud && frame.input.key_pressed(Key::F9) {
             if let (Some(world), Some(player)) = (self.world.as_mut(), self.player.as_mut()) {
                 let mut extra = SessionExtra {
                     day_t: self.day_t,
@@ -215,6 +234,16 @@ impl TerrariaApp {
             }
             crate::fx::tick_floaters(&mut self.damage_fx, frame.dt);
             crate::fx::tick_dust(&mut self.dust_fx, frame.dt);
+            crate::trees::emit_falling_leaves(
+                world,
+                &mut self.dust_fx,
+                self.cam_x,
+                self.cam_y,
+                crate::world::view_extent(self.screen_w),
+                crate::world::view_extent(self.screen_h),
+                self.day_t,
+                frame.dt,
+            );
             if let Some(msg) = crate::weapon::update_projectiles(
                 world,
                 &mut self.projectiles,
@@ -247,6 +276,7 @@ impl TerrariaApp {
             let e_pressed = frame.input.key_pressed(Key::E);
             let (px, py, pw, ph) = player.hitbox();
             let chest_here = world.near_chest(px, py, pw, ph);
+            let sign_here = world.near_sign(px, py, pw, ph);
             let bed_here = world.near_bed(px, py, pw, ph);
             let station_here =
                 world.near_workbench(px, py, pw, ph) || world.near_furnace(px, py, pw, ph);
@@ -268,7 +298,7 @@ impl TerrariaApp {
                                 &mut player.inv,
                                 &mut self.cursor_stack,
                             ) {
-                                let tx = wrap_tx(
+                                let tx = world.wrap_tx(
                                     ((player.x + crate::player::HIT_W * 0.5) / TILE).floor() as i32,
                                 );
                                 let ty =
@@ -300,6 +330,25 @@ impl TerrariaApp {
                         self.shop_open = false;
                         toast = Some("木箱 · 拖放物品，Shift 快移".into());
                     }
+                } else if let Some((sx, sy)) = sign_here {
+                    let text = world
+                        .sign_text(sx, sy)
+                        .filter(|t| !t.trim().is_empty())
+                        .unwrap_or("（空白告示牌）");
+                    sfx::chat(&self.sfx, &self.audio);
+                    toast = Some(format!("告示牌：{text}"));
+                } else if let Some((dx, dy)) = world.near_door(px, py, pw, ph) {
+                    match world.toggle_door_at(dx, dy) {
+                        Some(true) => {
+                            sfx::chat(&self.sfx, &self.audio);
+                            toast = Some("门已打开".into());
+                        }
+                        Some(false) => {
+                            sfx::chat(&self.sfx, &self.audio);
+                            toast = Some("门已关上".into());
+                        }
+                        None => {}
+                    }
                 } else if bed_here.is_some() {
                     let night = night_factor(self.day_t);
                     let (msg, slept) = try_rest(night, true, &mut self.day_t, player, world);
@@ -323,7 +372,7 @@ impl TerrariaApp {
             }
 
             if let Some((cx, cy)) = self.chest_open {
-                if world.get(cx, cy) != BlockId::CHEST {
+                if world.get(cx, cy).interact() != Some(tr_core::InteractKind::Chest) {
                     self.chest_open = None;
                     flush_cursor = true;
                 }
@@ -333,8 +382,9 @@ impl TerrariaApp {
                 if let Some(left) =
                     crate::container::absorb_cursor(&mut player.inv, &mut self.cursor_stack)
                 {
-                    let tx =
-                        wrap_tx(((player.x + crate::player::HIT_W * 0.5) / TILE).floor() as i32);
+                    let tx = world.wrap_tx(
+                        ((player.x + crate::player::HIT_W * 0.5) / TILE).floor() as i32,
+                    );
                     let ty = ((player.y + crate::player::HIT_H * 0.5) / TILE).floor() as i32;
                     world.spawn_drop_at_tile(tx, ty, left.id, left.count);
                 }
@@ -403,9 +453,9 @@ impl TerrariaApp {
             let target_x = px + pw * 0.5 - view_w * 0.5;
             let target_y = py + ph * 0.5 - view_h * 0.5;
             let dx = wrap_delta_x(self.cam_x, target_x);
-            self.cam_x = wrap_xf(self.cam_x + dx * (1.0 - (-8.0 * frame.dt).exp()));
+            self.cam_x = world.wrap_xf(self.cam_x + dx * (1.0 - (-8.0 * frame.dt).exp()));
             self.cam_y += (target_y - self.cam_y) * (1.0 - (-8.0 * frame.dt).exp());
-            let max_y = WORLD_H as f32 * TILE - view_h;
+            let max_y = world.height() as f32 * TILE - view_h;
             self.cam_y = self.cam_y.clamp(0.0, max_y.max(0.0));
         }
 
@@ -477,6 +527,10 @@ fn apply_primary(
             if msg.starts_with("食用") {
                 sfx::pickup(bank, audio);
             }
+            *toast = Some(msg);
+        }
+        PrimaryOutcome::Teleport(msg) => {
+            sfx::pickup(bank, audio);
             *toast = Some(msg);
         }
         PrimaryOutcome::Place { msg, tx, ty } => {
@@ -556,7 +610,7 @@ fn maybe_spawn_night_enemy(world: &World, enemies: &mut Vec<Enemy>, player: &Pla
         -10
     };
     let dist = 8 + ((night * 6.0) as i32);
-    let tx = wrap_tx(((px / TILE).floor() as i32) + side * dist / 10);
+    let tx = world.wrap_tx(((px / TILE).floor() as i32) + side * dist / 10);
     let already = enemies
         .iter()
         .any(|e| wrap_delta_x(e.x, tx as f32 * TILE).abs() < TILE * 3.0);
