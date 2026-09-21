@@ -16,4 +16,4 @@ path = "src/lib.rs"
 
 [dependencies]
 spark-core = { workspace = true }
-tr-core = { workspace = true }
+tr-content = { workspace = true }

@@ -17,7 +17,9 @@ readme = "readme.md"
 
 [workspace.dependencies]
 tr-types = { path = "projects/engine/tr-types" }
-tr-core = { path = "projects/engine/tr-core" }
+tr-assets = { path = "projects/engine/tr-assets" }
+tr-content = { path = "projects/engine/tr-content" }
+tr-world = { path = "projects/engine/tr-world" }
 tr-game = { path = "projects/engine/tr-game" }
 tr-napi = { path = "projects/bindings/tr-napi" }
 tr-wasm = { path = "projects/bindings/tr-wasm" }

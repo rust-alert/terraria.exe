@@ -44,7 +44,7 @@ impl TerrariaJsHost {
     }
 
     pub fn block_count(&self) -> u32 {
-        tr_core::try_content()
+        tr_content::try_content()
             .map(|c| c.block_count() as u32)
             .unwrap_or(0)
     }

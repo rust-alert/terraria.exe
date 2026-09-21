@@ -19,7 +19,7 @@ node = ["dep:napi", "dep:napi-derive"]
 
 [dependencies]
 tr-game = { workspace = true }
-tr-core = { workspace = true }
+tr-content = { workspace = true }
 spark-core = { workspace = true }
 napi = { workspace = true, optional = true }
 napi-derive = { workspace = true, optional = true }

@@ -3720,11 +3720,20 @@ dependencies = [
 ]
 
 [[package]]
-name = "tr-core"
+name = "tr-assets"
 version = "0.0.0"
 dependencies = [
- "aes",
- "cbc",
+ "lzxd",
+ "spark-image",
+ "tr-content",
+ "tr-types",
+ "tracing",
+]
+
+[[package]]
+name = "tr-content"
+version = "0.0.0"
+dependencies = [
  "spark-core",
  "tr-types",
 ]
@@ -3733,15 +3742,18 @@ dependencies = [
 name = "tr-game"
 version = "0.0.0"
 dependencies = [
- "lzxd",
  "spark-audio",
  "spark-core",
+ "spark-ecs",
  "spark-engine",
  "spark-image",
  "spark-input",
  "spark-renderer",
  "spark-widget",
- "tr-core",
+ "tr-assets",
+ "tr-content",
+ "tr-types",
+ "tr-world",
  "tracing",
  "tracing-subscriber",
 ]
@@ -3753,7 +3765,7 @@ dependencies = [
  "napi",
  "napi-derive",
  "spark-core",
- "tr-core",
+ "tr-content",
  "tr-game",
 ]
 
@@ -3770,7 +3782,21 @@ name = "tr-wasm"
 version = "0.0.0"
 dependencies = [
  "spark-core",
- "tr-core",
+ "tr-content",
+]
+
+[[package]]
+name = "tr-world"
+version = "0.0.0"
+dependencies = [
+ "aes",
+ "cbc",
+ "spark-core",
+ "spark-ecs",
+ "tr-assets",
+ "tr-content",
+ "tr-types",
+ "tracing",
 ]
 
 [[package]]
