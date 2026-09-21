@@ -1,12 +1,13 @@
-//! 过渡期配方模块。通过 [`ContentModule`] 登记，删除平行 `RECIPES` 数组。
+//! 过渡期配方模块。通过 [ContentModule] 登记，删除平行 RECIPES 数组。
 //!
 //! 材料与产物仍使用当前物品编号空间。原版 Item ID 对齐后只改登记，不改制作结算。
 
-use tr_core::{
-    ContentModule, ContentRegistry, ItemId, RecipeStation,
-};
+use tr_types::ItemId;
 
-/// 启动时登记当前可玩配方。
+use crate::module::ContentModule;
+use crate::recipes::RecipeStation;
+use crate::registry::ContentRegistry;
+
 pub struct BootstrapRecipes;
 
 impl ContentModule for BootstrapRecipes {

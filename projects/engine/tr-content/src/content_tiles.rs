@@ -1,13 +1,14 @@
 //! 当前会用到的物块，按公开类型 id 注册。
 //!
-//! 与模组走同一个 [`ContentModule`]。这里只登记本客户端已经实现交互的类型，
-//! 不是从安装目录导出的全表。贴图文件号与类型 id 相同，运行时再打开 `Tiles_{id}.xnb`。
+//! 与模组走同一个 [ContentModule]。这里只登记本客户端已经实现交互的类型，
+//! 不是从安装目录导出的全表。贴图文件号与类型 id 相同，运行时再打开 Tiles_{id}.xnb。
 
-use tr_core::{
-    BlockId, ContentModule, ContentRegistry, DoorRole, InteractKind, ItemId, RecipeStation,
-};
+use tr_types::{BlockId, ItemId};
 
-/// 随客户端发布的物块登记。
+use crate::module::ContentModule;
+use crate::recipes::RecipeStation;
+use crate::registry::{ContentRegistry, DoorRole, InteractKind};
+
 pub struct VanillaTiles;
 
 impl ContentModule for VanillaTiles {

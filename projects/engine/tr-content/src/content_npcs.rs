@@ -1,8 +1,10 @@
 //! 当前会用到的 NPC，按公开类型 id 登记贴图文件号。
 
-use tr_core::{ContentModule, ContentRegistry, NpcId};
+use tr_types::NpcId;
 
-/// 随客户端发布的 NPC 登记。
+use crate::module::ContentModule;
+use crate::registry::ContentRegistry;
+
 pub struct VanillaNpcs;
 
 impl ContentModule for VanillaNpcs {

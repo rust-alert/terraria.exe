@@ -8,8 +8,8 @@ use tr_types::{
     TerrariaPlaceableItem, TerrariaToolItem,
 };
 
-use crate::BlockId;
-use crate::content::{BlockDef, ItemDef};
+use tr_types::BlockId;
+use crate::registry::{BlockDef, ItemDef};
 
 /// 将 typed 方块 schema 物化为注册表条目。
 pub fn block_def_from_schema(path: &ContentPath, block: &TerrariaBlock) -> BlockDef {

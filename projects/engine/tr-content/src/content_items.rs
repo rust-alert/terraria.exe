@@ -1,10 +1,10 @@
-//! 当前会用物品的登记。数值身份与正版 `ItemID` 对齐，贴图文件号即该编号。
+//! 当前会用物品的登记。数值身份与正版 ItemID 对齐，贴图文件号即该编号。
 
-use tr_core::{
-    BlockId, ContentModule, ContentRegistry, DamageType, ItemId, WallId, WeaponKind, WeaponStats,
-};
+use tr_types::{BlockId, DamageType, ItemId, WallId, WeaponKind, WeaponStats};
 
-/// 随客户端发布的物品图标登记。
+use crate::module::ContentModule;
+use crate::registry::ContentRegistry;
+
 pub struct BootstrapItems;
 
 impl ContentModule for BootstrapItems {

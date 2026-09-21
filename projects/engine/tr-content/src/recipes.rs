@@ -1,7 +1,7 @@
 //! 配方注册。vanilla 与 mod 共用 builder，不维护平行 `RECIPES` 常量数组。
 
-use crate::content::ContentRegistry;
-use crate::ItemId;
+use crate::registry::ContentRegistry;
+use tr_types::ItemId;
 
 /// 制作站需求。后续可扩展为任意 `BlockId` 列表。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -5,10 +5,10 @@
 
 use std::collections::HashMap;
 
-use crate::content::{BlockDef, ContentRegistry, ItemDef, NpcDef, WallDef, install, is_installed};
-use crate::tile_sets::{TileSets, install_tile_sets, try_tile_sets};
-use crate::weapon::WeaponStats;
-use crate::{BlockId, ItemId, NpcId, WallId};
+use crate::registry::{BlockDef, ContentRegistry, ItemDef, NpcDef, WallDef, install, is_installed};
+use crate::compiled::{TileSets, install_tile_sets, try_tile_sets};
+use tr_types::WeaponStats;
+use tr_types::{BlockId, ItemId, NpcId, WallId};
 
 /// 一个内容包。vanilla 与 mod 都实现本 trait。
 pub trait ContentModule {
@@ -516,8 +516,8 @@ impl NpcRegistration<'_> {
 #[cfg(test)]
 mod tests {
     use super::{ContentModule, boot_content_modules};
-    use crate::content::ContentRegistry;
-    use crate::tile_sets::try_tile_sets;
+    use crate::registry::ContentRegistry;
+    use crate::compiled::try_tile_sets;
     use crate::try_content;
 
     struct ExampleMod;

@@ -10,8 +10,8 @@ use std::sync::{Arc, OnceLock};
 
 use spark_core::{ErrorArg, ErrorArgs};
 
-use crate::weapon::WeaponStats;
-use crate::{BlockId, ItemId, NpcId, WallId};
+use tr_types::WeaponStats;
+use tr_types::{BlockId, ItemId, NpcId, WallId};
 
 static CONTENT: OnceLock<ContentRegistry> = OnceLock::new();
 
@@ -167,7 +167,7 @@ pub enum InteractKind {
     /// 床（休息 / 重生点）。
     Bed,
     /// 制作站。
-    CraftStation(crate::RecipeStation),
+    CraftStation(crate::recipes::RecipeStation),
 }
 
 /// 门的开合角色与配对目标。

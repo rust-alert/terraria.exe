@@ -1,0 +1,15 @@
+[package]
+name = "tr-content"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+readme.workspace = true
+description = "Terraria 内容注册表：方块、物品、墙、NPC 与配方"
+keywords = ["terraria", "sandbox"]
+categories = ["game-development"]
+publish = false
+
+[dependencies]
+tr-types = { workspace = true }
+spark-core = { workspace = true }
