@@ -42,8 +42,9 @@ pub use tile_frame::{
 pub use tree_frame::{TREE_STRIDE, stamp_column, stamp_frames};
 pub use wld::{
     WORLD_VERSION_1_4_5, WORLD_VERSION_1_4_5_8, WldCell, WldChest, WldChestItem, WldError,
-    WldFileHeader, WldProperties, WldSeedFlags, WldSign, WldTownNpc, day_t_from_wld, read_chests,
-    read_file_header, read_signs, read_tiles, read_town_npcs, read_world_properties,
+    WldFileHeader, WldProperties, WldSeedFlags, WldSign, WldSummary, WldTownNpc, day_t_from_wld,
+    load_wld_summary, read_chests, read_file_header, read_signs, read_tiles, read_town_npcs,
+    read_world_properties,
 };
 pub use wld_load::{LoadedWld, load_world_from_wld};
 pub use world::{

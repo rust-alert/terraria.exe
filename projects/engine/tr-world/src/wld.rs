@@ -176,6 +176,8 @@ pub struct WldProperties {
     pub game_mode: i32,
     /// 种子开关。
     pub seeds: WldSeedFlags,
+    /// 创建时间（.NET `DateTime` ticks）。
+    pub creation_ticks: i64,
     /// 出生列。
     pub spawn_x: i32,
     /// 出生行。
@@ -438,7 +440,7 @@ pub fn read_world_properties(
         zenith: r.bool()?,
         skyblock: r.bool()?,
     };
-    let _creation = r.i64()?;
+    let creation_ticks = r.i64()?;
     let _last_played = r.i64()?;
     let _moon = r.u8()?;
     let mut skip_i32 = |n: usize, r: &mut Rd<'_>| -> Result<(), WldError> {
@@ -478,6 +480,7 @@ pub fn read_world_properties(
             tiles_wide,
             game_mode,
             seeds,
+            creation_ticks,
             spawn_x,
             spawn_y,
             ground_level,
@@ -488,6 +491,92 @@ pub fn read_world_properties(
         },
         r.i,
     ))
+}
+
+/// 选世界列表用的轻量摘要（不读 tile 段）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WldSummary {
+    /// 世界名。
+    pub title: String,
+    /// 游戏模式：0 经典，1 专家，2 大师，3 旅行。
+    pub game_mode: i32,
+    /// 格宽。
+    pub tiles_wide: i32,
+    /// 格高。
+    pub tiles_high: i32,
+    /// 创建时间（.NET `DateTime` ticks）。
+    pub creation_ticks: i64,
+    /// 是否猩红（否则腐化）。
+    pub crimson: bool,
+    /// 收藏标记。
+    pub favorite: bool,
+}
+
+impl WldSummary {
+    /// 模式显示名。
+    pub fn game_mode_label(&self) -> &'static str {
+        match self.game_mode {
+            0 => "经典",
+            1 => "专家",
+            2 => "大师",
+            3 => "旅行",
+            _ => "未知",
+        }
+    }
+
+    /// 尺寸显示名（按格宽近似原版小/中/大）。
+    pub fn size_label(&self) -> &'static str {
+        match self.tiles_wide {
+            0..=5000 => "小世界",
+            5001..=7200 => "中世界",
+            _ => "大世界",
+        }
+    }
+
+    /// `已创建: Y/M/D`（月日不补零，对齐原版中文 UI）。
+    pub fn created_label(&self) -> String {
+        match ymd_from_dotnet_ticks(self.creation_ticks) {
+            Some((y, m, d)) => format!("已创建: {y}/{m}/{d}"),
+            None => "已创建: ?".into(),
+        }
+    }
+}
+
+/// 只读文件头 + 属性前缀，供选世界卡片使用。
+pub fn load_wld_summary(path: &std::path::Path) -> Result<WldSummary, WldError> {
+    let bytes = std::fs::read(path).map_err(|_| WldError::Truncated)?;
+    let (header, header_len) = read_file_header(&bytes)?;
+    let (props, _) = read_world_properties(&bytes[header_len..], header.version)?;
+    Ok(WldSummary {
+        title: props.title,
+        game_mode: props.game_mode,
+        tiles_wide: props.tiles_wide,
+        tiles_high: props.tiles_high,
+        creation_ticks: props.creation_ticks,
+        crimson: props.crimson,
+        favorite: header.favorite,
+    })
+}
+
+/// `.NET DateTime` ticks → 公历年月日（UTC）。
+fn ymd_from_dotnet_ticks(ticks: i64) -> Option<(i32, u32, u32)> {
+    const EPOCH_TICKS: i64 = 621_355_968_000_000_000;
+    if ticks < EPOCH_TICKS {
+        return None;
+    }
+    let unix_days = (ticks - EPOCH_TICKS).div_euclid(864_000_000_000);
+    // Howard Hinnant civil_from_days（Unix 纪元日偏移）
+    let z = unix_days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = (z - era * 146_097) as u32;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    Some((y as i32, m, d))
 }
 
 fn slope_from_brick(style: u8) -> Result<(SlopeKind, bool), WldError> {
@@ -923,6 +1012,7 @@ mod tests {
         assert_eq!(props.world_id, 42);
         assert_eq!(props.tiles_high, 1200);
         assert_eq!(props.tiles_wide, 4200);
+        assert_eq!(props.creation_ticks, 1);
         assert_eq!(props.spawn_x, 2100);
         assert_eq!(props.spawn_y, 320);
         assert!((props.ground_level - 380.5).abs() < 1e-9);
