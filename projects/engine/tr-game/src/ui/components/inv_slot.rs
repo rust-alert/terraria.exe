@@ -1,7 +1,8 @@
 //! 通用物品格：环 + 面 + 图标 + 数量 + 耐久。
 
 use spark_widget::{
-    Layout, LayoutSpec, Size, Style, WidgetBuilder, WidgetId, WidgetTree, panel,
+    LayoutSpec, Style, WidgetBuilder, WidgetId, WidgetTree, panel, set_absolute_bounds, set_size_px,
+    set_visible,
 };
 
 use crate::palette::{HUD_HOTBAR_IDLE, HUD_HOTBAR_RING_IDLE};
@@ -26,12 +27,7 @@ impl InvSlotChrome {
         let key = key.into();
         panel()
             .key(key)
-            .layout(LayoutSpec {
-                kind: Layout::Absolute,
-                width: Size::Px(48.0),
-                height: Size::Px(48.0),
-                ..LayoutSpec::default()
-            })
+            .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 48.0, 48.0))
             .child(
                 panel()
                     .key("ring")
@@ -39,12 +35,7 @@ impl InvSlotChrome {
                         background: Some(HUD_HOTBAR_RING_IDLE),
                         ..Style::default()
                     })
-                    .layout(LayoutSpec {
-                        kind: Layout::Absolute,
-                        width: Size::Px(48.0),
-                        height: Size::Px(48.0),
-                        ..LayoutSpec::default()
-                    }),
+                    .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 48.0, 48.0)),
             )
             .child(
                 panel()
@@ -53,14 +44,7 @@ impl InvSlotChrome {
                         background: Some(HUD_HOTBAR_IDLE),
                         ..Style::default()
                     })
-                    .layout(LayoutSpec {
-                        kind: Layout::Absolute,
-                        offset_x: 2.0,
-                        offset_y: 2.0,
-                        width: Size::Px(44.0),
-                        height: Size::Px(44.0),
-                        ..LayoutSpec::default()
-                    }),
+                    .layout(LayoutSpec::absolute_bounds(2.0, 2.0, 44.0, 44.0)),
             )
             .child(build_icon_leaf("icon"))
             .child(build_dur_leaf("dur"))
@@ -68,13 +52,14 @@ impl InvSlotChrome {
     }
 
     pub fn bind(tree: &WidgetTree, root: WidgetId) -> Option<Self> {
+        let ids = tree.children_by_keys(root, &["ring", "face", "icon", "count", "dur"])?;
         Some(Self {
             root,
-            ring: tree.child_by_key(root, "ring")?,
-            face: tree.child_by_key(root, "face")?,
-            icon: tree.child_by_key(root, "icon")?,
-            count: tree.child_by_key(root, "count")?,
-            dur: tree.child_by_key(root, "dur")?,
+            ring: ids[0],
+            face: ids[1],
+            icon: ids[2],
+            count: ids[3],
+            dur: ids[4],
         })
     }
 
@@ -87,31 +72,15 @@ impl InvSlotChrome {
         visible: bool,
         item: Option<&ItemIconSnap>,
     ) {
-        if let Some(n) = tree.node_mut(self.root) {
-            n.state.visible = visible;
-            if visible {
-                n.layout.kind = Layout::Absolute;
-                n.layout.offset_x = x - 2.0;
-                n.layout.offset_y = y - 2.0;
-                n.layout.width = Size::Px(size + 4.0);
-                n.layout.height = Size::Px(size + 4.0);
-            }
-        }
+        set_visible(tree, self.root, visible);
         if !visible {
             return;
         }
-        if let Some(n) = tree.node_mut(self.ring) {
-            n.state.visible = true;
-            n.layout.width = Size::Px(size + 4.0);
-            n.layout.height = Size::Px(size + 4.0);
-        }
-        if let Some(n) = tree.node_mut(self.face) {
-            n.state.visible = true;
-            n.layout.offset_x = 2.0;
-            n.layout.offset_y = 2.0;
-            n.layout.width = Size::Px(size);
-            n.layout.height = Size::Px(size);
-        }
+        set_absolute_bounds(tree, self.root, x - 2.0, y - 2.0, size + 4.0, size + 4.0);
+        set_visible(tree, self.ring, true);
+        set_size_px(tree, self.ring, size + 4.0, size + 4.0);
+        set_visible(tree, self.face, true);
+        set_absolute_bounds(tree, self.face, 2.0, 2.0, size, size);
         let icon_sz = 28.0_f32.min(size - 8.0);
         place_item_icon(tree, self.icon, item, 2.0, 2.0, size, icon_sz);
         place_item_dur(tree, self.dur, item, 2.0, 2.0, size);
