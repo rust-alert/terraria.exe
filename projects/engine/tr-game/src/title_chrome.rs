@@ -42,6 +42,8 @@ pub struct TitleSlotReport {
 #[derive(Debug, Default)]
 pub struct TitleChrome {
     logo: Option<Tex>,
+    /// `Background_0` 竖向天空色带（可选）。
+    sky: Option<Tex>,
     bg_far: Option<Tex>,
     bg_mid: Option<Tex>,
     bg_near: Option<Tex>,
@@ -92,6 +94,14 @@ impl TitleChrome {
             "Logo.xnb",
             assets.title_logo.as_deref(),
             true,
+        );
+        self.sky = upload_slot(
+            draw,
+            &mut self.reports,
+            "sky",
+            "Background_0.xnb",
+            assets.forest_background.as_deref(),
+            false,
         );
         self.bg_far = upload_slot(
             draw,
@@ -191,6 +201,7 @@ impl TitleChrome {
         tracing::info!(
             event = "tr.title.chrome_upload",
             logo = self.logo.is_some(),
+            sky = self.sky.is_some(),
             far = self.bg_far.is_some(),
             mid = self.bg_mid.is_some(),
             near = self.bg_near.is_some(),
@@ -277,72 +288,94 @@ impl TitleChrome {
         );
     }
 
-    /// 绘制标题远景：暮色天空 + 分层 Background + 云 + 月相首帧 + 前景树。
+    /// 标题远景分层：Sky → Mountains → Forest → Clouds → Moon → Trees。
+    ///
+    /// 层贴图用原色（白 tint），底边锚定，不再施加暮色紫/红伪色。
     pub fn paint_backdrop(&self, draw: &mut DrawList, sw: f32, sh: f32, t: f32) {
-        paint_dusk_gradient(draw, sw, sh);
+        self.paint_sky_layer(draw, sw, sh);
+        self.paint_mountain_layer(draw, sw, sh, t);
+        self.paint_forest_layer(draw, sw, sh, t);
+        self.paint_clouds(draw, sw, sh, t);
+        self.paint_moon(draw, sw, sh, t);
+        self.paint_foreground_trees(draw, sw, sh);
+    }
 
-        // 远 → 近，缓慢视差。
-        let drift_far = (t * 2.5).sin() * 10.0;
-        let drift_mid = (t * 3.5).sin() * 16.0;
-        let drift_near = (t * 4.5).sin() * 22.0;
+    fn paint_sky_layer(&self, draw: &mut DrawList, sw: f32, sh: f32) {
+        if let Some(sky) = self.sky {
+            // Background_0：竖向色带，横拉铺满；自上而下采样。
+            draw.tex_rect(
+                sky.id,
+                Rect::new(0.0, 0.0, sw, sh),
+                Rect::new(0.0, 0.0, 1.0, 1.0),
+                Color::rgba(1.0, 1.0, 1.0, 1.0),
+            );
+        } else {
+            paint_night_sky_gradient(draw, sw, sh);
+        }
+    }
 
-        paint_layer_strip(
+    fn paint_mountain_layer(&self, draw: &mut DrawList, sw: f32, sh: f32, t: f32) {
+        let drift_far = (t * 2.5).sin() * 8.0;
+        let drift_mid = (t * 3.2).sin() * 14.0;
+        // 远山略高、略靠上；中景更贴地。
+        paint_bottom_layer(
             draw,
             self.bg_far,
             sw,
             sh,
-            0.38,
-            0.52,
+            0.55,
+            0.18,
             drift_far,
-            Color::rgba(0.42, 0.32, 0.62, 0.95),
+            Color::rgba(1.0, 1.0, 1.0, 1.0),
         );
-        paint_layer_strip(
+        paint_bottom_layer(
             draw,
             self.bg_mid,
             sw,
             sh,
-            0.48,
             0.42,
+            0.08,
             drift_mid,
-            Color::rgba(0.28, 0.22, 0.42, 0.95),
+            Color::rgba(1.0, 1.0, 1.0, 1.0),
         );
-        paint_layer_strip(
+    }
+
+    fn paint_forest_layer(&self, draw: &mut DrawList, sw: f32, sh: f32, t: f32) {
+        let drift_near = (t * 4.0).sin() * 18.0;
+        paint_bottom_layer(
             draw,
             self.bg_near,
             sw,
             sh,
-            0.52,
             0.48,
+            0.0,
             drift_near,
-            Color::rgba(0.18, 0.28, 0.22, 0.98),
+            Color::rgba(1.0, 1.0, 1.0, 1.0),
         );
-        paint_layer_strip(
+        paint_bottom_layer(
             draw,
             self.bg_ground,
             sw,
             sh,
-            0.68,
-            0.40,
-            drift_near * 0.6,
-            Color::rgba(0.55, 0.22, 0.22, 0.95),
+            0.28,
+            0.0,
+            drift_near * 0.5,
+            Color::rgba(1.0, 1.0, 1.0, 1.0),
         );
-
-        self.paint_clouds(draw, sw, sh, t);
-        self.paint_moon(draw, sw, sh, t);
-        self.paint_foreground_trees(draw, sw, sh);
     }
 
     fn paint_clouds(&self, draw: &mut DrawList, sw: f32, sh: f32, t: f32) {
         if self.clouds.is_empty() {
             return;
         }
-        let tint = Color::rgba(0.90, 0.55, 0.72, 0.75);
+        // 原色云，略降不透明度以免压过远山。
+        let tint = Color::rgba(1.0, 1.0, 1.0, 0.88);
         let slots = [
-            (0.12, 0.14, 0.018),
-            (0.42, 0.10, -0.012),
-            (0.68, 0.18, 0.010),
-            (0.28, 0.22, -0.008),
-            (0.78, 0.12, 0.014),
+            (0.12, 0.12, 0.018),
+            (0.42, 0.08, -0.012),
+            (0.68, 0.16, 0.010),
+            (0.28, 0.20, -0.008),
+            (0.78, 0.10, 0.014),
         ];
         for (i, (cx, cy, speed)) in slots.iter().enumerate() {
             let tex = self.clouds[i % self.clouds.len()];
@@ -362,22 +395,11 @@ impl TitleChrome {
 
     fn paint_moon(&self, draw: &mut DrawList, sw: f32, sh: f32, t: f32) {
         let body_x = sw * 0.82;
-        let body_y = sh * 0.16;
-        let body_s = (sh * 0.10).clamp(40.0, 72.0);
-        let glow = Color::rgba(1.0, 0.95, 0.88, 0.20);
-        draw.fill_rect(
-            Rect::new(
-                body_x - body_s * 0.4,
-                body_y - body_s * 0.4,
-                body_s * 1.8,
-                body_s * 1.8,
-            ),
-            glow,
-        );
-        let pulse = 0.96 + 0.04 * (t * 0.5).sin();
+        let body_y = sh * 0.14;
+        let body_s = (sh * 0.09).clamp(36.0, 64.0);
+        let pulse = 0.98 + 0.02 * (t * 0.5).sin();
         let dest = Rect::new(body_x, body_y, body_s * pulse, body_s * pulse);
         if let Some(moon) = self.moon {
-            // Moon_0：竖排月相帧，边长 = 宽度。
             let frame = moon.w.max(1);
             let frames = (moon.h / frame).max(1);
             let uv_h = 1.0 / frames as f32;
@@ -385,17 +407,15 @@ impl TitleChrome {
                 moon.id,
                 dest,
                 Rect::new(0.0, 0.0, 1.0, uv_h),
-                Color::rgba(1.0, 0.98, 0.92, 1.0),
+                Color::rgba(1.0, 1.0, 1.0, 1.0),
             );
         } else if let Some(sun) = self.sun {
             draw.tex_rect(
                 sun.id,
                 dest,
                 Rect::new(0.0, 0.0, 1.0, 1.0),
-                Color::rgba(1.0, 0.95, 0.85, 1.0),
+                Color::rgba(1.0, 1.0, 1.0, 1.0),
             );
-        } else {
-            draw.fill_rect(dest, Color::rgba(1.0, 0.97, 0.9, 0.95));
         }
     }
 
@@ -403,27 +423,25 @@ impl TitleChrome {
         let Some(tops) = self.tree_tops else {
             return;
         };
-        // Tree_Tops_0：横排约 3 棵。取左右各一棵放大作前景框。
         let cols = 3u32;
         let cell_w = tops.w as f32 / cols as f32;
         let uv_w = 1.0 / cols as f32;
-        let ground = sh * 0.88;
-        let scale = (sh * 0.55 / tops.h as f32).clamp(3.0, 7.0);
+        let ground = sh;
+        let scale = (sh * 0.50 / tops.h as f32).clamp(2.8, 6.5);
         let dw = cell_w * scale;
         let dh = tops.h as f32 * scale;
-        // 左
+        let tint = Color::rgba(1.0, 1.0, 1.0, 1.0);
         draw.tex_rect(
             tops.id,
             Rect::new(sw * 0.02 - dw * 0.15, ground - dh, dw, dh),
             Rect::new(0.0, 0.0, uv_w, 1.0),
-            Color::rgba(0.12, 0.18, 0.12, 1.0),
+            tint,
         );
-        // 右（镜像用最右帧）
         draw.tex_rect(
             tops.id,
             Rect::new(sw * 0.98 - dw * 0.85, ground - dh * 1.05, dw, dh),
             Rect::new(uv_w * 2.0, 0.0, uv_w, 1.0),
-            Color::rgba(0.10, 0.16, 0.10, 1.0),
+            tint,
         );
     }
 
@@ -481,28 +499,27 @@ impl TitleChrome {
     }
 }
 
-fn paint_layer_strip(
+fn paint_bottom_layer(
     draw: &mut DrawList,
     layer: Option<Tex>,
     sw: f32,
     sh: f32,
-    y_frac: f32,
-    h_frac: f32,
+    height_frac: f32,
+    bottom_frac: f32,
     drift: f32,
     tint: Color,
 ) {
     let Some(tex) = layer else {
         return;
     };
-    let dest_h = sh * h_frac;
+    let dest_h = sh * height_frac;
     let aspect = tex.w as f32 / (tex.h as f32).max(1.0);
     let mut dest_w = dest_h * aspect;
-    if dest_w < sw * 1.15 {
-        dest_w = sw * 1.15;
+    if dest_w < sw * 1.08 {
+        dest_w = sw * 1.08;
     }
     let x = (sw - dest_w) * 0.5 + drift;
-    let y = sh * y_frac;
-    // 左右各铺一块，避免窄图露边。
+    let y = sh - dest_h - sh * bottom_frac;
     for ox in [-dest_w, 0.0, dest_w] {
         draw.tex_rect(
             tex.id,
@@ -510,6 +527,20 @@ fn paint_layer_strip(
             Rect::new(0.0, 0.0, 1.0, 1.0),
             tint,
         );
+    }
+}
+
+fn paint_night_sky_gradient(draw: &mut DrawList, sw: f32, sh: f32) {
+    // 夜空：上深蓝 → 下略亮青，替代旧暮色品红。
+    let bands = 32;
+    for i in 0..bands {
+        let t = i as f32 / (bands - 1) as f32;
+        let y0 = sh * t;
+        let y1 = sh * ((i + 1) as f32 / bands as f32);
+        let r = 0.04 + 0.06 * t;
+        let g = 0.05 + 0.10 * t;
+        let b = 0.14 + 0.18 * t;
+        draw.fill_rect(Rect::new(0.0, y0, sw, (y1 - y0).max(1.0)), Color::rgb(r, g, b));
     }
 }
 
@@ -575,31 +606,6 @@ fn upload_slot(
             });
             None
         }
-    }
-}
-
-fn paint_dusk_gradient(draw: &mut DrawList, sw: f32, sh: f32) {
-    let bands = 28;
-    for i in 0..bands {
-        let t = i as f32 / (bands - 1) as f32;
-        let y0 = sh * t;
-        let y1 = sh * ((i + 1) as f32 / bands as f32);
-        // 上靛紫 → 中品红 → 下褐红，贴近暮色菜单。
-        let (r, g, b) = if t < 0.40 {
-            let u = t / 0.40;
-            (
-                0.10 + 0.20 * u,
-                0.04 + 0.06 * u,
-                0.22 + 0.08 * u,
-            )
-        } else if t < 0.65 {
-            let u = (t - 0.40) / 0.25;
-            (0.30 + 0.20 * u, 0.10 + 0.08 * u, 0.28 - 0.05 * u)
-        } else {
-            let u = (t - 0.65) / 0.35;
-            (0.38 - 0.10 * u, 0.14 - 0.06 * u, 0.16 - 0.05 * u)
-        };
-        draw.fill_rect(Rect::new(0.0, y0, sw, (y1 - y0).max(1.0)), Color::rgb(r, g, b));
     }
 }
 
