@@ -1,6 +1,4 @@
-//! 背包面板 chrome：底板、标题、制作行、格子、装备与住房按钮。
-//!
-//! 物品图标仍由 DrawList 叠绘。
+//! 背包面板：底板、标题、制作行、格子、装备与住房按钮（含物品图标）。
 
 use spark_types::{Color, Rect};
 use spark_widget::{
@@ -14,6 +12,7 @@ use crate::render::hud::{
     bag_slot_rect, chest_slot_rect, craft_row_rect, equip_acc_rect, equip_armor_rect,
     house_query_rect, inv_panel_rect,
 };
+use crate::ui::item_icon::ItemIconSnap;
 
 use super::inv_slot::InvSlotChrome;
 
@@ -33,6 +32,10 @@ pub struct BagPanelSnap<'a> {
     pub subtitle: &'a str,
     /// `(可制作, 行文案)`，长度 ≤ `CRAFT_ROW_CAP`。
     pub craft_rows: &'a [(bool, String)],
+    pub bag_items: &'a [Option<ItemIconSnap>],
+    pub chest_items: &'a [Option<ItemIconSnap>],
+    pub armor: Option<ItemIconSnap>,
+    pub accessory: Option<ItemIconSnap>,
 }
 
 struct CraftRow {
@@ -256,15 +259,23 @@ impl BagPanel {
                 if visible {
                     let slot = chest_slot_rect(snap.screen_w, snap.screen_h, bag_n, i);
                     let local = Rel::from_panel(box_r, slot);
-                    self.chest_slots[i].sync(tree, local.x + 2.0, local.y + 2.0, slot.w, true);
+                    let item = snap.chest_items.get(i).and_then(|s| s.as_ref());
+                    self.chest_slots[i].sync(
+                        tree,
+                        local.x + 2.0,
+                        local.y + 2.0,
+                        slot.w,
+                        true,
+                        item,
+                    );
                 } else {
-                    self.chest_slots[i].sync(tree, 0.0, 0.0, 40.0, false);
+                    self.chest_slots[i].sync(tree, 0.0, 0.0, 40.0, false, None);
                 }
             }
         } else {
             hide(tree, self.chest_header);
             for s in &self.chest_slots {
-                s.sync(tree, 0.0, 0.0, 40.0, false);
+                s.sync(tree, 0.0, 0.0, 40.0, false, None);
             }
         }
 
@@ -275,9 +286,17 @@ impl BagPanel {
             if visible {
                 let slot = bag_slot_rect(snap.screen_w, snap.screen_h, bag_n, snap.chest_open, i);
                 let local = Rel::from_panel(box_r, slot);
-                self.bag_slots[i].sync(tree, local.x + 2.0, local.y + 2.0, slot.w, true);
+                let item = snap.bag_items.get(i).and_then(|s| s.as_ref());
+                self.bag_slots[i].sync(
+                    tree,
+                    local.x + 2.0,
+                    local.y + 2.0,
+                    slot.w,
+                    true,
+                    item,
+                );
             } else {
-                self.bag_slots[i].sync(tree, 0.0, 0.0, 44.0, false);
+                self.bag_slots[i].sync(tree, 0.0, 0.0, 44.0, false, None);
             }
         }
 
@@ -304,10 +323,22 @@ impl BagPanel {
             true,
             Some("饰品"),
         );
-        self.armor_slot
-            .sync(tree, armor_l.x + 2.0, armor_l.y + 2.0, armor.w, true);
-        self.acc_slot
-            .sync(tree, acc_l.x + 2.0, acc_l.y + 2.0, acc.w, true);
+        self.armor_slot.sync(
+            tree,
+            armor_l.x + 2.0,
+            armor_l.y + 2.0,
+            armor.w,
+            true,
+            snap.armor.as_ref(),
+        );
+        self.acc_slot.sync(
+            tree,
+            acc_l.x + 2.0,
+            acc_l.y + 2.0,
+            acc.w,
+            true,
+            snap.accessory.as_ref(),
+        );
 
         if let Some(n) = tree.node_mut(self.house_btn) {
             n.state.visible = true;

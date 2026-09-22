@@ -1,4 +1,4 @@
-//! 热栏单槽 chrome（环 / 面 / 高亮 / 数字键）。
+//! 热栏单槽：环 / 面 / 高亮 / 数字键 / 图标 / 数量 / 耐久。
 
 use spark_types::Color;
 use spark_widget::{
@@ -9,6 +9,11 @@ use crate::palette::{
     HUD_HOTBAR_IDLE, HUD_HOTBAR_RING, HUD_HOTBAR_RING_IDLE, HUD_HOTBAR_SELECTED, HUD_TEXT_DIM,
 };
 
+use super::super::item_icon::{
+    ItemIconSnap, build_count_leaf, build_dur_leaf, build_icon_leaf, place_item_count,
+    place_item_dur, place_item_icon,
+};
+
 /// 一个热栏槽的 retained 句柄。
 pub struct HotbarSlot {
     root: WidgetId,
@@ -16,6 +21,9 @@ pub struct HotbarSlot {
     face: WidgetId,
     hilite: WidgetId,
     key_label: WidgetId,
+    icon: WidgetId,
+    count: WidgetId,
+    dur: WidgetId,
 }
 
 impl HotbarSlot {
@@ -82,6 +90,9 @@ impl HotbarSlot {
                         ..LayoutSpec::default()
                     }),
             )
+            .child(build_icon_leaf("icon"))
+            .child(build_dur_leaf("dur"))
+            .child(build_count_leaf("count"))
             .child(
                 label_widget()
                     .key("digit")
@@ -107,10 +118,21 @@ impl HotbarSlot {
             face: tree.child_by_key(root, "face")?,
             hilite: tree.child_by_key(root, "hilite")?,
             key_label: tree.child_by_key(root, "digit")?,
+            icon: tree.child_by_key(root, "icon")?,
+            count: tree.child_by_key(root, "count")?,
+            dur: tree.child_by_key(root, "dur")?,
         })
     }
 
-    pub fn sync(&self, tree: &mut WidgetTree, x: f32, y: f32, slot: f32, selected: bool) {
+    pub fn sync(
+        &self,
+        tree: &mut WidgetTree,
+        x: f32,
+        y: f32,
+        slot: f32,
+        selected: bool,
+        item: Option<&ItemIconSnap>,
+    ) {
         let ring_c = if selected {
             HUD_HOTBAR_RING
         } else {
@@ -157,5 +179,12 @@ impl HotbarSlot {
             n.layout.offset_x = 6.0;
             n.layout.offset_y = 4.0;
         }
+
+        // 子节点坐标相对 root（已平移到 x-2,y-2）。
+        let local_x = 2.0;
+        let local_y = 2.0;
+        place_item_icon(tree, self.icon, item, local_x, local_y, slot, 28.0);
+        place_item_dur(tree, self.dur, item, local_x, local_y, slot);
+        place_item_count(tree, self.count, item, local_x, local_y, slot);
     }
 }

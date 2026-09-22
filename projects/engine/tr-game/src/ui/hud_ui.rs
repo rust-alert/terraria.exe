@@ -9,8 +9,9 @@ use crate::render::hud::{HOTBAR_SLOTS, hotbar_geom};
 
 use super::components::{
     BagPanel, BagPanelSnap, BrandToast, HotbarSlot, MapPanel, MapPanelSnap, MinimapChip, ShopPanel,
-    ShopPanelSnap,
+    ShopPanelSnap, VitalsChrome, VitalsSnap,
 };
+use super::item_icon::ItemIconSnap;
 
 /// Playing 轻量 chrome。
 pub struct PlayingHudUi {
@@ -21,6 +22,7 @@ pub struct PlayingHudUi {
     bag: BagPanel,
     shop: ShopPanel,
     map: MapPanel,
+    vitals: VitalsChrome,
 }
 
 /// `sync` 所需的一帧快照。
@@ -30,11 +32,13 @@ pub struct PlayingHudSnap<'a> {
     pub toast: &'a str,
     pub toast_t: f32,
     pub hotbar_sel: usize,
+    pub hotbar_items: &'a [Option<ItemIconSnap>],
     pub biome_clock: &'a str,
     pub coords: &'a str,
     pub bag: Option<BagPanelSnap<'a>>,
     pub shop: Option<ShopPanelSnap<'a>>,
     pub map_open: bool,
+    pub vitals: Option<VitalsSnap>,
 }
 
 // 与 `GameUi` 同口径：帧循环单线程取出。
@@ -64,7 +68,8 @@ impl PlayingHudUi {
             .child(MinimapChip::build())
             .child(BagPanel::build())
             .child(ShopPanel::build())
-            .child(MapPanel::build());
+            .child(MapPanel::build())
+            .child(VitalsChrome::build());
 
         for i in 0..HOTBAR_SLOTS {
             root = root.child(HotbarSlot::build(i));
@@ -76,6 +81,7 @@ impl PlayingHudUi {
         let bag = BagPanel::bind(&runtime.tree, hud).expect("bind bag panel");
         let shop = ShopPanel::bind(&runtime.tree, hud).expect("bind shop panel");
         let map = MapPanel::bind(&runtime.tree, hud).expect("bind map panel");
+        let vitals = VitalsChrome::bind(&runtime.tree, hud).expect("bind vitals");
         let hotbar = std::array::from_fn(|i| {
             let key = HotbarSlot::key_for(i);
             let slot_root = runtime
@@ -93,6 +99,7 @@ impl PlayingHudUi {
             bag,
             shop,
             map,
+            vitals,
         }
     }
 
@@ -111,7 +118,8 @@ impl PlayingHudUi {
         for i in 0..HOTBAR_SLOTS {
             let x = hx + i as f32 * (slot_sz + gap);
             let selected = snap.hotbar_sel % HOTBAR_SLOTS == i;
-            self.hotbar[i].sync(&mut self.runtime.tree, x, hy, slot_sz, selected);
+            let item = snap.hotbar_items.get(i).and_then(|s| s.as_ref());
+            self.hotbar[i].sync(&mut self.runtime.tree, x, hy, slot_sz, selected, item);
         }
 
         match &snap.bag {
@@ -127,6 +135,10 @@ impl PlayingHudUi {
                     chest_filled: 0,
                     subtitle: "",
                     craft_rows: &[],
+                    bag_items: &[],
+                    chest_items: &[],
+                    armor: None,
+                    accessory: None,
                 },
             ),
         }
@@ -152,6 +164,12 @@ impl PlayingHudUi {
                 screen_h: snap.screen_h,
             },
         );
+
+        if let Some(v) = &snap.vitals {
+            self.vitals.sync(&mut self.runtime.tree, v);
+        } else {
+            self.vitals.hide(&mut self.runtime.tree);
+        }
 
         self.runtime.invalidate_layout();
     }

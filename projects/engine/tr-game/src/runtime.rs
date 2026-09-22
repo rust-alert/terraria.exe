@@ -62,6 +62,7 @@ fn terraria_update(world: &mut World) {
             let sw = state.view.screen_w;
             let sh = state.view.screen_h;
             let (hotbar_sel, biome_clock, coords) = playing_hud_labels(&state);
+            let hotbar_items = playing_hotbar_items(&state);
             let bag_owned = playing_bag_owned(&state, sw, sh);
             let shop_owned = playing_shop_owned(&state);
             let mut hud_ui = std::mem::take(&mut state.hud_ui);
@@ -74,6 +75,10 @@ fn terraria_update(world: &mut World) {
                 chest_filled: b.chest_filled,
                 subtitle: b.subtitle.as_str(),
                 craft_rows: &b.craft_rows,
+                bag_items: &b.bag_items,
+                chest_items: &b.chest_items,
+                armor: b.armor,
+                accessory: b.accessory,
             });
             let shop_snap = shop_owned.as_ref().map(|s| crate::ui::ShopPanelSnap {
                 open: true,
@@ -87,11 +92,13 @@ fn terraria_update(world: &mut World) {
                 toast: &toast,
                 toast_t,
                 hotbar_sel,
+                hotbar_items: &hotbar_items,
                 biome_clock: &biome_clock,
                 coords: &coords,
                 bag: bag_snap,
                 shop: shop_snap,
                 map_open: state.play.map_open,
+                vitals: playing_vitals(&state, sw),
             });
             hud_ui.tick(frame.input, frame.dt, sw, sh);
             state.hud_ui = hud_ui;
@@ -203,6 +210,23 @@ struct BagOwned {
     chest_filled: usize,
     subtitle: String,
     craft_rows: Vec<(bool, String)>,
+    bag_items: Vec<Option<crate::ui::ItemIconSnap>>,
+    chest_items: Vec<Option<crate::ui::ItemIconSnap>>,
+    armor: Option<crate::ui::ItemIconSnap>,
+    accessory: Option<crate::ui::ItemIconSnap>,
+}
+
+fn playing_hotbar_items(state: &TerrariaState) -> Vec<Option<crate::ui::ItemIconSnap>> {
+    let atlas = &state.render.icon_atlas;
+    let Some(player) = state.play.player.as_ref() else {
+        return vec![None; crate::player::HOTBAR_LEN];
+    };
+    player
+        .inv
+        .hotbar
+        .iter()
+        .map(|slot| slot.as_ref().map(|s| crate::ui::ItemIconSnap::from_stack(atlas, s)))
+        .collect()
 }
 
 fn playing_bag_owned(state: &TerrariaState, _sw: f32, _sh: f32) -> Option<BagOwned> {
@@ -211,12 +235,14 @@ fn playing_bag_owned(state: &TerrariaState, _sw: f32, _sh: f32) -> Option<BagOwn
     }
     let player = state.play.player.as_ref()?;
     let world = state.play.world.as_ref()?;
+    let atlas = &state.render.icon_atlas;
     let bag_n = player.inv.bag.len();
     let chest_open = state.play.chest_open.is_some();
-    let chest_filled = state
+    let chest_map = state
         .play
         .chest_open
-        .and_then(|(cx, cy)| world.chests.get(&(cx, cy)))
+        .and_then(|(cx, cy)| world.chests.get(&(cx, cy)));
+    let chest_filled = chest_map
         .map(|m| m.values().filter(|n| **n > 0).count())
         .unwrap_or(0);
     let cap = player.inv.bag_capacity();
@@ -254,12 +280,41 @@ fn playing_bag_owned(state: &TerrariaState, _sw: f32, _sh: f32) -> Option<BagOwn
         })
         .collect();
 
+    let bag_items: Vec<_> = player
+        .inv
+        .bag
+        .iter()
+        .map(|slot| slot.as_ref().map(|s| crate::ui::ItemIconSnap::from_stack(atlas, s)))
+        .collect();
+    let chest_items: Vec<_> = chest_map
+        .map(|m| {
+            m.iter()
+                .filter(|(_, n)| **n > 0)
+                .map(|(id, n)| Some(crate::ui::ItemIconSnap::from_entry(atlas, *id, *n)))
+                .collect()
+        })
+        .unwrap_or_default();
+    let armor = player
+        .inv
+        .armor
+        .as_ref()
+        .map(|s| crate::ui::ItemIconSnap::from_stack(atlas, s));
+    let accessory = player
+        .inv
+        .accessory
+        .as_ref()
+        .map(|s| crate::ui::ItemIconSnap::from_stack(atlas, s));
+
     Some(BagOwned {
         bag_n,
         chest_open,
         chest_filled,
         subtitle,
         craft_rows: recipes_vis,
+        bag_items,
+        chest_items,
+        armor,
+        accessory,
     })
 }
 
@@ -287,6 +342,20 @@ fn playing_shop_owned(state: &TerrariaState) -> Option<ShopOwned> {
         })
         .collect();
     Some(ShopOwned { subtitle, rows })
+}
+
+fn playing_vitals(state: &TerrariaState, screen_w: f32) -> Option<crate::ui::VitalsSnap> {
+    let player = state.play.player.as_ref()?;
+    let coins = player.inv.get(tr_types::ItemId::COPPER_COIN);
+    Some(crate::ui::vitals_from_player(
+        &state.render.icon_atlas,
+        screen_w,
+        player.hp,
+        player.max_hp,
+        player.mp,
+        player.max_mp,
+        coins,
+    ))
 }
 
 fn clock_hm(day_t: f32) -> (u32, u32) {

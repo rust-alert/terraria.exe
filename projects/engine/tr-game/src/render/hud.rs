@@ -641,6 +641,8 @@ impl TerrariaState {
 
         let coins = player.inv.get(ItemId::COPPER_COIN);
         let coin_y = mana_top + 26.0;
+        // 铜币数字由 `VitalsChrome` retained 层绘制。
+        let _ = coins;
         if let Some(view) = self.render.icon_atlas.view(ItemId::COPPER_COIN) {
             draw.tex_rect(
                 view.tex,
@@ -654,7 +656,6 @@ impl TerrariaState {
                 item_swatch(ItemId::COPPER_COIN),
             );
         }
-        draw.text(right - 98.0, coin_y + 2.0, 13.0, Color::rgb(0.95, 0.78, 0.35), &format!("{coins}"));
     }
 
     fn paint_minimap_chip(
