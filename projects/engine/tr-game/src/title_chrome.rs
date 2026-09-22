@@ -9,7 +9,7 @@
 use std::path::Path;
 
 use spark_types::{Color, Rect};
-use spark_renderer::{DrawList, TextureId};
+use spark_renderer::{DrawList, HudCanvas, TextureId};
 
 use tr_assets::content_boot::ContentAssets;
 use tr_assets::{TextureFailKind, classify_texture_error, decode_texture_file};
@@ -231,16 +231,16 @@ impl TitleChrome {
     }
 
     /// 必需资源失败时的诊断画面（路径 + kind），替代静默残缺标题。
-    pub fn paint_diagnostic(&self, draw: &mut DrawList, sw: f32, sh: f32) {
-        draw.fill_rect(Rect::new(0.0, 0.0, sw, sh), Color::rgb(0.08, 0.09, 0.12));
+    pub fn paint_diagnostic(&self, canvas: &mut impl HudCanvas, sw: f32, sh: f32) {
+        canvas.fill_rect(Rect::new(0.0, 0.0, sw, sh), Color::rgb(0.08, 0.09, 0.12));
         let fg = Color::rgb(0.95, 0.92, 0.85);
         let dim = Color::rgb(0.70, 0.72, 0.78);
         let bad = Color::rgb(0.95, 0.45, 0.40);
         let ok_c = Color::rgb(0.45, 0.85, 0.55);
         let mut y = 48.0;
-        draw.text(40.0, y, 28.0, fg, "标题资源诊断");
+        canvas.text(40.0, y, 28.0, fg, "标题资源诊断");
         y += 40.0;
-        draw.text(
+        canvas.text(
             40.0,
             y,
             16.0,
@@ -271,15 +271,15 @@ impl TitleChrome {
             } else {
                 dim
             };
-            draw.text(40.0, y, 15.0, color, &line);
+            canvas.text(40.0, y, 15.0, color, &line);
             y += 22.0;
             if y > sh - 80.0 {
-                draw.text(40.0, y, 14.0, dim, "…（其余见日志 tr.title.asset_failed）");
+                canvas.text(40.0, y, 14.0, dim, "…（其余见日志 tr.title.asset_failed）");
                 break;
             }
         }
         y = (y + 16.0).min(sh - 48.0);
-        draw.text(
+        canvas.text(
             40.0,
             y,
             14.0,
@@ -291,35 +291,35 @@ impl TitleChrome {
     /// 标题远景分层：Sky → Clouds/Moon → Mountains → Forest → Trees。
     ///
     /// 层贴图用原色（白 tint），底边锚定，不再施加暮色紫/红伪色。
-    pub fn paint_backdrop(&self, draw: &mut DrawList, sw: f32, sh: f32, t: f32) {
-        self.paint_sky_layer(draw, sw, sh);
-        self.paint_clouds(draw, sw, sh, t);
-        self.paint_moon(draw, sw, sh, t);
-        self.paint_mountain_layer(draw, sw, sh, t);
-        self.paint_forest_layer(draw, sw, sh, t);
-        self.paint_foreground_trees(draw, sw, sh);
+    pub fn paint_backdrop(&self, canvas: &mut impl HudCanvas, sw: f32, sh: f32, t: f32) {
+        self.paint_sky_layer(canvas, sw, sh);
+        self.paint_clouds(canvas, sw, sh, t);
+        self.paint_moon(canvas, sw, sh, t);
+        self.paint_mountain_layer(canvas, sw, sh, t);
+        self.paint_forest_layer(canvas, sw, sh, t);
+        self.paint_foreground_trees(canvas, sw, sh);
     }
 
-    fn paint_sky_layer(&self, draw: &mut DrawList, sw: f32, sh: f32) {
+    fn paint_sky_layer(&self, canvas: &mut impl HudCanvas, sw: f32, sh: f32) {
         if let Some(sky) = self.sky {
             // Background_0：竖向色带，横拉铺满；自上而下采样。
-            draw.tex_rect(
+            canvas.tex_rect(
                 sky.id,
                 Rect::new(0.0, 0.0, sw, sh),
                 Rect::new(0.0, 0.0, 1.0, 1.0),
                 Color::rgba(1.0, 1.0, 1.0, 1.0),
             );
         } else {
-            paint_night_sky_gradient(draw, sw, sh);
+            paint_night_sky_gradient(canvas, sw, sh);
         }
     }
 
-    fn paint_mountain_layer(&self, draw: &mut DrawList, sw: f32, sh: f32, t: f32) {
+    fn paint_mountain_layer(&self, canvas: &mut impl HudCanvas, sw: f32, sh: f32, t: f32) {
         let drift_far = (t * 2.5).sin() * 10.0;
         let drift_mid = (t * 3.2).sin() * 16.0;
         // 远→近：铺满屏宽、保持纹理高宽比、底边锚定；远景略缩小并上抬。
         paint_cover_bottom(
-            draw,
+            canvas,
             self.bg_far,
             sw,
             sh,
@@ -332,7 +332,7 @@ impl TitleChrome {
             },
         );
         paint_cover_bottom(
-            draw,
+            canvas,
             self.bg_mid,
             sw,
             sh,
@@ -346,10 +346,10 @@ impl TitleChrome {
         );
     }
 
-    fn paint_forest_layer(&self, draw: &mut DrawList, sw: f32, sh: f32, t: f32) {
+    fn paint_forest_layer(&self, canvas: &mut impl HudCanvas, sw: f32, sh: f32, t: f32) {
         let drift_near = (t * 4.0).sin() * 20.0;
         paint_cover_bottom(
-            draw,
+            canvas,
             self.bg_near,
             sw,
             sh,
@@ -362,7 +362,7 @@ impl TitleChrome {
             },
         );
         paint_cover_bottom(
-            draw,
+            canvas,
             self.bg_ground,
             sw,
             sh,
@@ -376,7 +376,7 @@ impl TitleChrome {
         );
     }
 
-    fn paint_clouds(&self, draw: &mut DrawList, sw: f32, sh: f32, t: f32) {
+    fn paint_clouds(&self, canvas: &mut impl HudCanvas, sw: f32, sh: f32, t: f32) {
         if self.clouds.is_empty() {
             return;
         }
@@ -397,7 +397,7 @@ impl TitleChrome {
             let dh = tex.h as f32 * scale;
             let x = (sw * cx + t * speed * sw).rem_euclid(sw + dw) - dw * 0.5;
             let y = sh * cy;
-            draw.tex_rect(
+            canvas.tex_rect(
                 tex.id,
                 Rect::new(x, y, dw, dh),
                 Rect::new(0.0, 0.0, 1.0, 1.0),
@@ -406,7 +406,7 @@ impl TitleChrome {
         }
     }
 
-    fn paint_moon(&self, draw: &mut DrawList, sw: f32, sh: f32, t: f32) {
+    fn paint_moon(&self, canvas: &mut impl HudCanvas, sw: f32, sh: f32, t: f32) {
         let body_x = sw * 0.82;
         let body_y = sh * 0.14;
         let body_s = (sh * 0.09).clamp(36.0, 64.0);
@@ -416,14 +416,14 @@ impl TitleChrome {
             let frame = moon.w.max(1);
             let frames = (moon.h / frame).max(1);
             let uv_h = 1.0 / frames as f32;
-            draw.tex_rect(
+            canvas.tex_rect(
                 moon.id,
                 dest,
                 Rect::new(0.0, 0.0, 1.0, uv_h),
                 Color::rgba(1.0, 1.0, 1.0, 1.0),
             );
         } else if let Some(sun) = self.sun {
-            draw.tex_rect(
+            canvas.tex_rect(
                 sun.id,
                 dest,
                 Rect::new(0.0, 0.0, 1.0, 1.0),
@@ -432,7 +432,7 @@ impl TitleChrome {
         }
     }
 
-    fn paint_foreground_trees(&self, draw: &mut DrawList, sw: f32, sh: f32) {
+    fn paint_foreground_trees(&self, canvas: &mut impl HudCanvas, sw: f32, sh: f32) {
         let Some(tops) = self.tree_tops else {
             return;
         };
@@ -445,13 +445,13 @@ impl TitleChrome {
         let dw = cell_w * scale;
         let dh = tops.h as f32 * scale;
         let tint = Color::rgba(1.0, 1.0, 1.0, 1.0);
-        draw.tex_rect(
+        canvas.tex_rect(
             tops.id,
             Rect::new(sw * 0.01 - dw * 0.12, ground - dh, dw, dh),
             Rect::new(0.0, 0.0, uv_w, 1.0),
             tint,
         );
-        draw.tex_rect(
+        canvas.tex_rect(
             tops.id,
             Rect::new(sw * 0.99 - dw * 0.88, ground - dh * 1.02, dw, dh),
             Rect::new(uv_w * 2.0, 0.0, uv_w, 1.0),
@@ -474,7 +474,7 @@ impl TitleChrome {
     }
 
     /// 居中绘制 Logo，带绿色外发光。
-    pub fn paint_logo(&self, draw: &mut DrawList, sw: f32, sh: f32) {
+    pub fn paint_logo(&self, canvas: &mut impl HudCanvas, sw: f32, sh: f32) {
         let r = self.logo_rect(sw, sh);
         if let Some(logo) = self.logo {
             let glow = Color::rgba(0.20, 0.95, 0.32, 0.45);
@@ -486,14 +486,14 @@ impl TitleChrome {
                 (-3.0, -3.0),
                 (3.0, 3.0),
             ] {
-                draw.tex_rect(
+                canvas.tex_rect(
                     logo.id,
                     Rect::new(r.x + ox, r.y + oy, r.w, r.h),
                     Rect::new(0.0, 0.0, 1.0, 1.0),
                     glow,
                 );
             }
-            draw.tex_rect(
+            canvas.tex_rect(
                 logo.id,
                 r,
                 Rect::new(0.0, 0.0, 1.0, 1.0),
@@ -505,13 +505,13 @@ impl TitleChrome {
             let tw = estimate_text_w(label, size);
             let tx = (sw - tw) * 0.5;
             let ty = r.y + r.h * 0.25;
-            draw.text(tx + 2.0, ty + 2.0, size, Color::rgba(0.2, 0.85, 0.3, 0.8), label);
-            draw.text(tx, ty, size, Color::rgb(0.85, 0.9, 0.75), label);
+            canvas.text(tx + 2.0, ty + 2.0, size, Color::rgba(0.2, 0.85, 0.3, 0.8), label);
+            canvas.text(tx, ty, size, Color::rgb(0.85, 0.9, 0.75), label);
         }
     }
 
     /// 标题 Footer：左下角安装版本（原版同位置语义）。
-    pub fn paint_footer(&self, draw: &mut DrawList, sw: f32, sh: f32, version: Option<&str>) {
+    pub fn paint_footer(&self, canvas: &mut impl HudCanvas, sw: f32, sh: f32, version: Option<&str>) {
         let _ = sw;
         let Some(ver) = version.filter(|s| !s.is_empty()) else {
             return;
@@ -520,12 +520,12 @@ impl TitleChrome {
         let size = 14.0;
         let x = 14.0;
         let y = sh - size - 12.0;
-        draw.text(x + 1.0, y + 1.0, size, Color::rgba(0.0, 0.0, 0.0, 0.65), &label);
-        draw.text(x, y, size, Color::rgba(0.92, 0.93, 0.95, 0.92), &label);
+        canvas.text(x + 1.0, y + 1.0, size, Color::rgba(0.0, 0.0, 0.0, 0.65), &label);
+        canvas.text(x, y, size, Color::rgba(0.92, 0.93, 0.95, 0.92), &label);
     }
 
     /// 菜单 toast（底中）：不进 retained 树，避免改文案时 remount。
-    pub fn paint_toast(&self, draw: &mut DrawList, sw: f32, sh: f32, toast: &str, toast_t: f32) {
+    pub fn paint_toast(&self, canvas: &mut impl HudCanvas, sw: f32, sh: f32, toast: &str, toast_t: f32) {
         if toast_t <= 0.0 || toast.is_empty() {
             return;
         }
@@ -534,14 +534,14 @@ impl TitleChrome {
         let tw = estimate_text_w(toast, size);
         let x = ((sw - tw) * 0.5).max(12.0);
         let y = sh - size - 40.0;
-        draw.text(
+        canvas.text(
             x + 1.0,
             y + 1.0,
             size,
             Color::rgba(0.0, 0.0, 0.0, 0.55 * alpha),
             toast,
         );
-        draw.text(
+        canvas.text(
             x,
             y,
             size,
@@ -556,10 +556,10 @@ impl TitleChrome {
     }
 
     /// 在指针位置绘制 Cursor_0。
-    pub fn paint_cursor(&self, draw: &mut DrawList, mx: f32, my: f32) {
+    pub fn paint_cursor(&self, canvas: &mut impl HudCanvas, mx: f32, my: f32) {
         let size = 28.0;
         if let Some(cursor) = self.cursor {
-            draw.tex_rect(
+            canvas.tex_rect(
                 cursor.id,
                 Rect::new(mx, my, size, size),
                 Rect::new(0.0, 0.0, 1.0, 1.0),
@@ -583,7 +583,7 @@ struct CoverBottom {
 
 /// 按纹理宽高比铺盖屏宽并底锚；过窄则横向平铺。
 fn paint_cover_bottom(
-    draw: &mut DrawList,
+    canvas: &mut impl HudCanvas,
     layer: Option<Tex>,
     sw: f32,
     sh: f32,
@@ -602,7 +602,7 @@ fn paint_cover_bottom(
     let x0 = (sw - dest_w) * 0.5 + p.drift_x;
     // 至少铺一屏；漂移时左右各多画一块防露边。
     for ox in [-dest_w, 0.0, dest_w] {
-        draw.tex_rect(
+        canvas.tex_rect(
             tex.id,
             Rect::new(x0 + ox, y, dest_w, dest_h),
             Rect::new(0.0, 0.0, 1.0, 1.0),
@@ -611,7 +611,7 @@ fn paint_cover_bottom(
     }
 }
 
-fn paint_night_sky_gradient(draw: &mut DrawList, sw: f32, sh: f32) {
+fn paint_night_sky_gradient(canvas: &mut impl HudCanvas, sw: f32, sh: f32) {
     // 夜空：上深蓝 → 下略亮青，替代旧暮色品红。
     let bands = 32;
     for i in 0..bands {
@@ -621,7 +621,7 @@ fn paint_night_sky_gradient(draw: &mut DrawList, sw: f32, sh: f32) {
         let r = 0.04 + 0.06 * t;
         let g = 0.05 + 0.10 * t;
         let b = 0.14 + 0.18 * t;
-        draw.fill_rect(Rect::new(0.0, y0, sw, (y1 - y0).max(1.0)), Color::rgb(r, g, b));
+        canvas.fill_rect(Rect::new(0.0, y0, sw, (y1 - y0).max(1.0)), Color::rgb(r, g, b));
     }
 }
 
