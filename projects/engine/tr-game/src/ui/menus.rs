@@ -8,6 +8,8 @@ use spark_widget::{
 
 use crate::resources::{Screen, TerrariaState};
 
+use super::components::{chrome_btn, text_btn, toast_label};
+
 pub const CMD_TITLE_SINGLE: u64 = 1;
 pub const CMD_TITLE_EXIT: u64 = 2;
 pub const CMD_TITLE_STUB_BASE: u64 = 10;
@@ -54,58 +56,6 @@ fn cmd_of(action: MenuAction) -> UiCommand {
         MenuAction::Exit => UiCommand::Custom(CMD_TITLE_EXIT),
         MenuAction::Stub(i) => UiCommand::Custom(CMD_TITLE_STUB_BASE + i as u64),
     }
-}
-
-fn text_btn(label: &str, cmd: UiCommand, font: f32, fg: Color) -> WidgetBuilder {
-    button_widget()
-        .text(label.to_string())
-        .on_click(cmd)
-        .style(Style {
-            background: Some(Color::rgba(0.0, 0.0, 0.0, 0.0)),
-            foreground: Some(fg),
-            font_size: Some(font),
-            corner_radius: Some(0.0),
-            ..Style::default()
-        })
-        .layout(LayoutSpec {
-            width: Size::Px(320.0),
-            height: Size::Px(font + 14.0),
-            ..LayoutSpec::default()
-        })
-}
-
-fn chrome_btn(label: &str, cmd: UiCommand) -> WidgetBuilder {
-    button_widget()
-        .text(label.to_string())
-        .on_click(cmd)
-        .style(Style {
-            background: Some(Color::rgb(0.12, 0.22, 0.38)),
-            foreground: Some(Color::rgb(0.92, 0.96, 1.0)),
-            font_size: Some(20.0),
-            corner_radius: Some(4.0),
-            ..Style::default()
-        })
-        .layout(LayoutSpec {
-            width: Size::Px(200.0),
-            height: Size::Px(48.0),
-            ..LayoutSpec::default()
-        })
-}
-
-fn toast_label(state: &TerrariaState) -> Option<WidgetBuilder> {
-    if state.ui.toast_t <= 0.0 || state.ui.toast.is_empty() {
-        return None;
-    }
-    Some(
-        label_widget()
-            .key("toast")
-            .text(state.ui.toast.clone())
-            .style(Style {
-                foreground: Some(Color::rgb(0.95, 0.85, 0.45)),
-                font_size: Some(14.0),
-                ..Style::default()
-            }),
-    )
 }
 
 /// 按当前 `Screen` 构建 GUI scene。

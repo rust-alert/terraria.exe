@@ -1,5 +1,6 @@
 //! Terraria retained UI：菜单走 `UiRuntime`，与玩法命令解耦。
 
+mod components;
 mod hud_ui;
 mod menus;
 
