@@ -15,7 +15,7 @@ pub use item_icon::ItemIconSnap;
 
 use spark_types::Vec2;
 use spark_input::{Input, Key, MouseBtn};
-use spark_renderer::{DrawList, UiRenderBatch};
+use spark_renderer::UiRenderBatch;
 use spark_widget::{Insets, UiCommand, UiFrame, UiRuntime};
 
 use crate::resources::{Screen, TerrariaState};
@@ -160,26 +160,12 @@ impl GameUi {
         self.runtime.end_frame();
     }
 
-    pub fn paint(&mut self, draw: &mut DrawList) {
-        self.runtime.paint(draw);
-    }
-
     /// 写入 [`UiRenderBatch`]（不经世界 `DrawList`）。
     pub fn paint_into(&mut self, batch: &mut UiRenderBatch) {
         self.runtime.paint_into(batch);
     }
 
-    /// 菜单绘制前灌入 Heart / Mana 等纹理解析（选角卡片图标）。
-    pub fn paint_with_chrome(
-        &mut self,
-        draw: &mut DrawList,
-        chrome: &crate::hud_chrome::HudChrome,
-    ) {
-        self.install_chrome_textures(chrome);
-        self.runtime.paint(draw);
-    }
-
-    /// 同 [`Self::paint_with_chrome`]，但写入 UI 批次。
+    /// 菜单绘制前灌入 Heart / Mana 等纹理解析（选角卡片图标），写入 UI 批次。
     pub fn paint_with_chrome_into(
         &mut self,
         batch: &mut UiRenderBatch,

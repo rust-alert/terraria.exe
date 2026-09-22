@@ -2,7 +2,7 @@
 
 use spark_types::Vec2;
 use spark_input::Input;
-use spark_renderer::{DrawList, UiRenderBatch};
+use spark_renderer::UiRenderBatch;
 use spark_widget::{Insets, Layout, LayoutSpec, Size, UiFrame, UiRuntime, hud_root};
 
 use crate::render::hud::{HOTBAR_SLOTS, hotbar_geom};
@@ -188,12 +188,6 @@ impl PlayingHudUi {
         self.runtime.update(dt);
         self.runtime.layout(&frame);
         self.runtime.end_frame();
-    }
-
-    pub fn paint(&mut self, draw: &mut DrawList) {
-        let mut batch = UiRenderBatch::new();
-        self.paint_into(&mut batch);
-        batch.flush_hud(draw);
     }
 
     /// 写入 UI 批次（不经世界 `DrawList`）。

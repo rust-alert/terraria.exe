@@ -2,7 +2,7 @@
 
 use spark_types::{Color, Rect};
 use tr_assets::RgbaImage;
-use spark_renderer::{DrawList, TextureId};
+use spark_renderer::{DrawList, HudCanvas, TextureId};
 
 use crate::resources::TerrariaState;
 use tr_assets::xnb::RgbaTexture;
@@ -57,7 +57,12 @@ impl ProofGpu {
 }
 
 impl TerrariaState {
-    pub(crate) fn paint_boot_frames(&mut self, draw: &mut DrawList) {
+    /// `draw` 仅用于纹理上传；绘制写入 `canvas`（通常是 `UiRenderBatch`）。
+    pub(crate) fn paint_boot_frames(
+        &mut self,
+        draw: &mut DrawList,
+        canvas: &mut impl HudCanvas,
+    ) {
         if !self.render.proof_gpu.done {
             let images = self.content_assets.boot_frames.clone();
             self.render.proof_gpu.upload(draw, &images);
@@ -85,11 +90,11 @@ impl TerrariaState {
         let panel_h = box_px + 46.0;
         let x0 = (self.view.screen_w - panel_w - 16.0).max(8.0);
         let y0 = 12.0;
-        draw.fill_rect(
+        canvas.fill_rect(
             Rect::new(x0, y0, panel_w, panel_h),
             Color::rgba(0.05, 0.07, 0.12, 0.88),
         );
-        draw.text(
+        canvas.text(
             x0 + 10.0,
             y0 + 6.0,
             12.0,
@@ -100,7 +105,7 @@ impl TerrariaState {
         for slot in &self.render.proof_gpu.slots {
             let (dw, dh) = fit(slot.w, slot.h, box_px);
             let y = y0 + 24.0 + (box_px - dh) * 0.5;
-            draw.tex_rect(
+            canvas.tex_rect(
                 slot.tex,
                 Rect::new(x, y, dw, dh),
                 Rect::new(0.0, 0.0, 1.0, 1.0),

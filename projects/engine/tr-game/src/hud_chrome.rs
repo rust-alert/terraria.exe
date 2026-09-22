@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use spark_types::{Color, Rect};
-use spark_renderer::{DrawList, TextureId};
+use spark_renderer::{DrawList, HudCanvas, TextureId};
 
 use tr_assets::xnb::decode_texture_file;
 
@@ -112,11 +112,11 @@ impl HudChrome {
     }
 
     /// 绘制一颗生命心。`fill` ∈ [0,1]：按水平裁切表现半心。
-    pub fn paint_heart(&self, draw: &mut DrawList, x: f32, y: f32, size: f32, fill: f32) {
+    pub fn paint_heart(&self, canvas: &mut impl HudCanvas, x: f32, y: f32, size: f32, fill: f32) {
         let dest = Rect::new(x, y, size, size);
         if let Some(tex) = self.heart {
             // 空心底：略暗。
-            draw.tex_rect(
+            canvas.tex_rect(
                 tex,
                 dest,
                 Rect::new(0.0, 0.0, 1.0, 1.0),
@@ -124,7 +124,7 @@ impl HudChrome {
             );
             let f = fill.clamp(0.0, 1.0);
             if f > 0.02 {
-                draw.tex_rect(
+                canvas.tex_rect(
                     tex,
                     Rect::new(x, y, size * f, size),
                     Rect::new(0.0, 0.0, f, 1.0),
@@ -132,15 +132,15 @@ impl HudChrome {
                 );
             }
         } else {
-            paint_heart_fallback(draw, x, y, fill);
+            paint_heart_fallback(canvas, x, y, fill);
         }
     }
 
     /// 绘制一颗魔力星。
-    pub fn paint_mana(&self, draw: &mut DrawList, x: f32, y: f32, size: f32, fill: f32) {
+    pub fn paint_mana(&self, canvas: &mut impl HudCanvas, x: f32, y: f32, size: f32, fill: f32) {
         let dest = Rect::new(x, y, size, size);
         if let Some(tex) = self.mana {
-            draw.tex_rect(
+            canvas.tex_rect(
                 tex,
                 dest,
                 Rect::new(0.0, 0.0, 1.0, 1.0),
@@ -149,7 +149,7 @@ impl HudChrome {
             let f = fill.clamp(0.0, 1.0);
             if f > 0.02 {
                 let a = 0.35 + 0.65 * f;
-                draw.tex_rect(
+                canvas.tex_rect(
                     tex,
                     dest,
                     Rect::new(0.0, 0.0, 1.0, 1.0),
@@ -157,36 +157,36 @@ impl HudChrome {
                 );
             }
         } else {
-            paint_star_fallback(draw, x, y, fill);
+            paint_star_fallback(canvas, x, y, fill);
         }
     }
 
     /// 快捷栏槽底图。无色块描边表示选中。
-    pub fn paint_slot(&self, draw: &mut DrawList, x: f32, y: f32, size: f32, selected: bool) {
+    pub fn paint_slot(&self, canvas: &mut impl HudCanvas, x: f32, y: f32, size: f32, selected: bool) {
         if let Some(tex) = self.inv_back {
             let tint = if selected {
                 Color::rgba(1.0, 1.0, 0.85, 1.0)
             } else {
                 Color::rgba(0.85, 0.88, 0.95, 0.92)
             };
-            draw.tex_rect(
+            canvas.tex_rect(
                 tex,
                 Rect::new(x, y, size, size),
                 Rect::new(0.0, 0.0, 1.0, 1.0),
                 tint,
             );
             if selected {
-                draw.fill_rect(
+                canvas.fill_rect(
                     Rect::new(x - 2.0, y - 2.0, size + 4.0, 2.0),
                     Color::rgba(1.0, 0.92, 0.35, 0.95),
                 );
-                draw.fill_rect(
+                canvas.fill_rect(
                     Rect::new(x - 2.0, y + size, size + 4.0, 2.0),
                     Color::rgba(1.0, 0.92, 0.35, 0.95),
                 );
             }
         } else {
-            draw.fill_rect(
+            canvas.fill_rect(
                 Rect::new(x - 2.0, y - 2.0, size + 4.0, size + 4.0),
                 if selected {
                     crate::palette::HUD_HOTBAR_RING
@@ -194,7 +194,7 @@ impl HudChrome {
                     crate::palette::HUD_HOTBAR_RING_IDLE
                 },
             );
-            draw.fill_rect(
+            canvas.fill_rect(
                 Rect::new(x, y, size, size),
                 if selected {
                     crate::palette::HUD_HOTBAR_SELECTED
@@ -228,13 +228,13 @@ fn upload_named(draw: &mut DrawList, path: Option<&Path>) -> Option<Tex> {
     }
 }
 
-fn paint_heart_fallback(draw: &mut DrawList, x: f32, y: f32, fill: f32) {
+fn paint_heart_fallback(canvas: &mut impl HudCanvas, x: f32, y: f32, fill: f32) {
     let empty = Color::rgba(0.25, 0.08, 0.10, 0.85);
     let full = Color::rgb(0.92, 0.18, 0.28);
-    draw.fill_rect(Rect::new(x + 4.0, y + 2.0, 6.0, 6.0), empty);
-    draw.fill_rect(Rect::new(x + 12.0, y + 2.0, 6.0, 6.0), empty);
-    draw.fill_rect(Rect::new(x + 2.0, y + 6.0, 18.0, 10.0), empty);
-    draw.fill_rect(Rect::new(x + 6.0, y + 14.0, 10.0, 6.0), empty);
+    canvas.fill_rect(Rect::new(x + 4.0, y + 2.0, 6.0, 6.0), empty);
+    canvas.fill_rect(Rect::new(x + 12.0, y + 2.0, 6.0, 6.0), empty);
+    canvas.fill_rect(Rect::new(x + 2.0, y + 6.0, 18.0, 10.0), empty);
+    canvas.fill_rect(Rect::new(x + 6.0, y + 14.0, 10.0, 6.0), empty);
     if fill > 0.02 {
         let c = if fill >= 0.99 {
             full
@@ -242,17 +242,17 @@ fn paint_heart_fallback(draw: &mut DrawList, x: f32, y: f32, fill: f32) {
             Color::rgba(full.r, full.g, full.b, 0.35 + 0.65 * fill)
         };
         let w = 18.0 * fill.clamp(0.0, 1.0);
-        draw.fill_rect(Rect::new(x + 2.0, y + 6.0, w, 10.0), c);
+        canvas.fill_rect(Rect::new(x + 2.0, y + 6.0, w, 10.0), c);
         if fill > 0.45 {
-            draw.fill_rect(Rect::new(x + 4.0, y + 2.0, 6.0, 6.0), c);
+            canvas.fill_rect(Rect::new(x + 4.0, y + 2.0, 6.0, 6.0), c);
         }
         if fill > 0.7 {
-            draw.fill_rect(Rect::new(x + 12.0, y + 2.0, 6.0, 6.0), c);
+            canvas.fill_rect(Rect::new(x + 12.0, y + 2.0, 6.0, 6.0), c);
         }
     }
 }
 
-fn fill_disc(draw: &mut DrawList, cx: f32, cy: f32, radius: f32, color: Color) {
+fn fill_disc(canvas: &mut impl HudCanvas, cx: f32, cy: f32, radius: f32, color: Color) {
     let r = radius.max(1.0);
     let y0 = (cy - r).floor() as i32;
     let y1 = (cy + r).ceil() as i32;
@@ -263,16 +263,16 @@ fn fill_disc(draw: &mut DrawList, cx: f32, cy: f32, radius: f32, color: Color) {
             continue;
         }
         let half = inner.sqrt();
-        draw.fill_rect(Rect::new(cx - half, y as f32, half * 2.0, 1.0), color);
+        canvas.fill_rect(Rect::new(cx - half, y as f32, half * 2.0, 1.0), color);
     }
 }
 
-fn paint_star_fallback(draw: &mut DrawList, x: f32, y: f32, fill: f32) {
+fn paint_star_fallback(canvas: &mut impl HudCanvas, x: f32, y: f32, fill: f32) {
     let empty = Color::rgba(0.12, 0.16, 0.35, 0.8);
     let full = Color::rgb(0.45, 0.65, 1.0);
-    fill_disc(draw, x + 10.0, y + 10.0, 9.0, empty);
+    fill_disc(canvas, x + 10.0, y + 10.0, 9.0, empty);
     if fill > 0.02 {
         let r = 3.0 + 6.0 * fill.clamp(0.0, 1.0);
-        fill_disc(draw, x + 10.0, y + 10.0, r, full);
+        fill_disc(canvas, x + 10.0, y + 10.0, r, full);
     }
 }

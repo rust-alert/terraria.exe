@@ -4,7 +4,7 @@
 use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
 
 use spark_types::{Color, Rect, Vec2};
-use spark_renderer::DrawList;
+use spark_renderer::HudCanvas;
 use tr_types::ItemId;
 
 use crate::craft::{CraftStation, recipes};
@@ -557,7 +557,10 @@ impl TerrariaState {
         }
     }
 
-    pub(crate) fn paint_hud(&self, draw: &mut DrawList) {
+    /// 叠在 retained HUD 之上的屏幕空间装饰（迷你地图带 / 商店图标 / 全图 / 光标物 / 调试）。
+    ///
+    /// 快捷栏、心星、背包槽图标已由 `PlayingHudUi` 绘制，不再经本函数重复叠绘。
+    pub(crate) fn paint_hud(&self, canvas: &mut impl HudCanvas) {
         let Some(player) = self.play.player.as_ref() else {
             return;
         };
@@ -565,102 +568,48 @@ impl TerrariaState {
             return;
         };
 
-        self.paint_hotbar(draw, player);
-        self.paint_vitals(draw, player);
-        self.paint_minimap_chip(draw, player, world);
+        self.paint_minimap_chip(canvas, player, world);
 
         if self.ui.debug_hud {
-            self.paint_debug_overlay(draw, player, world);
+            self.paint_debug_overlay(canvas, player, world);
         }
 
-        if self.play.bag_open {
-            self.paint_bag(draw);
-        }
         if self.play.shop_open {
-            self.paint_shop(draw);
+            self.paint_shop(canvas);
         }
         if self.play.map_open {
-            self.paint_map(draw);
+            self.paint_map(canvas);
         }
 
-        // 光标物品跟鼠标。
+        // 光标物品跟鼠标（尚未挂 retained `CursorStackUi`）。
         if let Some(stack) = &self.play.cursor_stack {
             let (mx, my) = self.view.mouse;
             let id = stack.id;
             if let Some(view) = self.render.icon_atlas.view(id) {
-                draw.tex_rect(
+                canvas.tex_rect(
                     view.tex,
                     Rect::new(mx - 14.0, my - 14.0, 28.0, 28.0),
                     view.uv,
                     Color::rgba(1.0, 1.0, 1.0, 0.95),
                 );
             } else {
-                draw.fill_rect(Rect::new(mx - 14.0, my - 14.0, 28.0, 28.0), item_swatch(id));
+                canvas.fill_rect(Rect::new(mx - 14.0, my - 14.0, 28.0, 28.0), item_swatch(id));
             }
             if stack.count > 1 {
-                draw.text(
+                canvas.text(
                     mx + 4.0,
                     my + 6.0,
                     12.0,
                     TEXT_MAIN,
-                    &format!("{}", stack.count),
+                    format!("{}", stack.count),
                 );
             }
         }
     }
 
-    fn paint_vitals(&self, draw: &mut DrawList, player: &crate::player::Player) {
-        // 右上生命心；魔力星排在心下方横向。
-        let heart_n = ((player.max_hp / 20.0).ceil() as i32).clamp(1, 20);
-        let filled = (player.hp / 20.0).clamp(0.0, heart_n as f32);
-        let star_n = ((player.max_mp / 20.0).ceil() as i32).clamp(0, 20);
-        let star_f = (player.mp / 20.0).clamp(0.0, star_n as f32);
-
-        let right = self.view.screen_w - 16.0;
-        let top = 16.0;
-        let cols = 10i32;
-        let heart_sz = 22.0;
-        let mut heart_rows = 1i32;
-        for i in 0..heart_n {
-            let col = i % cols;
-            let row = i / cols;
-            heart_rows = heart_rows.max(row + 1);
-            let x = right - (cols - col) as f32 * 26.0;
-            let y = top + row as f32 * 24.0;
-            let amt = (filled - i as f32).clamp(0.0, 1.0);
-            self.render.hud_chrome.paint_heart(draw, x, y, heart_sz, amt);
-        }
-        let mana_top = top + heart_rows as f32 * 24.0 + 6.0;
-        let mana_sz = 20.0;
-        for i in 0..star_n {
-            let x = right - (i + 1) as f32 * 22.0;
-            let y = mana_top;
-            let amt = (star_f - i as f32).clamp(0.0, 1.0);
-            self.render.hud_chrome.paint_mana(draw, x, y, mana_sz, amt);
-        }
-
-        let coins = player.inv.get(ItemId::COPPER_COIN);
-        let coin_y = mana_top + 26.0;
-        // 铜币数字由 `VitalsChrome` retained 层绘制。
-        let _ = coins;
-        if let Some(view) = self.render.icon_atlas.view(ItemId::COPPER_COIN) {
-            draw.tex_rect(
-                view.tex,
-                Rect::new(right - 120.0, coin_y, 18.0, 18.0),
-                view.uv,
-                Color::rgba(1.0, 1.0, 1.0, 1.0),
-            );
-        } else {
-            draw.fill_rect(
-                Rect::new(right - 120.0, coin_y, 18.0, 18.0),
-                item_swatch(ItemId::COPPER_COIN),
-            );
-        }
-    }
-
     fn paint_minimap_chip(
         &self,
-        draw: &mut DrawList,
+        canvas: &mut impl HudCanvas,
         player: &crate::player::Player,
         world: &tr_world::World,
     ) {
@@ -674,7 +623,7 @@ impl TerrariaState {
         let my = y + 40.0;
         let mw = w - 16.0;
         let mh = 18.0;
-        draw.fill_rect(Rect::new(mx, my, mw, mh), Color::rgb(0.04, 0.06, 0.09));
+        canvas.fill_rect(Rect::new(mx, my, mw, mh), Color::rgb(0.04, 0.06, 0.09));
         let scale = mw / world.width() as f32;
         for wx in 0..world.width() {
             let hgt = world.surface_at(wx);
@@ -687,7 +636,7 @@ impl TerrariaState {
                 tr_world::BiomeId::Tundra => Color::rgb(0.35, 0.48, 0.58),
                 tr_world::BiomeId::Underworld => Color::rgb(0.45, 0.12, 0.08),
             };
-            draw.fill_rect(
+            canvas.fill_rect(
                 Rect::new(
                     mx + wx as f32 * scale,
                     my + mh - col_h,
@@ -698,48 +647,15 @@ impl TerrariaState {
             );
         }
         let px = mx + (tx as f32 / world.width() as f32) * mw;
-        draw.fill_rect(
+        canvas.fill_rect(
             Rect::new(px - 1.0, my, 2.0, mh),
             Color::rgb(1.0, 0.85, 0.35),
         );
     }
 
-    fn paint_hotbar(&self, draw: &mut DrawList, player: &crate::player::Player) {
-        let (base_x, base_y, slot, gap, n) = hotbar_geom(self.view.screen_w, self.view.screen_h);
-
-        for i in 0..n {
-            let x = base_x + i as f32 * (slot + gap);
-            // 槽底 / 选中环 / 数字键由 `PlayingHudUi` retained 层绘制。
-            if let Some(stack) = player.inv.hotbar[i].as_ref() {
-                let id = stack.id;
-                if let Some(view) = self.render.icon_atlas.view(id) {
-                    draw.tex_rect(
-                        view.tex,
-                        Rect::new(x + 10.0, base_y + 10.0, 28.0, 28.0),
-                        view.uv,
-                        Color::rgba(1.0, 1.0, 1.0, 1.0),
-                    );
-                } else {
-                    let icon = item_swatch(id);
-                    draw.fill_rect(Rect::new(x + 10.0, base_y + 10.0, 28.0, 28.0), icon);
-                }
-                if let Some((cur, max)) = stack.tool_dur_left() {
-                    let r = (cur as f32 / max.max(1) as f32).clamp(0.0, 1.0);
-                    draw.fill_rect(
-                        Rect::new(x + 4.0, base_y + slot - 6.0, (slot - 8.0) * r, 3.0),
-                        Color::rgb(0.35, 0.85, 0.5),
-                    );
-                }
-                if stack.count > 1 {
-                    draw.text(x + 6.0, base_y + slot - 16.0, 12.0, TEXT_MAIN, &format!("{}", stack.count));
-                }
-            }
-        }
-    }
-
     fn paint_debug_overlay(
         &self,
-        draw: &mut DrawList,
+        canvas: &mut impl HudCanvas,
         player: &crate::player::Player,
         world: &tr_world::World,
     ) {
@@ -759,9 +675,14 @@ impl TerrariaState {
                 sel.label().to_string()
             }
         };
-        draw.fill_rect(Rect::new(72.0, 64.0, 520.0, 72.0), Color::rgba(0.02, 0.04, 0.08, 0.88));
-        draw.text(84.0, 72.0, 12.0, Color::rgb(0.55, 1.0, 0.7), "F3 调试");
-        draw.text(84.0, 92.0, 12.0, TEXT_DIM, &format!(
+        canvas.fill_rect(Rect::new(72.0, 64.0, 520.0, 72.0), Color::rgba(0.02, 0.04, 0.08, 0.88));
+        canvas.text(84.0, 72.0, 12.0, Color::rgb(0.55, 1.0, 0.7), "F3 调试");
+        canvas.text(
+            84.0,
+            92.0,
+            12.0,
+            TEXT_DIM,
+            format!(
                 "群系:{biome}  家园:{home}  站:{}  怪:{}  甲:{:.0}%  手:{hand}",
                 match player.craft_station_now(world) {
                     CraftStation::Hand => "徒手",
@@ -770,55 +691,24 @@ impl TerrariaState {
                 },
                 self.play.enemies.len(),
                 player.defense() * 100.0,
-            ));
-        draw.text(84.0, 110.0, 12.0, TEXT_DIM, "I 背包  Esc 暂停  M 地图  E 交互");
+            ),
+        );
+        canvas.text(84.0, 110.0, 12.0, TEXT_DIM, "I 背包  Esc 暂停  M 地图  E 交互");
     }
 
-    fn paint_item_in_slot(
-        &self,
-        draw: &mut DrawList,
-        slot: Rect,
-        stack: &crate::player::ItemStack,
-    ) {
-        let id = stack.id;
-        let icon = 28.0_f32.min(slot.w - 8.0);
-        let ox = slot.x + (slot.w - icon) * 0.5;
-        let oy = slot.y + (slot.h - icon) * 0.5 - 2.0;
-        if let Some(view) = self.render.icon_atlas.view(id) {
-            draw.tex_rect(
-                view.tex,
-                Rect::new(ox, oy, icon, icon),
-                view.uv,
-                Color::rgba(1.0, 1.0, 1.0, 1.0),
-            );
-        } else {
-            draw.fill_rect(Rect::new(ox, oy, icon, icon), item_swatch(id));
-        }
-        if let Some((cur, max)) = stack.tool_dur_left() {
-            let r = (cur as f32 / max.max(1) as f32).clamp(0.0, 1.0);
-            draw.fill_rect(
-                Rect::new(slot.x + 4.0, slot.y + slot.h - 6.0, (slot.w - 8.0) * r, 3.0),
-                Color::rgb(0.35, 0.85, 0.5),
-            );
-        }
-        if stack.count > 0 {
-            draw.text(slot.x + 4.0, slot.y + slot.h - 16.0, 11.0, TEXT_MAIN, &format!("{}", stack.count));
-        }
-    }
-
-    pub(crate) fn paint_shop(&self, draw: &mut DrawList) {
+    pub(crate) fn paint_shop(&self, canvas: &mut impl HudCanvas) {
         // 面板 / 行 chrome / 文案由 `ShopPanel` retained 层绘制；这里只叠商品图标。
         for (i, offer) in crate::shop::MERCHANT_OFFERS.iter().enumerate() {
             let r = shop_row_rect(self.view.screen_w, i);
             if let Some(view) = self.render.icon_atlas.view(offer.item) {
-                draw.tex_rect(
+                canvas.tex_rect(
                     view.tex,
                     Rect::new(r.x + 6.0, r.y + 3.0, 28.0, 28.0),
                     view.uv,
                     Color::rgba(1.0, 1.0, 1.0, 1.0),
                 );
             } else {
-                draw.fill_rect(
+                canvas.fill_rect(
                     Rect::new(r.x + 6.0, r.y + 3.0, 28.0, 28.0),
                     item_swatch(offer.item),
                 );
@@ -826,63 +716,7 @@ impl TerrariaState {
         }
     }
 
-    pub(crate) fn paint_bag(&self, draw: &mut DrawList) {
-        let Some(player) = self.play.player.as_ref() else {
-            return;
-        };
-        let Some(world) = self.play.world.as_ref() else {
-            return;
-        };
-        let bag_n = player.inv.bag.len();
-        let chest = self.play.chest_open.is_some();
-        // 面板 / 标题 / 制作行 / 槽位 chrome 由 `BagPanel` retained 层绘制。
-        // 这里只叠物品图标。
-
-        if let Some((cx, cy)) = self.play.chest_open {
-            let entries: Vec<(ItemId, u32)> = world
-                .chests
-                .get(&(cx, cy))
-                .map(|m| {
-                    let mut v: Vec<_> = m
-                        .iter()
-                        .filter(|(_, n)| **n > 0)
-                        .map(|(a, b)| (*a, *b))
-                        .collect();
-                    v.sort_by_key(|(id, _)| id.0);
-                    v
-                })
-                .unwrap_or_default();
-            let slots = (entries.len() + 1).min(40);
-            for i in 0..slots {
-                let slot = chest_slot_rect(self.view.screen_w, self.view.screen_h, bag_n, i);
-                if let Some(&(id, n)) = entries.get(i) {
-                    self.paint_item_in_slot(
-                        draw,
-                        slot,
-                        &crate::player::ItemStack::new(id, n),
-                    );
-                }
-            }
-        }
-
-        for i in 0..bag_n {
-            let slot = bag_slot_rect(self.view.screen_w, self.view.screen_h, bag_n, chest, i);
-            if let Some(stack) = player.inv.bag.get(i).and_then(|s| s.as_ref()) {
-                self.paint_item_in_slot(draw, slot, stack);
-            }
-        }
-
-        let armor_r = equip_armor_rect(self.view.screen_w, self.view.screen_h, bag_n, chest);
-        let acc_r = equip_acc_rect(self.view.screen_w, self.view.screen_h, bag_n, chest);
-        if let Some(stack) = player.inv.armor.as_ref() {
-            self.paint_item_in_slot(draw, armor_r, stack);
-        }
-        if let Some(stack) = player.inv.accessory.as_ref() {
-            self.paint_item_in_slot(draw, acc_r, stack);
-        }
-    }
-
-    pub(crate) fn paint_map(&self, draw: &mut DrawList) {
+    pub(crate) fn paint_map(&self, canvas: &mut impl HudCanvas) {
         let Some(world) = self.play.world.as_ref() else {
             return;
         };
@@ -909,7 +743,7 @@ impl TerrariaState {
                 tr_world::BiomeId::Tundra => Color::rgb(0.42, 0.55, 0.68),
                 tr_world::BiomeId::Underworld => Color::rgb(0.50, 0.14, 0.08),
             };
-            draw.fill_rect(
+            canvas.fill_rect(
                 Rect::new(mx + x as f32 * scale_x, top, scale_x.max(1.0), col_h),
                 ground,
             );
@@ -917,7 +751,7 @@ impl TerrariaState {
         let (sx, sy) = world.spawn_pos();
         let stx = world.wrap_tx((sx / TILE).floor() as i32);
         let sty = (sy / TILE).floor() as i32;
-        draw.fill_rect(
+        canvas.fill_rect(
             Rect::new(
                 mx + stx as f32 * scale_x - 3.0,
                 my + sty as f32 * scale_y - 3.0,
@@ -929,7 +763,7 @@ impl TerrariaState {
         let (px, _, _, _) = player.hitbox();
         let ptx = world.wrap_tx((px / TILE).floor() as i32);
         let pty = (player.y / TILE).floor() as i32;
-        draw.fill_rect(
+        canvas.fill_rect(
             Rect::new(
                 mx + ptx as f32 * scale_x - 3.0,
                 my + pty as f32 * scale_y - 3.0,

@@ -154,7 +154,7 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
                 .title_chrome
                 .ensure(draw, &state.content_assets);
             state.paint_menu_screen(draw, &mut ui_batch);
-            log_title_draw_once(&state, draw);
+            log_title_draw_once(&state, draw, &ui_batch);
         }
         Screen::Playing => {
             state.render.icon_atlas.ensure(draw, &state.content_assets);
@@ -176,17 +176,16 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
             state.prepare_viewport_tiles(draw);
             draw.begin_world();
             state.draw_world(draw);
-            draw.begin_hud();
-            // retained chrome 进 UI 批次；图标 / 心 / 背包叠绘仍走 DrawList HUD。
+            // retained chrome + 叠绘装饰全部进 UI 批次，不再写 DrawList::hud_*。
             let mut hud_ui = state
                 .hud_ui
                 .take()
                 .unwrap_or_else(crate::ui::PlayingHudUi::new);
             hud_ui.paint_into(&mut ui_batch);
             state.hud_ui = Some(hud_ui);
-            state.paint_hud(draw);
+            state.paint_hud(&mut ui_batch);
             if state.ui.debug_hud {
-                state.paint_boot_frames(draw);
+                state.paint_boot_frames(draw, &mut ui_batch);
             }
         }
         Screen::Pause => {
@@ -209,10 +208,9 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
             state.prepare_viewport_tiles(draw);
             draw.begin_world();
             state.draw_world(draw);
-            draw.begin_hud();
             state.paint_menu_screen(draw, &mut ui_batch);
             if state.ui.debug_hud {
-                state.paint_boot_frames(draw);
+                state.paint_boot_frames(draw, &mut ui_batch);
             }
         }
     }
@@ -401,8 +399,8 @@ fn clock_hm(day_t: f32) -> (u32, u32) {
 
 static TITLE_DRAW_LOGGED: AtomicBool = AtomicBool::new(false);
 
-/// 首帧标题绘制后打一次 DrawList 计数，便于对照灰屏 / 缺图。
-fn log_title_draw_once(state: &TerrariaState, draw: &DrawList) {
+/// 首帧标题绘制后打一次计数：世界层看 `DrawList`，屏幕层看 `UiRenderBatch`。
+fn log_title_draw_once(state: &TerrariaState, draw: &DrawList, ui: &UiRenderBatch) {
     if TITLE_DRAW_LOGGED.swap(true, Ordering::Relaxed) {
         return;
     }
@@ -413,9 +411,11 @@ fn log_title_draw_once(state: &TerrariaState, draw: &DrawList) {
         uploads = draw.texture_uploads.len(),
         world_quads = draw.quads.len(),
         world_tex = draw.tex_quads.len(),
-        hud_quads = draw.hud_quads.len(),
-        hud_tex = draw.hud_tex_quads.len(),
-        texts = draw.texts.len(),
-        "title frame DrawList counts after ensure+paint"
+        ui_quads = ui.quads.len(),
+        ui_tex = ui.tex_quads.len(),
+        ui_texts = ui.texts.len(),
+        draw_hud_quads = draw.hud_quads.len(),
+        draw_hud_tex = draw.hud_tex_quads.len(),
+        "title frame counts after ensure+paint (UI on batch)"
     );
 }
