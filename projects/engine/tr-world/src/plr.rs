@@ -54,14 +54,25 @@ pub struct PlrSummary {
 }
 
 impl PlrSummary {
-    /// 难度显示名。
-    pub fn difficulty_label(&self) -> &'static str {
+    /// 难度对应的安装本地化键（`UI.Softcore` 等）；未知时 `None`。
+    pub fn difficulty_locale_key(&self) -> Option<&'static str> {
         match self.difficulty {
-            0 => "经典",
-            1 => "中核",
-            2 => "硬核",
-            3 => "旅行",
-            _ => "未知",
+            0 => Some("UI.Softcore"),
+            1 => Some("UI.Mediumcore"),
+            2 => Some("UI.Hardcore"),
+            3 => Some("UI.Creative"),
+            _ => None,
+        }
+    }
+
+    /// 英文回退显示名（无本地化表时用）。
+    pub fn difficulty_fallback(&self) -> &'static str {
+        match self.difficulty {
+            0 => "Classic",
+            1 => "Mediumcore",
+            2 => "Hardcore",
+            3 => "Journey",
+            _ => "Unknown",
         }
     }
 

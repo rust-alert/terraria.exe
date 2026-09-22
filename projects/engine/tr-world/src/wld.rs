@@ -513,32 +513,49 @@ pub struct WldSummary {
 }
 
 impl WldSummary {
-    /// 模式显示名。
-    pub fn game_mode_label(&self) -> &'static str {
+    /// 游戏模式本地化键（`UI.Normal` / `Expert` / `Master` / `Creative`）。
+    pub fn game_mode_locale_key(&self) -> Option<&'static str> {
         match self.game_mode {
-            0 => "经典",
-            1 => "专家",
-            2 => "大师",
-            3 => "旅行",
-            _ => "未知",
+            0 => Some("UI.Normal"),
+            1 => Some("UI.Expert"),
+            2 => Some("UI.Master"),
+            3 => Some("UI.Creative"),
+            _ => None,
         }
     }
 
-    /// 尺寸显示名（按格宽近似原版小/中/大）。
-    pub fn size_label(&self) -> &'static str {
+    /// 英文回退模式名。
+    pub fn game_mode_fallback(&self) -> &'static str {
+        match self.game_mode {
+            0 => "Classic",
+            1 => "Expert",
+            2 => "Master",
+            3 => "Journey",
+            _ => "Unknown",
+        }
+    }
+
+    /// 世界尺寸档位键（`UI.WorldSizeSmall` 等）。
+    pub fn size_locale_key(&self) -> &'static str {
         match self.tiles_wide {
-            0..=5000 => "小世界",
-            5001..=7200 => "中世界",
-            _ => "大世界",
+            0..=5000 => "UI.WorldSizeSmall",
+            5001..=7200 => "UI.WorldSizeMedium",
+            _ => "UI.WorldSizeLarge",
         }
     }
 
-    /// `已创建: Y/M/D`（月日不补零，对齐原版中文 UI）。
-    pub fn created_label(&self) -> String {
-        match ymd_from_dotnet_ticks(self.creation_ticks) {
-            Some((y, m, d)) => format!("已创建: {y}/{m}/{d}"),
-            None => "已创建: ?".into(),
+    /// 尺寸英文回退（`Small` / `Medium` / `Large`）。
+    pub fn size_fallback(&self) -> &'static str {
+        match self.tiles_wide {
+            0..=5000 => "Small",
+            5001..=7200 => "Medium",
+            _ => "Large",
         }
+    }
+
+    /// 创建日 `Y/M/D`（月日不补零）；失败时 `None`。
+    pub fn created_ymd(&self) -> Option<(i32, u32, u32)> {
+        ymd_from_dotnet_ticks(self.creation_ticks)
     }
 }
 
