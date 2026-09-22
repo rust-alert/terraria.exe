@@ -32,7 +32,7 @@ pub struct GameUi {
     runtime: UiRuntime,
     dirty: bool,
     last_screen: Option<Screen>,
-    /// 角色/世界列表与 toast 变化时强制 remount。
+    /// 角色/世界列表变化时强制 reconcile（尽量保留 WidgetId）。
     last_sig: u64,
 }
 
@@ -87,15 +87,16 @@ impl GameUi {
         } else {
             spark_widget::column().key("playing-empty")
         };
-        self.runtime.mount_scene(builder);
+        self.runtime.reconcile_scene(builder);
         // 不在 remount 时强抢焦点：否则首项常驻金黄，且与指针 hover 抢视觉。
         // 键盘导航仍可在首次方向键 / Tab 时由 `spark-widget` 焦点系统接管。
+        // `reconcile_scene` 会按 key 保留既有 hover / focus。
         self.last_screen = Some(screen);
         self.last_sig = Self::content_sig(state);
         self.dirty = false;
     }
 
-    /// 菜单帧：必要时 remount → layout → 输入 → 再 layout → 消费命令。
+    /// 菜单帧：必要时 reconcile → layout → 输入 → 再 layout → 消费命令。
     pub fn tick_menu(&mut self, state: &mut TerrariaState, input: &Input, dt: f32) {
         let screen = state.ui.screen;
         if !Self::needs_menu(screen) {

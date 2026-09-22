@@ -55,14 +55,18 @@ fn build_title(state: &TerrariaState) -> WidgetBuilder {
     let font = (state.view.screen_h * 0.038).clamp(22.0, 34.0);
     let top = logo_top_pad(state.view.screen_w, state.view.screen_h);
     let mut items = Vec::new();
-    for (label, action) in TITLE_ITEMS {
+    for (i, (label, action)) in TITLE_ITEMS.iter().enumerate() {
         // 原版 idle：偏灰白；hover/focus 金黄由 widget 伪态上色。
-        items.push(text_btn(
-            label,
-            cmd_of(*action),
-            font,
-            Color::rgba(0.82, 0.84, 0.88, 0.95),
-        ));
+        // 稳定 key 供 `reconcile_scene` 保留悬停/焦点。
+        items.push(
+            text_btn(
+                label,
+                cmd_of(*action),
+                font,
+                Color::rgba(0.82, 0.84, 0.88, 0.95),
+            )
+            .key(format!("title-{i}")),
+        );
     }
 
     // Logo 由 `TitleChrome` 绘制；菜单从 Logo 下缘起垂直居中，版本/toast 走 chrome 层。
