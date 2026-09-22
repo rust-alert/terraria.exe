@@ -2,7 +2,8 @@
 
 use spark_types::Color;
 use spark_widget::{
-    Layout, LayoutSpec, Size, Style, WidgetBuilder, WidgetId, WidgetTree, label_widget, panel,
+    LayoutSpec, Style, WidgetBuilder, WidgetId, WidgetTree, label_widget, panel,
+    set_absolute_bounds, set_text, set_visible,
 };
 
 use crate::palette::{HUD_PANEL, HUD_TEXT_DIM};
@@ -26,14 +27,7 @@ impl MinimapChip {
                 background: Some(Color::rgba(HUD_PANEL.r, HUD_PANEL.g, HUD_PANEL.b, 0.55)),
                 ..Style::default()
             })
-            .layout(LayoutSpec {
-                kind: Layout::Absolute,
-                offset_x: chip.x,
-                offset_y: chip.y,
-                width: Size::Px(chip.w),
-                height: Size::Px(chip.h),
-                ..LayoutSpec::default()
-            })
+            .layout(LayoutSpec::absolute_bounds(chip.x, chip.y, chip.w, chip.h))
             .child(
                 label_widget()
                     .key("biome")
@@ -43,12 +37,7 @@ impl MinimapChip {
                         font_size: Some(12.0),
                         ..Style::default()
                     })
-                    .layout(LayoutSpec {
-                        kind: Layout::Absolute,
-                        offset_x: 8.0,
-                        offset_y: 6.0,
-                        ..LayoutSpec::default()
-                    }),
+                    .layout(LayoutSpec::absolute_at(8.0, 6.0)),
             )
             .child(
                 label_widget()
@@ -59,41 +48,27 @@ impl MinimapChip {
                         font_size: Some(11.0),
                         ..Style::default()
                     })
-                    .layout(LayoutSpec {
-                        kind: Layout::Absolute,
-                        offset_x: 8.0,
-                        offset_y: 24.0,
-                        ..LayoutSpec::default()
-                    }),
+                    .layout(LayoutSpec::absolute_at(8.0, 24.0)),
             )
     }
 
     pub fn bind(tree: &WidgetTree, hud_root: WidgetId) -> Option<Self> {
         let root = tree.child_by_key(hud_root, Self::KEY)?;
+        let ids = tree.children_by_keys(root, &["biome", "coords"])?;
         Some(Self {
             root,
-            biome: tree.child_by_key(root, "biome")?,
-            coords: tree.child_by_key(root, "coords")?,
+            biome: ids[0],
+            coords: ids[1],
         })
     }
 
     pub fn sync(&self, tree: &mut WidgetTree, biome_clock: &str, coords: &str) {
         let chip = minimap_chip_rect();
-        if let Some(n) = tree.node_mut(self.root) {
-            n.state.visible = true;
-            n.layout.kind = Layout::Absolute;
-            n.layout.offset_x = chip.x;
-            n.layout.offset_y = chip.y;
-            n.layout.width = Size::Px(chip.w);
-            n.layout.height = Size::Px(chip.h);
-        }
-        if let Some(n) = tree.node_mut(self.biome) {
-            n.state.visible = true;
-            n.content.text = Some(biome_clock.to_string());
-        }
-        if let Some(n) = tree.node_mut(self.coords) {
-            n.state.visible = true;
-            n.content.text = Some(coords.to_string());
-        }
+        set_visible(tree, self.root, true);
+        set_absolute_bounds(tree, self.root, chip.x, chip.y, chip.w, chip.h);
+        set_visible(tree, self.biome, true);
+        set_text(tree, self.biome, biome_clock);
+        set_visible(tree, self.coords, true);
+        set_text(tree, self.coords, coords);
     }
 }

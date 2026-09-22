@@ -1,7 +1,10 @@
 //! 物品图标快照：供热栏 / 背包 / 商店 / 光标共用。
 
 use spark_types::{Color, Rect};
-use spark_widget::{Layout, Size, UiImage, WidgetId, WidgetTree, label_widget, panel};
+use spark_widget::{
+    LayoutSpec, Size, UiImage, WidgetId, WidgetTree, label_widget, panel, set_absolute_bounds,
+    set_absolute_offset, set_background, set_image, set_text, set_visible,
+};
 use tr_types::ItemId;
 
 use crate::icons::IconAtlas;
@@ -51,26 +54,23 @@ pub fn place_item_icon(
     slot_size: f32,
     icon_size: f32,
 ) {
-    let Some(n) = tree.node_mut(icon) else {
-        return;
-    };
     let Some(s) = snap else {
-        n.state.visible = false;
+        set_visible(tree, icon, false);
         return;
     };
     let ox = slot_x + (slot_size - icon_size) * 0.5;
     let oy = slot_y + (slot_size - icon_size) * 0.5 - 2.0;
-    n.state.visible = true;
-    n.layout.kind = Layout::Absolute;
-    n.layout.offset_x = ox;
-    n.layout.offset_y = oy;
-    n.layout.width = Size::Px(icon_size);
-    n.layout.height = Size::Px(icon_size);
-    n.content.image = Some(
-        UiImage::new(asset_item(s.id))
-            .with_uv(s.uv)
-            .with_tint(Color::rgba(1.0, 1.0, 1.0, 1.0))
-            .with_preferred_size(spark_types::Vec2::new(icon_size, icon_size)),
+    set_visible(tree, icon, true);
+    set_absolute_bounds(tree, icon, ox, oy, icon_size, icon_size);
+    set_image(
+        tree,
+        icon,
+        Some(
+            UiImage::new(asset_item(s.id))
+                .with_uv(s.uv)
+                .with_tint(Color::rgba(1.0, 1.0, 1.0, 1.0))
+                .with_preferred_size(spark_types::Vec2::new(icon_size, icon_size)),
+        ),
     );
 }
 
@@ -83,18 +83,15 @@ pub fn place_item_count(
     slot_y: f32,
     slot_size: f32,
 ) {
-    let Some(n) = tree.node_mut(label) else {
-        return;
-    };
     match snap {
         Some(s) if s.count > 1 => {
-            n.state.visible = true;
-            n.layout.kind = Layout::Absolute;
-            n.layout.offset_x = slot_x + 4.0;
-            n.layout.offset_y = slot_y + slot_size - 16.0;
-            n.content.text = Some(format!("{}", s.count));
+            set_visible(tree, label, true);
+            set_absolute_offset(tree, label, slot_x + 4.0, slot_y + slot_size - 16.0);
+            set_text(tree, label, format!("{}", s.count));
         }
-        _ => n.state.visible = false,
+        _ => {
+            set_visible(tree, label, false);
+        }
     }
 }
 
@@ -107,20 +104,22 @@ pub fn place_item_dur(
     slot_y: f32,
     slot_size: f32,
 ) {
-    let Some(n) = tree.node_mut(bar) else {
-        return;
-    };
     match snap.and_then(|s| s.dur_ratio) {
         Some(r) => {
-            n.state.visible = true;
-            n.layout.kind = Layout::Absolute;
-            n.layout.offset_x = slot_x + 4.0;
-            n.layout.offset_y = slot_y + slot_size - 6.0;
-            n.layout.width = Size::Px((slot_size - 8.0) * r);
-            n.layout.height = Size::Px(3.0);
-            n.style.background = Some(Color::rgb(0.35, 0.85, 0.5));
+            set_visible(tree, bar, true);
+            set_absolute_bounds(
+                tree,
+                bar,
+                slot_x + 4.0,
+                slot_y + slot_size - 6.0,
+                (slot_size - 8.0) * r,
+                3.0,
+            );
+            set_background(tree, bar, Some(Color::rgb(0.35, 0.85, 0.5)));
         }
-        None => n.state.visible = false,
+        None => {
+            set_visible(tree, bar, false);
+        }
     }
 }
 
@@ -129,12 +128,7 @@ pub fn build_icon_leaf(key: &str) -> spark_widget::WidgetBuilder {
     spark_widget::image_widget()
         .key(key)
         .image(UiImage::new(asset_item(ItemId(0))))
-        .layout(spark_widget::LayoutSpec {
-            kind: Layout::Absolute,
-            width: Size::Px(28.0),
-            height: Size::Px(28.0),
-            ..spark_widget::LayoutSpec::default()
-        })
+        .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 28.0, 28.0))
 }
 
 /// 构建数量标签。
@@ -147,10 +141,7 @@ pub fn build_count_leaf(key: &str) -> spark_widget::WidgetBuilder {
             font_size: Some(11.0),
             ..spark_widget::Style::default()
         })
-        .layout(spark_widget::LayoutSpec {
-            kind: Layout::Absolute,
-            ..spark_widget::LayoutSpec::default()
-        })
+        .layout(LayoutSpec::absolute_at(0.0, 0.0))
 }
 
 /// 构建耐久条。
@@ -161,10 +152,10 @@ pub fn build_dur_leaf(key: &str) -> spark_widget::WidgetBuilder {
             background: Some(Color::rgb(0.35, 0.85, 0.5)),
             ..spark_widget::Style::default()
         })
-        .layout(spark_widget::LayoutSpec {
-            kind: Layout::Absolute,
+        .layout(LayoutSpec {
+            kind: spark_widget::Layout::Absolute,
             width: Size::Px(1.0),
             height: Size::Px(3.0),
-            ..spark_widget::LayoutSpec::default()
+            ..LayoutSpec::default()
         })
 }
