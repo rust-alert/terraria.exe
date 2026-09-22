@@ -34,7 +34,7 @@ pub struct TitleSlotReport {
     pub kind: Option<TextureFailKind>,
     /// 原始错误文案。
     pub detail: Option<String>,
-    /// 是否计入健康检查。
+    /// 是否为标题屏必需槽（失败则进诊断态）。
     pub required: bool,
 }
 
@@ -99,7 +99,7 @@ impl TitleChrome {
             "far",
             "Background_7.xnb",
             assets.title_bg_far.as_deref(),
-            false,
+            true,
         );
         self.bg_mid = upload_slot(
             draw,
@@ -107,7 +107,7 @@ impl TitleChrome {
             "mid",
             "Background_26.xnb",
             assets.title_bg_mid.as_deref(),
-            false,
+            true,
         );
         self.bg_near = upload_slot(
             draw,
@@ -115,7 +115,7 @@ impl TitleChrome {
             "near",
             "Background_10.xnb",
             assets.title_bg_near.as_deref(),
-            false,
+            true,
         );
         self.bg_ground = upload_slot(
             draw,
@@ -123,9 +123,8 @@ impl TitleChrome {
             "ground",
             "Background_20.xnb",
             assets.title_bg_ground.as_deref(),
-            false,
+            true,
         );
-        // 「任一层背景」由 `is_healthy` 聚合；单层失败只记报告。
         self.tree_tops = upload_slot(
             draw,
             &mut self.reports,
@@ -181,36 +180,11 @@ impl TitleChrome {
                     "cloud",
                     name,
                     Some(path.as_path()),
-                    false,
+                    true,
                 ) {
                     self.clouds.push(tex);
                 }
             }
-            if self.clouds.is_empty() {
-                self.reports.push(TitleSlotReport {
-                    slot: "clouds",
-                    path: "Cloud_*.xnb".into(),
-                    ok: false,
-                    kind: Some(TextureFailKind::Other),
-                    detail: Some("Cloud 路径存在但全部解码/上传失败".into()),
-                    required: true,
-                });
-            }
-        }
-
-        let any_bg = self.bg_far.is_some()
-            || self.bg_mid.is_some()
-            || self.bg_near.is_some()
-            || self.bg_ground.is_some();
-        if !any_bg {
-            self.reports.push(TitleSlotReport {
-                slot: "background",
-                path: "Background_7|26|10|20.xnb".into(),
-                ok: false,
-                kind: Some(TextureFailKind::Missing),
-                detail: Some("四层远景均未成功上传".into()),
-                required: true,
-            });
         }
 
         let healthy = self.is_healthy();
@@ -239,7 +213,7 @@ impl TitleChrome {
                     kind = r.kind.map(|k| k.as_str()).unwrap_or("other"),
                     required = r.required,
                     detail = r.detail.as_deref().unwrap_or(""),
-                    "标题贴图失败"
+                    "标题必需/可选贴图失败"
                 );
             }
         }
@@ -260,7 +234,7 @@ impl TitleChrome {
             y,
             16.0,
             dim,
-            "必需：Logo、任一层 Background、Cloud、Cursor。失败时不伪装成品菜单。",
+            "必需槽：Logo、任一层 Background、Cloud、Cursor。失败时不伪装成品菜单。",
         );
         y += 32.0;
         for r in &self.reports {
@@ -299,7 +273,7 @@ impl TitleChrome {
             y,
             14.0,
             dim,
-            "检查 Content/Images 与 XNB SurfaceFormat。键盘仍可操作菜单退出。",
+            "检查 Content/Images 与 XNB SurfaceFormat。键盘仍可操作下方菜单退出。",
         );
     }
 
@@ -307,6 +281,7 @@ impl TitleChrome {
     pub fn paint_backdrop(&self, draw: &mut DrawList, sw: f32, sh: f32, t: f32) {
         paint_dusk_gradient(draw, sw, sh);
 
+        // 远 → 近，缓慢视差。
         let drift_far = (t * 2.5).sin() * 10.0;
         let drift_mid = (t * 3.5).sin() * 16.0;
         let drift_near = (t * 4.5).sin() * 22.0;
@@ -402,6 +377,7 @@ impl TitleChrome {
         let pulse = 0.96 + 0.04 * (t * 0.5).sin();
         let dest = Rect::new(body_x, body_y, body_s * pulse, body_s * pulse);
         if let Some(moon) = self.moon {
+            // Moon_0：竖排月相帧，边长 = 宽度。
             let frame = moon.w.max(1);
             let frames = (moon.h / frame).max(1);
             let uv_h = 1.0 / frames as f32;
@@ -427,6 +403,7 @@ impl TitleChrome {
         let Some(tops) = self.tree_tops else {
             return;
         };
+        // Tree_Tops_0：横排约 3 棵。取左右各一棵放大作前景框。
         let cols = 3u32;
         let cell_w = tops.w as f32 / cols as f32;
         let uv_w = 1.0 / cols as f32;
@@ -434,12 +411,14 @@ impl TitleChrome {
         let scale = (sh * 0.55 / tops.h as f32).clamp(3.0, 7.0);
         let dw = cell_w * scale;
         let dh = tops.h as f32 * scale;
+        // 左
         draw.tex_rect(
             tops.id,
             Rect::new(sw * 0.02 - dw * 0.15, ground - dh, dw, dh),
             Rect::new(0.0, 0.0, uv_w, 1.0),
             Color::rgba(0.12, 0.18, 0.12, 1.0),
         );
+        // 右（镜像用最右帧）
         draw.tex_rect(
             tops.id,
             Rect::new(sw * 0.98 - dw * 0.85, ground - dh * 1.05, dw, dh),
@@ -523,6 +502,7 @@ fn paint_layer_strip(
     }
     let x = (sw - dest_w) * 0.5 + drift;
     let y = sh * y_frac;
+    // 左右各铺一块，避免窄图露边。
     for ox in [-dest_w, 0.0, dest_w] {
         draw.tex_rect(
             tex.id,
@@ -537,17 +517,17 @@ fn upload_slot(
     draw: &mut DrawList,
     reports: &mut Vec<TitleSlotReport>,
     slot: &'static str,
-    expect_name: &str,
+    expected_name: &str,
     path: Option<&Path>,
     required: bool,
 ) -> Option<Tex> {
     let Some(path) = path else {
         reports.push(TitleSlotReport {
             slot,
-            path: expect_name.to_string(),
+            path: expected_name.to_string(),
             ok: false,
             kind: Some(TextureFailKind::Missing),
-            detail: Some("安装目录缺少该文件".into()),
+            detail: Some(format!("安装目录缺少 {expected_name}")),
             required,
         });
         return None;
@@ -604,6 +584,7 @@ fn paint_dusk_gradient(draw: &mut DrawList, sw: f32, sh: f32) {
         let t = i as f32 / (bands - 1) as f32;
         let y0 = sh * t;
         let y1 = sh * ((i + 1) as f32 / bands as f32);
+        // 上靛紫 → 中品红 → 下褐红，贴近暮色菜单。
         let (r, g, b) = if t < 0.40 {
             let u = t / 0.40;
             (
