@@ -60,8 +60,17 @@ fn terraria_update(world: &mut World) {
             let toast_t = state.ui.toast_t;
             let sw = state.view.screen_w;
             let sh = state.view.screen_h;
+            let (hotbar_sel, biome_clock, coords) = playing_hud_labels(&state);
             let mut hud_ui = std::mem::take(&mut state.hud_ui);
-            hud_ui.sync(sw, sh, &toast, toast_t);
+            hud_ui.sync(&crate::ui::PlayingHudSnap {
+                screen_w: sw,
+                screen_h: sh,
+                toast: &toast,
+                toast_t,
+                hotbar_sel,
+                biome_clock: &biome_clock,
+                coords: &coords,
+            });
             hud_ui.tick(frame.input, frame.dt, sw, sh);
             state.hud_ui = hud_ui;
         }
@@ -112,10 +121,11 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
             draw.begin_world();
             state.draw_world(draw);
             draw.begin_hud();
-            state.paint_hud(draw);
+            // retained chrome 先画，图标 / 心 / 背包叠在上面。
             let mut hud_ui = std::mem::take(&mut state.hud_ui);
             hud_ui.paint(draw);
             state.hud_ui = hud_ui;
+            state.paint_hud(draw);
             if state.ui.debug_hud {
                 state.paint_boot_frames(draw);
             }
@@ -148,4 +158,27 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
         }
     }
     world.resources.insert(state);
+}
+
+fn playing_hud_labels(state: &TerrariaState) -> (usize, String, String) {
+    let Some(player) = state.play.player.as_ref() else {
+        return (0, String::new(), String::new());
+    };
+    let Some(world) = state.play.world.as_ref() else {
+        return (player.inv.hotbar_sel, String::new(), String::new());
+    };
+    let tx = world.wrap_tx(((player.x + crate::player::HIT_W * 0.5) / tr_world::TILE).floor() as i32);
+    let ty = (player.y / tr_world::TILE).floor() as i32;
+    let (hh, mm) = clock_hm(state.play.day_t);
+    let biome_clock = format!("{}  {:02}:{:02}", world.biome_at_x(tx).name(), hh, mm);
+    let coords = format!("X:{tx}  Y:{ty}");
+    (player.inv.hotbar_sel, biome_clock, coords)
+}
+
+fn clock_hm(day_t: f32) -> (u32, u32) {
+    let phase = (day_t / 180.0).rem_euclid(1.0);
+    let hours = phase * 24.0;
+    let h = hours.floor() as u32;
+    let m = ((hours - h as f32) * 60.0).floor() as u32;
+    (h % 24, m % 60)
 }

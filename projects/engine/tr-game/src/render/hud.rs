@@ -56,15 +56,7 @@ fn item_swatch(id: ItemId) -> Color {
     Color::rgb(r, g, b)
 }
 
-fn clock_from_day_t(day_t: f32) -> (u32, u32) {
-    let phase = (day_t / 180.0).rem_euclid(1.0);
-    let hours = phase * 24.0;
-    let h = hours.floor() as u32;
-    let m = ((hours - h as f32) * 60.0).floor() as u32;
-    (h % 24, m % 60)
-}
-
-fn hotbar_geom(screen_w: f32, screen_h: f32) -> (f32, f32, f32, f32, usize) {
+pub(crate) fn hotbar_geom(screen_w: f32, screen_h: f32) -> (f32, f32, f32, f32, usize) {
     let slot = 44.0;
     let gap = 4.0;
     let n = HOTBAR_SLOTS;
@@ -78,7 +70,7 @@ fn vitals_rect(screen_w: f32) -> Rect {
     Rect::new(screen_w - 280.0, 12.0, 264.0, 100.0)
 }
 
-fn minimap_chip_rect() -> Rect {
+pub(crate) fn minimap_chip_rect() -> Rect {
     Rect::new(16.0, 16.0, 150.0, 64.0)
 }
 
@@ -673,15 +665,10 @@ impl TerrariaState {
     ) {
         let chip = minimap_chip_rect();
         let w = chip.w;
-        let h = chip.h;
         let x = chip.x;
         let y = chip.y;
-        draw.fill_rect(Rect::new(x, y, w, h), Color::rgba(PANEL.r, PANEL.g, PANEL.b, 0.55));
+        // 面板底与标签由 `PlayingHudUi` retained 层绘制；这里只叠迷你地形带。
         let tx = world.wrap_tx(((player.x + crate::player::HIT_W * 0.5) / TILE).floor() as i32);
-        let ty = (player.y / TILE).floor() as i32;
-        let (hh, mm) = clock_from_day_t(self.play.day_t);
-        draw.text(x + 8.0, y + 6.0, 12.0, TEXT_DIM, &format!("{}  {:02}:{:02}", world.biome_at_x(tx).name(), hh, mm));
-        draw.text(x + 8.0, y + 24.0, 11.0, TEXT_DIM, &format!("X:{tx}  Y:{ty}"));
         let mx = x + 8.0;
         let my = y + 40.0;
         let mw = w - 16.0;
@@ -721,8 +708,7 @@ impl TerrariaState {
 
         for i in 0..n {
             let x = base_x + i as f32 * (slot + gap);
-            let selected = player.inv.hotbar_sel % HOTBAR_SLOTS == i;
-            self.render.hud_chrome.paint_slot(draw, x, base_y, slot, selected);
+            // 槽底 / 选中环 / 数字键由 `PlayingHudUi` retained 层绘制。
             if let Some(stack) = player.inv.hotbar[i].as_ref() {
                 let id = stack.id;
                 if let Some(view) = self.render.icon_atlas.view(id) {
@@ -747,8 +733,6 @@ impl TerrariaState {
                     draw.text(x + 6.0, base_y + slot - 16.0, 12.0, TEXT_MAIN, &format!("{}", stack.count));
                 }
             }
-            let key = if i + 1 >= 10 { 0 } else { i + 1 };
-            draw.text(x + 4.0, base_y + 2.0, 11.0, TEXT_DIM, &format!("{key}"));
         }
     }
 

@@ -3,7 +3,7 @@
 mod hud_ui;
 mod menus;
 
-pub use hud_ui::PlayingHudUi;
+pub use hud_ui::{PlayingHudSnap, PlayingHudUi};
 
 use spark_types::Vec2;
 use spark_input::{Input, Key};
