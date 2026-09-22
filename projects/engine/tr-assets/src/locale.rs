@@ -94,8 +94,10 @@ fn try_extract_locale(bytes: &[u8], lang: &str) -> Option<InstallLocale> {
     let legacy = extract_legacy_menu(bytes, lang)?;
     merge_flat_category(&mut entries, "LegacyMenu", &legacy);
 
-    if let Some(ui) = extract_ui_menu_pair(bytes, lang) {
-        for (k, v) in ui {
+    if let Some(ui) = extract_ui_category(bytes, lang) {
+        merge_flat_category(&mut entries, "UI", &ui);
+    } else if let Some(pair) = extract_ui_menu_pair(bytes, lang) {
+        for (k, v) in pair {
             entries.insert(k, v);
         }
     } else if let Some((credits, workshop)) = find_credits_workshop_pair(bytes) {
@@ -192,6 +194,59 @@ fn score_legacy_for_lang(s: &str, lang: &str) -> i32 {
     }
     // 未知语言：接受任意含 12 的块，分较低。
     1
+}
+
+/// 按语言特征挑选完整 `UI` 对象（选角 / 选世界等键）。
+fn extract_ui_category(bytes: &[u8], lang: &str) -> Option<String> {
+    let marker = b"\"UI\":";
+    let mut start = 0usize;
+    let mut best: Option<(i32, String)> = None;
+    while let Some(rel) = find_slice(bytes, marker, start) {
+        let brace_at = match find_byte(bytes, b'{', rel) {
+            Some(i) => i,
+            None => break,
+        };
+        let end = match match_brace(bytes, brace_at) {
+            Some(e) => e,
+            None => {
+                start = rel + marker.len();
+                continue;
+            }
+        };
+        if let Ok(s) = std::str::from_utf8(&bytes[brace_at..end]) {
+            let score = score_ui_for_lang(s, lang);
+            if score > 0 {
+                match &best {
+                    Some((b, _)) if *b >= score => {}
+                    _ => best = Some((score, s.to_string())),
+                }
+            }
+        }
+        start = end;
+        if start >= bytes.len() {
+            break;
+        }
+    }
+    best.map(|(_, s)| s)
+}
+
+fn score_ui_for_lang(s: &str, lang: &str) -> i32 {
+    if !s.contains("\"SelectPlayer\"") {
+        return 0;
+    }
+    let lower = lang.to_ascii_lowercase();
+    if lower.starts_with("zh") {
+        return if s.contains("选择玩家") { 100 } else { 0 };
+    }
+    if lower.starts_with("en") {
+        return if s.contains("Select Player") { 100 } else { 0 };
+    }
+    // 其它语言：有 SelectPlayer 即接受，分较低。
+    if s.contains("\"SelectWorld\"") && s.contains("\"Back\"") {
+        40
+    } else {
+        1
+    }
 }
 
 /// 从 `"LegacyMenu": { ... }` 切出对象正文（含花括号）。保留供测试。
