@@ -13,7 +13,7 @@ use super::chrome::{
     MENU_DIVIDER, MENU_ICON, MENU_NAME, MENU_PANEL_BORDER, MENU_TEXT, bordered_card,
 };
 use super::cmds::{
-    ACT_CHAR_CLOUD, ACT_CHAR_DELETE, ACT_CHAR_FAV, CMD_CHAR_PLAY_BASE, CMD_WORLD_PLAY_BASE,
+    ACT_CHAR_CLOUD, ACT_CHAR_DELETE, ACT_CHAR_FAV, ACT_CHAR_PLAY, ACT_WORLD_PLAY,
 };
 
 /// 小图标按钮（播放 / 收藏 / 云 / 删除等）：无底板，浅蓝字，贴近原版小按钮。
@@ -226,7 +226,7 @@ fn stat_chip(icon: WidgetBuilder, text: String, fg: Color) -> WidgetBuilder {
 
 /// 角色列表一行。
 pub fn character_row(ch: &SessionCharacter, index: usize, _selected: bool) -> WidgetBuilder {
-    let play = UiCommand::Custom(CMD_CHAR_PLAY_BASE + index as u64);
+    let play = UiCommand::action_with(ACT_CHAR_PLAY, index as u64);
 
     let portrait_col = column()
         .layout(LayoutSpec {
@@ -366,7 +366,7 @@ pub fn character_row(ch: &SessionCharacter, index: usize, _selected: bool) -> Wi
 
 /// 世界列表一行（独立描边卡片）。
 pub fn world_row(w: &SessionWorld, index: usize, _selected: bool) -> WidgetBuilder {
-    let play = UiCommand::Custom(CMD_WORLD_PLAY_BASE + index as u64);
+    let play = UiCommand::action_with(ACT_WORLD_PLAY, index as u64);
     let crimson = w.summary.as_ref().is_some_and(|s| s.crimson);
     let favorite = w.summary.as_ref().is_some_and(|s| s.favorite);
 

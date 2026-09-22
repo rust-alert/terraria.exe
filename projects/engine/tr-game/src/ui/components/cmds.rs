@@ -28,8 +28,12 @@ pub const ACT_CHAR_FAV: &str = "char.fav";
 pub const ACT_CHAR_CLOUD: &str = "char.cloud";
 /// 角色：删除提示。
 pub const ACT_CHAR_DELETE: &str = "char.delete";
+/// 角色：开始（payload = 列表索引）。
+pub const ACT_CHAR_PLAY: &str = "char.play";
+/// 世界：开始（payload = 列表索引）。
+pub const ACT_WORLD_PLAY: &str = "world.play";
 
-/// 兼容旧 Custom 数值（选角/选世界 play 仍用数值编码索引）。
+/// 兼容旧 Custom 数值。
 pub const CMD_TITLE_SINGLE: u64 = 1;
 pub const CMD_TITLE_EXIT: u64 = 2;
 pub const CMD_TITLE_STUB_BASE: u64 = 10;

@@ -22,10 +22,10 @@ use crate::resources::{Screen, TerrariaState};
 
 use menus::build_menu_scene;
 use components::{
-    ACT_BACK, ACT_CHAR_CLOUD, ACT_CHAR_DELETE, ACT_CHAR_FAV, ACT_NEW_CHARACTER, ACT_NEW_WORLD,
-    ACT_PAUSE_QUIT, ACT_PAUSE_RESUME, ACT_TITLE_EXIT, ACT_TITLE_SINGLE, ACT_TITLE_STUBS,
-    CMD_CHAR_CLOUD, CMD_CHAR_DELETE, CMD_CHAR_FAV, CMD_CHAR_PLAY_BASE, CMD_WORLD_PLAY_BASE,
-    ROOT_STUBS,
+    ACT_BACK, ACT_CHAR_CLOUD, ACT_CHAR_DELETE, ACT_CHAR_FAV, ACT_CHAR_PLAY, ACT_NEW_CHARACTER,
+    ACT_NEW_WORLD, ACT_PAUSE_QUIT, ACT_PAUSE_RESUME, ACT_TITLE_EXIT, ACT_TITLE_SINGLE,
+    ACT_TITLE_STUBS, ACT_WORLD_PLAY, CMD_CHAR_CLOUD, CMD_CHAR_DELETE, CMD_CHAR_FAV,
+    CMD_CHAR_PLAY_BASE, CMD_WORLD_PLAY_BASE, ROOT_STUBS,
 };
 
 /// 菜单 retained 运行时（Playing 时清空 scene）。
@@ -261,13 +261,35 @@ fn activate_single_player(state: &mut TerrariaState) {
 
 fn apply_menu_command(state: &mut TerrariaState, cmd: UiCommand) {
     match cmd {
-        UiCommand::Action(name) => apply_menu_action(state, name),
+        UiCommand::Action { name, payload } => apply_menu_action(state, name, payload),
         UiCommand::Custom(id) => apply_menu_custom(state, id),
         _ => {}
     }
 }
 
-fn apply_menu_action(state: &mut TerrariaState, name: &str) {
+fn select_character_at(state: &mut TerrariaState, index: usize) {
+    if index >= state.session.characters.len() {
+        return;
+    }
+    state.session.selected_character = Some(index);
+    match state.session.refresh_worlds() {
+        Ok(()) => {
+            state.session.selected_world = None;
+            state.ui.screen = Screen::WorldSelect;
+        }
+        Err(e) => state.set_toast(e),
+    }
+}
+
+fn select_world_at(state: &mut TerrariaState, index: usize) {
+    if index >= state.session.worlds.len() {
+        return;
+    }
+    state.session.selected_world = Some(index);
+    state.start_game();
+}
+
+fn apply_menu_action(state: &mut TerrariaState, name: &str, payload: Option<u64>) {
     if name == ACT_TITLE_SINGLE {
         activate_single_player(state);
         return;
@@ -319,11 +341,23 @@ fn apply_menu_action(state: &mut TerrariaState, name: &str) {
     }
     if name == ACT_CHAR_DELETE {
         state.set_toast("请在 Terraria 中删除角色");
+        return;
+    }
+    if name == ACT_CHAR_PLAY {
+        if let Some(i) = payload {
+            select_character_at(state, i as usize);
+        }
+        return;
+    }
+    if name == ACT_WORLD_PLAY {
+        if let Some(i) = payload {
+            select_world_at(state, i as usize);
+        }
     }
 }
 
 fn apply_menu_custom(state: &mut TerrariaState, id: u64) {
-    // 兼容旧 Custom；静态菜单已迁到 Action。play 索引仍用数值编码。
+    // 兼容旧 Custom 数值路径。
     if id == CMD_CHAR_FAV || id == CMD_CHAR_CLOUD {
         state.set_toast("收藏 / 云存档尚未实装");
         return;
@@ -333,24 +367,10 @@ fn apply_menu_custom(state: &mut TerrariaState, id: u64) {
         return;
     }
     if (CMD_CHAR_PLAY_BASE..CMD_CHAR_PLAY_BASE + 10_000).contains(&id) {
-        let i = (id - CMD_CHAR_PLAY_BASE) as usize;
-        if i < state.session.characters.len() {
-            state.session.selected_character = Some(i);
-            match state.session.refresh_worlds() {
-                Ok(()) => {
-                    state.session.selected_world = None;
-                    state.ui.screen = Screen::WorldSelect;
-                }
-                Err(e) => state.set_toast(e),
-            }
-        }
+        select_character_at(state, (id - CMD_CHAR_PLAY_BASE) as usize);
         return;
     }
     if (CMD_WORLD_PLAY_BASE..CMD_WORLD_PLAY_BASE + 10_000).contains(&id) {
-        let i = (id - CMD_WORLD_PLAY_BASE) as usize;
-        if i < state.session.worlds.len() {
-            state.session.selected_world = Some(i);
-            state.start_game();
-        }
+        select_world_at(state, (id - CMD_WORLD_PLAY_BASE) as usize);
     }
 }
