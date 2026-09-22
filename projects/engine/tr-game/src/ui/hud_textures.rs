@@ -26,6 +26,41 @@ pub fn asset_mana() -> AssetId {
     AssetId(0x1000_0002)
 }
 
+/// 选单：播放。
+pub fn asset_btn_play() -> AssetId {
+    AssetId(0x1000_0010)
+}
+
+/// 选单：删除。
+pub fn asset_btn_delete() -> AssetId {
+    AssetId(0x1000_0011)
+}
+
+/// 选单：收藏（关）。
+pub fn asset_btn_fav_off() -> AssetId {
+    AssetId(0x1000_0012)
+}
+
+/// 选单：收藏（开）。
+pub fn asset_btn_fav_on() -> AssetId {
+    AssetId(0x1000_0013)
+}
+
+/// 选单：云存档（关）。
+pub fn asset_btn_cloud_off() -> AssetId {
+    AssetId(0x1000_0014)
+}
+
+/// 选单：云存档（开）。
+pub fn asset_btn_cloud_on() -> AssetId {
+    AssetId(0x1000_0015)
+}
+
+/// 选单：重命名。
+pub fn asset_btn_rename() -> AssetId {
+    AssetId(0x1000_0016)
+}
+
 /// 小地图烘焙视口。
 pub fn asset_minimap() -> AssetId {
     AssetId(0x1000_0004)
@@ -68,6 +103,27 @@ impl HudTextureResolver {
         }
         if let Some(tex) = chrome.mana_tex() {
             self.insert(asset_mana(), tex, Vec2::new(20.0, 20.0));
+        }
+        if let Some((tex, w, h)) = chrome.btn_play() {
+            self.insert(asset_btn_play(), tex, Vec2::new(w, h));
+        }
+        if let Some((tex, w, h)) = chrome.btn_delete() {
+            self.insert(asset_btn_delete(), tex, Vec2::new(w, h));
+        }
+        if let Some((tex, w, h)) = chrome.btn_favorite(false) {
+            self.insert(asset_btn_fav_off(), tex, Vec2::new(w, h));
+        }
+        if let Some((tex, w, h)) = chrome.btn_favorite(true) {
+            self.insert(asset_btn_fav_on(), tex, Vec2::new(w, h));
+        }
+        if let Some((tex, w, h)) = chrome.btn_cloud(false) {
+            self.insert(asset_btn_cloud_off(), tex, Vec2::new(w, h));
+        }
+        if let Some((tex, w, h)) = chrome.btn_cloud(true) {
+            self.insert(asset_btn_cloud_on(), tex, Vec2::new(w, h));
+        }
+        if let Some((tex, w, h)) = chrome.btn_rename() {
+            self.insert(asset_btn_rename(), tex, Vec2::new(w, h));
         }
     }
 }

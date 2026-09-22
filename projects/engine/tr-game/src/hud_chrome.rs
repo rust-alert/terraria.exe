@@ -1,5 +1,5 @@
-//! HUD 铬件：生命心、魔力星、快捷栏底图。
-//! 贴图来自 `Content/Images` 顶层 `Heart` / `Mana` / `Inventory_Back`。
+//! HUD 铬件：生命心、魔力星、快捷栏底图、选单操作按钮。
+//! 贴图来自 `Content/Images` 与 `Content/Images/UI`。
 
 use std::path::Path;
 
@@ -8,12 +8,26 @@ use spark_renderer::{DrawList, TextureId};
 
 use tr_assets::xnb::decode_texture_file;
 
+#[derive(Debug, Clone, Copy)]
+struct Tex {
+    id: TextureId,
+    w: u32,
+    h: u32,
+}
+
 /// 已上传的 HUD 铬件纹理。
 #[derive(Debug, Default)]
 pub struct HudChrome {
     heart: Option<TextureId>,
     mana: Option<TextureId>,
     inv_back: Option<TextureId>,
+    btn_play: Option<Tex>,
+    btn_delete: Option<Tex>,
+    btn_fav_active: Option<Tex>,
+    btn_fav_inactive: Option<Tex>,
+    btn_cloud_active: Option<Tex>,
+    btn_cloud_inactive: Option<Tex>,
+    btn_rename: Option<Tex>,
     ready: bool,
 }
 
@@ -27,13 +41,22 @@ impl HudChrome {
             return;
         }
         self.ready = true;
-        self.heart = upload_named(draw, assets.hud_heart.as_deref());
-        self.mana = upload_named(draw, assets.hud_mana.as_deref());
-        self.inv_back = upload_named(draw, assets.hud_inv_back.as_deref());
+        self.heart = upload_named(draw, assets.hud_heart.as_deref()).map(|t| t.id);
+        self.mana = upload_named(draw, assets.hud_mana.as_deref()).map(|t| t.id);
+        self.inv_back = upload_named(draw, assets.hud_inv_back.as_deref()).map(|t| t.id);
+        self.btn_play = upload_named(draw, assets.ui_btn_play.as_deref());
+        self.btn_delete = upload_named(draw, assets.ui_btn_delete.as_deref());
+        self.btn_fav_active = upload_named(draw, assets.ui_btn_fav_active.as_deref());
+        self.btn_fav_inactive = upload_named(draw, assets.ui_btn_fav_inactive.as_deref());
+        self.btn_cloud_active = upload_named(draw, assets.ui_btn_cloud_active.as_deref());
+        self.btn_cloud_inactive = upload_named(draw, assets.ui_btn_cloud_inactive.as_deref());
+        self.btn_rename = upload_named(draw, assets.ui_btn_rename.as_deref());
         tracing::info!(
             heart = self.heart.is_some(),
             mana = self.mana.is_some(),
             inv_back = self.inv_back.is_some(),
+            btn_play = self.btn_play.is_some(),
+            btn_delete = self.btn_delete.is_some(),
             "HUD 铬件已上传"
         );
     }
@@ -51,6 +74,41 @@ impl HudChrome {
     /// 背包槽底图（若已上传）。
     pub fn inv_back_tex(&self) -> Option<TextureId> {
         self.inv_back
+    }
+
+    /// 选单播放按钮。
+    pub fn btn_play(&self) -> Option<(TextureId, f32, f32)> {
+        self.btn_play.map(|t| (t.id, t.w as f32, t.h as f32))
+    }
+
+    /// 选单删除按钮。
+    pub fn btn_delete(&self) -> Option<(TextureId, f32, f32)> {
+        self.btn_delete.map(|t| (t.id, t.w as f32, t.h as f32))
+    }
+
+    /// 选单收藏按钮（`active` 选中态）。
+    pub fn btn_favorite(&self, active: bool) -> Option<(TextureId, f32, f32)> {
+        let t = if active {
+            self.btn_fav_active.or(self.btn_fav_inactive)
+        } else {
+            self.btn_fav_inactive.or(self.btn_fav_active)
+        }?;
+        Some((t.id, t.w as f32, t.h as f32))
+    }
+
+    /// 选单云存档按钮（`active` 选中态）。
+    pub fn btn_cloud(&self, active: bool) -> Option<(TextureId, f32, f32)> {
+        let t = if active {
+            self.btn_cloud_active.or(self.btn_cloud_inactive)
+        } else {
+            self.btn_cloud_inactive.or(self.btn_cloud_active)
+        }?;
+        Some((t.id, t.w as f32, t.h as f32))
+    }
+
+    /// 选单重命名按钮。
+    pub fn btn_rename(&self) -> Option<(TextureId, f32, f32)> {
+        self.btn_rename.map(|t| (t.id, t.w as f32, t.h as f32))
     }
 
     /// 绘制一颗生命心。`fill` ∈ [0,1]：按水平裁切表现半心。
@@ -148,7 +206,7 @@ impl HudChrome {
     }
 }
 
-fn upload_named(draw: &mut DrawList, path: Option<&Path>) -> Option<TextureId> {
+fn upload_named(draw: &mut DrawList, path: Option<&Path>) -> Option<Tex> {
     let path = path?;
     let tex = match decode_texture_file(path) {
         Ok(t) => t,
@@ -158,7 +216,11 @@ fn upload_named(draw: &mut DrawList, path: Option<&Path>) -> Option<TextureId> {
         }
     };
     match draw.create_texture(tex.width, tex.height, tex.rgba) {
-        Ok(id) => Some(id),
+        Ok(id) => Some(Tex {
+            id,
+            w: tex.width,
+            h: tex.height,
+        }),
         Err(e) => {
             tracing::warn!(?e, name = %tex.name, "HUD 铬件上传失败");
             None
