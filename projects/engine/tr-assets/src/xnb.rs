@@ -232,14 +232,19 @@ pub fn classify_texture_error(msg: &str) -> TextureFailKind {
         || msg.contains("XNB 版本不是")
     {
         TextureFailKind::UnsupportedHeader
-    } else if msg.contains("压缩") || msg.contains("LZX") {
-        TextureFailKind::Decompress
     } else if msg.contains("共享资源") {
         TextureFailKind::SharedResource
     } else if msg.contains("不是 Texture2D") {
         TextureFailKind::NotTexture2D
     } else if msg.contains("SurfaceFormat") {
+        // 须先于「压缩」：失败文案常含「未压缩」。
         TextureFailKind::UnsupportedSurfaceFormat
+    } else if msg.contains("LZX")
+        || msg.contains("同时标记了两种压缩")
+        || msg.contains("不支持的压缩")
+        || msg.contains("压缩头被截断")
+    {
+        TextureFailKind::Decompress
     } else if msg.contains("像素") || msg.contains("尺寸非法") || msg.contains("没有 mip") {
         TextureFailKind::InvalidPixels
     } else {
