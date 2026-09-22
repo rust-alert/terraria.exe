@@ -2,7 +2,7 @@
 //!
 //! 交互与控件树由 [`crate::ui::GameUi`]（retained `UiRuntime`）负责。
 //! 本文件只画 TitleChrome 背景、Logo 与自定义光标。
-//! 标题必需资源失败时画诊断层，仍保留菜单以便退出。
+//! 标题必需资源失败时改画诊断层，不静默伪装成品画面。
 
 use spark_renderer::DrawList;
 
@@ -23,17 +23,18 @@ impl TerrariaState {
         let (mx, my) = self.view.mouse;
         let sw = self.view.screen_w;
         let sh = self.view.screen_h;
-        let chrome_ok = self.render.title_chrome.is_healthy();
+        let title_ok = self.render.title_chrome.is_healthy();
+
         match self.ui.screen {
             Screen::Title => {
-                if chrome_ok {
+                if title_ok {
                     self.paint_menu_bg(draw);
                     self.render.title_chrome.paint_logo(draw, sw, sh);
                 } else {
                     self.render.title_chrome.paint_diagnostic(draw, sw, sh);
                 }
                 self.game_ui.paint(draw);
-                if chrome_ok {
+                if title_ok {
                     self.render.title_chrome.paint_cursor(draw, mx, my);
                 }
             }
@@ -41,16 +42,17 @@ impl TerrariaState {
             | Screen::CharacterCreate
             | Screen::WorldSelect
             | Screen::WorldCreate => {
-                if chrome_ok {
+                if title_ok {
                     self.paint_menu_bg(draw);
                     self.render.title_chrome.paint_logo(draw, sw, sh);
                 } else {
+                    // 选角/世界仍可用，但背景缺图时用诊断底，避免灰屏误判。
                     self.render.title_chrome.paint_diagnostic(draw, sw, sh);
                 }
                 self.render.hud_chrome.ensure(draw, &self.content_assets);
                 self.game_ui
                     .paint_with_chrome(draw, &self.render.hud_chrome);
-                if chrome_ok {
+                if title_ok {
                     self.render.title_chrome.paint_cursor(draw, mx, my);
                 }
             }
