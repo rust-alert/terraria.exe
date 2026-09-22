@@ -3303,6 +3303,7 @@ name = "tr-assets"
 version = "0.0.0"
 dependencies = [
  "lzxd",
+ "serde_json",
  "spark-png",
  "spark-texture",
  "spark-types",
@@ -3323,6 +3324,7 @@ dependencies = [
 name = "tr-game"
 version = "0.0.0"
 dependencies = [
+ "spark-asset",
  "spark-audio",
  "spark-ecs",
  "spark-engine",

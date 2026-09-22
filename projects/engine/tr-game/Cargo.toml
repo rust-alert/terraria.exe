@@ -26,5 +26,6 @@ spark-engine = { workspace = true }
 spark-widget = { workspace = true }
 spark-audio = { workspace = true }
 spark-texture = { workspace = true }
+spark-asset = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }

@@ -18,3 +18,4 @@ spark-texture = { workspace = true }
 spark-png = { workspace = true }
 tracing = { workspace = true }
 lzxd = "0.2.7"
+serde_json = { workspace = true }
