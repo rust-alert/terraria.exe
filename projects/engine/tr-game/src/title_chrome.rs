@@ -288,15 +288,15 @@ impl TitleChrome {
         );
     }
 
-    /// 标题远景分层：Sky → Mountains → Forest → Clouds → Moon → Trees。
+    /// 标题远景分层：Sky → Clouds/Moon → Mountains → Forest → Trees。
     ///
     /// 层贴图用原色（白 tint），底边锚定，不再施加暮色紫/红伪色。
     pub fn paint_backdrop(&self, draw: &mut DrawList, sw: f32, sh: f32, t: f32) {
         self.paint_sky_layer(draw, sw, sh);
-        self.paint_mountain_layer(draw, sw, sh, t);
-        self.paint_forest_layer(draw, sw, sh, t);
         self.paint_clouds(draw, sw, sh, t);
         self.paint_moon(draw, sw, sh, t);
+        self.paint_mountain_layer(draw, sw, sh, t);
+        self.paint_forest_layer(draw, sw, sh, t);
         self.paint_foreground_trees(draw, sw, sh);
     }
 
@@ -380,18 +380,19 @@ impl TitleChrome {
         if self.clouds.is_empty() {
             return;
         }
-        // 原色云，略降不透明度以免压过远山。
-        let tint = Color::rgba(1.0, 1.0, 1.0, 0.88);
+        // 云在远山之后：偏小、贴上半天空、原色半透明。
+        let tint = Color::rgba(1.0, 1.0, 1.0, 0.82);
         let slots = [
-            (0.12, 0.12, 0.018),
-            (0.42, 0.08, -0.012),
-            (0.68, 0.16, 0.010),
-            (0.28, 0.20, -0.008),
-            (0.78, 0.10, 0.014),
+            (0.08, 0.07, 0.014, 0.10),
+            (0.32, 0.11, -0.010, 0.08),
+            (0.55, 0.06, 0.012, 0.11),
+            (0.78, 0.13, -0.008, 0.09),
+            (0.18, 0.18, 0.009, 0.07),
+            (0.68, 0.09, -0.011, 0.10),
         ];
-        for (i, (cx, cy, speed)) in slots.iter().enumerate() {
+        for (i, (cx, cy, speed, size_frac)) in slots.iter().enumerate() {
             let tex = self.clouds[i % self.clouds.len()];
-            let scale = (sw * 0.14 / tex.w as f32).clamp(1.2, 2.8);
+            let scale = (sw * size_frac / (tex.w as f32).max(1.0)).clamp(0.7, 2.2);
             let dw = tex.w as f32 * scale;
             let dh = tex.h as f32 * scale;
             let x = (sw * cx + t * speed * sw).rem_euclid(sw + dw) - dw * 0.5;
@@ -439,19 +440,20 @@ impl TitleChrome {
         let cell_w = tops.w as f32 / cols as f32;
         let uv_w = 1.0 / cols as f32;
         let ground = sh;
-        let scale = (sh * 0.50 / tops.h as f32).clamp(2.8, 6.5);
+        // 前景树约屏高 1/3，避免盖住菜单中部。
+        let scale = (sh * 0.34 / (tops.h as f32).max(1.0)).clamp(1.8, 4.2);
         let dw = cell_w * scale;
         let dh = tops.h as f32 * scale;
         let tint = Color::rgba(1.0, 1.0, 1.0, 1.0);
         draw.tex_rect(
             tops.id,
-            Rect::new(sw * 0.02 - dw * 0.15, ground - dh, dw, dh),
+            Rect::new(sw * 0.01 - dw * 0.12, ground - dh, dw, dh),
             Rect::new(0.0, 0.0, uv_w, 1.0),
             tint,
         );
         draw.tex_rect(
             tops.id,
-            Rect::new(sw * 0.98 - dw * 0.85, ground - dh * 1.05, dw, dh),
+            Rect::new(sw * 0.99 - dw * 0.88, ground - dh * 1.02, dw, dh),
             Rect::new(uv_w * 2.0, 0.0, uv_w, 1.0),
             tint,
         );
@@ -520,6 +522,32 @@ impl TitleChrome {
         let y = sh - size - 12.0;
         draw.text(x + 1.0, y + 1.0, size, Color::rgba(0.0, 0.0, 0.0, 0.65), &label);
         draw.text(x, y, size, Color::rgba(0.92, 0.93, 0.95, 0.92), &label);
+    }
+
+    /// 菜单 toast（底中）：不进 retained 树，避免改文案时 remount。
+    pub fn paint_toast(&self, draw: &mut DrawList, sw: f32, sh: f32, toast: &str, toast_t: f32) {
+        if toast_t <= 0.0 || toast.is_empty() {
+            return;
+        }
+        let alpha = (toast_t / 1.2).clamp(0.0, 1.0);
+        let size = 16.0;
+        let tw = estimate_text_w(toast, size);
+        let x = ((sw - tw) * 0.5).max(12.0);
+        let y = sh - size - 40.0;
+        draw.text(
+            x + 1.0,
+            y + 1.0,
+            size,
+            Color::rgba(0.0, 0.0, 0.0, 0.55 * alpha),
+            toast,
+        );
+        draw.text(
+            x,
+            y,
+            size,
+            Color::rgba(0.95, 0.85, 0.45, 0.95 * alpha),
+            toast,
+        );
     }
 
     /// 是否应绘制自绘光标（有 Cursor 贴图时）。
