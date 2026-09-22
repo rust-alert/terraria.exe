@@ -16,7 +16,7 @@ pub use bag_panel::{BagPanel, BagPanelSnap, BAG_SLOT_CAP, CRAFT_ROW_CAP};
 pub use brand_toast::BrandToast;
 pub use chrome::{
     bordered_list, chrome_btn, chrome_btn_sized, logo_top_pad, menu_footer_btns, menu_title_badge,
-    select_panel_with_badge, text_btn, toast_label, version_label,
+    select_panel_with_badge, text_btn,
 };
 pub use cmds::*;
 pub use hotbar_slot::HotbarSlot;

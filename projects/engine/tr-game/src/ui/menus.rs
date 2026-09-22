@@ -2,8 +2,7 @@
 
 use spark_types::Color;
 use spark_widget::{
-    Align, Justify, LayoutSpec, Size, Style, UiCommand, WidgetBuilder, column, label_widget, row,
-    spacer_widget,
+    Align, Justify, LayoutSpec, Size, Style, UiCommand, WidgetBuilder, column, label_widget,
 };
 
 use crate::resources::{Screen, TerrariaState};
@@ -11,8 +10,7 @@ use crate::resources::{Screen, TerrariaState};
 use super::components::{
     CMD_BACK, CMD_NEW_CHARACTER, CMD_NEW_WORLD, CMD_PAUSE_QUIT, CMD_PAUSE_RESUME, CMD_TITLE_EXIT,
     CMD_TITLE_SINGLE, CMD_TITLE_STUB_BASE, ROOT_STUBS, character_row_from_state, chrome_btn_sized,
-    logo_top_pad, menu_footer_btns, select_panel_with_badge, text_btn, toast_label, version_label,
-    world_row_from_state,
+    logo_top_pad, menu_footer_btns, select_panel_with_badge, text_btn, world_row_from_state,
 };
 
 const TITLE_ITEMS: &[(&str, MenuAction)] = &[
@@ -67,8 +65,8 @@ fn build_title(state: &TerrariaState) -> WidgetBuilder {
         ));
     }
 
-    // Logo 由 `TitleChrome` 绘制；菜单从 Logo 下缘起垂直居中，版本走 Footer 层。
-    let mut col = column()
+    // Logo 由 `TitleChrome` 绘制；菜单从 Logo 下缘起垂直居中，版本/toast 走 chrome 层。
+    column()
         .key("title-menu")
         .layout(LayoutSpec {
             width: Size::Fill,
@@ -84,16 +82,11 @@ fn build_title(state: &TerrariaState) -> WidgetBuilder {
             },
             ..LayoutSpec::vertical()
         })
-        .children(items);
-
-    if let Some(toast) = toast_label(state) {
-        col = col.child(toast);
-    }
-    col
+        .children(items)
 }
 
-fn build_stub_page(state: &TerrariaState, msg: &str) -> WidgetBuilder {
-    let mut col = column()
+fn build_stub_page(_state: &TerrariaState, msg: &str) -> WidgetBuilder {
+    column()
         .key("stub-page")
         .layout(LayoutSpec {
             width: Size::Fill,
@@ -112,15 +105,11 @@ fn build_stub_page(state: &TerrariaState, msg: &str) -> WidgetBuilder {
                     ..Style::default()
                 }),
         )
-        .child(chrome_btn_sized("返回", UiCommand::Custom(CMD_BACK), 260.0, 48.0));
-    if let Some(toast) = toast_label(state) {
-        col = col.child(toast);
-    }
-    col
+        .child(chrome_btn_sized("返回", UiCommand::Custom(CMD_BACK), 260.0, 48.0))
 }
 
-fn build_pause(state: &TerrariaState) -> WidgetBuilder {
-    let mut col = column()
+fn build_pause(_state: &TerrariaState) -> WidgetBuilder {
+    column()
         .key("pause")
         .layout(LayoutSpec {
             width: Size::Fill,
@@ -154,11 +143,7 @@ fn build_pause(state: &TerrariaState) -> WidgetBuilder {
             UiCommand::Custom(CMD_PAUSE_QUIT),
             260.0,
             48.0,
-        ));
-    if let Some(toast) = toast_label(state) {
-        col = col.child(toast);
-    }
-    col
+        ))
 }
 
 fn build_select_shell(
@@ -173,7 +158,7 @@ fn build_select_shell(
     let list_h = (state.view.screen_h - top - 150.0).clamp(320.0, 560.0);
     let list_w = (state.view.screen_w * 0.58).clamp(620.0, 820.0);
 
-    let mut root = column()
+    let root = column()
         .key(key)
         .layout(LayoutSpec {
             width: Size::Fill,
@@ -198,20 +183,7 @@ fn build_select_shell(
         ))
         .child(menu_footer_btns(UiCommand::Custom(CMD_BACK), new_cmd));
 
-    if let Some(ver) = version_label(state) {
-        root = root.child(spacer_widget()).child(
-            row()
-                .layout(LayoutSpec {
-                    width: Size::Fill,
-                    align: Align::Start,
-                    ..LayoutSpec::horizontal()
-                })
-                .child(ver),
-        );
-    }
-    if let Some(toast) = toast_label(state) {
-        root = root.child(toast);
-    }
+    // 版本号 / toast 由 `TitleChrome` 绘制，不进 retained 树。
     root
 }
 

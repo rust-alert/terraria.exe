@@ -42,6 +42,13 @@ impl TerrariaState {
                 if let Some(ui) = self.game_ui.as_mut() {
                     ui.paint(draw);
                 }
+                self.render.title_chrome.paint_toast(
+                    draw,
+                    sw,
+                    sh,
+                    &self.ui.toast,
+                    self.ui.toast_t,
+                );
                 if title_ok {
                     self.render.title_chrome.paint_cursor(draw, mx, my);
                 }
@@ -53,6 +60,12 @@ impl TerrariaState {
                 if title_ok {
                     self.paint_menu_bg(draw);
                     self.render.title_chrome.paint_logo(draw, sw, sh);
+                    self.render.title_chrome.paint_footer(
+                        draw,
+                        sw,
+                        sh,
+                        self.content_assets.install_version.as_deref(),
+                    );
                 } else {
                     // 选角/世界仍可用，但背景缺图时用诊断底，避免灰屏误判。
                     self.render.title_chrome.paint_diagnostic(draw, sw, sh);
@@ -61,6 +74,13 @@ impl TerrariaState {
                 if let Some(ui) = self.game_ui.as_mut() {
                     ui.paint_with_chrome(draw, &self.render.hud_chrome);
                 }
+                self.render.title_chrome.paint_toast(
+                    draw,
+                    sw,
+                    sh,
+                    &self.ui.toast,
+                    self.ui.toast_t,
+                );
                 if title_ok {
                     self.render.title_chrome.paint_cursor(draw, mx, my);
                 }
@@ -69,6 +89,13 @@ impl TerrariaState {
                 if let Some(ui) = self.game_ui.as_mut() {
                     ui.paint(draw);
                 }
+                self.render.title_chrome.paint_toast(
+                    draw,
+                    sw,
+                    sh,
+                    &self.ui.toast,
+                    self.ui.toast_t,
+                );
             }
             Screen::Playing => {}
         }

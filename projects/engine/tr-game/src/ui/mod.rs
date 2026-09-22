@@ -67,10 +67,7 @@ impl GameUi {
         h = h.wrapping_mul(31).wrapping_add(state.session.worlds.len() as u64);
         h = h.wrapping_mul(31).wrapping_add(state.session.selected_character.unwrap_or(usize::MAX) as u64);
         h = h.wrapping_mul(31).wrapping_add(state.session.selected_world.unwrap_or(usize::MAX) as u64);
-        // 勿把 `toast_t` 浮点时间戳打进签名：每帧衰减会强制 remount，打掉 hover/focus。
-        for b in state.ui.toast.bytes() {
-            h = h.wrapping_mul(31).wrapping_add(b as u64);
-        }
+        // toast / toast_t 由 `TitleChrome::paint_toast` 绘制，不进签名以免 remount。
         if let Some(v) = state.content_assets.install_version.as_deref() {
             for b in v.bytes() {
                 h = h.wrapping_mul(31).wrapping_add(b as u64);

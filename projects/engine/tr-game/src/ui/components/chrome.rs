@@ -6,8 +6,6 @@ use spark_widget::{
     label_widget, panel, row, scroll_view,
 };
 
-use crate::resources::TerrariaState;
-
 /// 原版菜单面板填充（半透明深蓝）。
 pub const MENU_PANEL_FILL: Color = Color::rgba(0.09, 0.10, 0.24, 0.78);
 /// 行内卡片略深。
@@ -273,45 +271,4 @@ pub fn menu_footer_btns(back: UiCommand, new_cmd: UiCommand) -> WidgetBuilder {
         })
         .child(chrome_btn("返回", back))
         .child(chrome_btn("新建", new_cmd))
-}
-
-/// 左下角版本号。
-pub fn version_label(state: &TerrariaState) -> Option<WidgetBuilder> {
-    let ver = state.content_assets.install_version.as_deref()?;
-    Some(
-        label_widget()
-            .key("version")
-            .text(format!("v{ver}"))
-            .style(Style {
-                foreground: Some(Color::rgba(0.95, 0.95, 0.95, 0.9)),
-                font_size: Some(14.0),
-                ..Style::default()
-            })
-            .layout(LayoutSpec {
-                width: Size::Fill,
-                margin: spark_widget::Insets {
-                    left: 12.0,
-                    bottom: 10.0,
-                    ..spark_widget::Insets::default()
-                },
-                ..LayoutSpec::default()
-            }),
-    )
-}
-
-/// 菜单 toast（有内容才挂）。
-pub fn toast_label(state: &TerrariaState) -> Option<WidgetBuilder> {
-    if state.ui.toast_t <= 0.0 || state.ui.toast.is_empty() {
-        return None;
-    }
-    Some(
-        label_widget()
-            .key("toast")
-            .text(state.ui.toast.clone())
-            .style(Style {
-                foreground: Some(Color::rgb(0.95, 0.85, 0.45)),
-                font_size: Some(14.0),
-                ..Style::default()
-            }),
-    )
 }
