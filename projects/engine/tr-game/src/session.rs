@@ -6,7 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use spark_input::{Input, Key};
-use tr_world::{PlrSummary, load_plr_summary};
+use tr_world::{PlrSummary, WldSummary, load_plr_summary, load_wld_summary};
 
 /// 安装玩家存档条目（`.plr`）。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,6 +22,8 @@ pub struct SessionCharacter {
 pub struct SessionWorld {
     pub name: String,
     pub path: PathBuf,
+    /// 从 `.wld` 文件头读出的选世界卡片字段；解析失败时为 `None`。
+    pub summary: Option<WldSummary>,
 }
 
 /// 标题流程用的内存会话。
@@ -178,7 +180,18 @@ impl GameSession {
         let prev = self.current_world().map(|w| w.path.clone());
         self.worlds = list
             .into_iter()
-            .map(|(name, path)| SessionWorld { name, path })
+            .map(|(name, path)| {
+                let summary = load_wld_summary(&path).ok();
+                let name = summary
+                    .as_ref()
+                    .map(|s| s.title.clone())
+                    .unwrap_or(name);
+                SessionWorld {
+                    name,
+                    path,
+                    summary,
+                }
+            })
             .collect();
         self.selected_world = prev.and_then(|p| self.worlds.iter().position(|w| w.path == p));
         Ok(())
