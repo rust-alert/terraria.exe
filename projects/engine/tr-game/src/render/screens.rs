@@ -25,6 +25,9 @@ impl TerrariaState {
         let sh = self.view.screen_h;
         let title_ok = self.render.title_chrome.is_healthy();
 
+        // 标题铬件是屏幕像素装饰，必须走 HUD，避免被世界相机变换。
+        draw.begin_hud();
+
         match self.ui.screen {
             Screen::Title => {
                 if title_ok {
