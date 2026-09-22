@@ -15,7 +15,7 @@ pub use item_icon::ItemIconSnap;
 
 use spark_types::Vec2;
 use spark_input::{Input, Key, MouseBtn};
-use spark_renderer::DrawList;
+use spark_renderer::{DrawList, UiRenderBatch};
 use spark_widget::{Insets, UiCommand, UiFrame, UiRuntime};
 
 use crate::resources::{Screen, TerrariaState};
@@ -163,12 +163,32 @@ impl GameUi {
         self.runtime.paint(draw);
     }
 
+    /// 写入 [`UiRenderBatch`]（不经世界 `DrawList`）。
+    pub fn paint_into(&mut self, batch: &mut UiRenderBatch) {
+        self.runtime.paint_into(batch);
+    }
+
     /// 菜单绘制前灌入 Heart / Mana 等纹理解析（选角卡片图标）。
     pub fn paint_with_chrome(
         &mut self,
         draw: &mut DrawList,
         chrome: &crate::hud_chrome::HudChrome,
     ) {
+        self.install_chrome_textures(chrome);
+        self.runtime.paint(draw);
+    }
+
+    /// 同 [`Self::paint_with_chrome`]，但写入 UI 批次。
+    pub fn paint_with_chrome_into(
+        &mut self,
+        batch: &mut UiRenderBatch,
+        chrome: &crate::hud_chrome::HudChrome,
+    ) {
+        self.install_chrome_textures(chrome);
+        self.runtime.paint_into(batch);
+    }
+
+    fn install_chrome_textures(&mut self, chrome: &crate::hud_chrome::HudChrome) {
         let mut textures = crate::ui::hud_textures::HudTextureResolver::new();
         if let Some(tex) = chrome.heart_tex() {
             textures.insert(
@@ -186,7 +206,6 @@ impl GameUi {
         }
         self.runtime
             .set_texture_resolver(Box::new(textures));
-        self.runtime.paint(draw);
     }
 }
 
