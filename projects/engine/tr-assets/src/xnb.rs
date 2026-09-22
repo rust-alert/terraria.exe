@@ -552,4 +552,36 @@ mod tests {
         assert_eq!(tex.rgba.len(), (tex.width * tex.height * 4) as usize);
         assert!(tex.rgba.chunks_exact(4).any(|px| px[3] > 0));
     }
+
+    #[test]
+    fn decodes_title_chrome_xnbs_when_env_set() {
+        let Ok(root) = std::env::var("TR_ORIGINAL") else {
+            return;
+        };
+        let images = std::path::Path::new(&root).join("Content").join("Images");
+        let names = [
+            "Logo.xnb",
+            "Background_7.xnb",
+            "Background_26.xnb",
+            "Background_10.xnb",
+            "Background_20.xnb",
+            "Cloud_1.xnb",
+            "Tree_Tops_0.xnb",
+            "Moon_0.xnb",
+            "Sun.xnb",
+        ];
+        for name in names {
+            let path = images.join(name);
+            let tex = decode_texture_file(&path).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(tex.width > 0 && tex.height > 0, "{name} empty size");
+            assert_eq!(
+                tex.rgba.len(),
+                (tex.width * tex.height * 4) as usize,
+                "{name} rgba len"
+            );
+        }
+        let cursor = images.join("UI").join("Cursor_0.xnb");
+        let tex = decode_texture_file(&cursor).expect("Cursor_0");
+        assert!(tex.width > 0 && tex.height > 0);
+    }
 }
