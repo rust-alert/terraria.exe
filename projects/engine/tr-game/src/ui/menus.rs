@@ -8,9 +8,9 @@ use spark_widget::{
 use crate::resources::{Screen, TerrariaState};
 
 use super::components::{
-    CMD_BACK, CMD_NEW_CHARACTER, CMD_NEW_WORLD, CMD_PAUSE_QUIT, CMD_PAUSE_RESUME, CMD_TITLE_EXIT,
-    CMD_TITLE_SINGLE, CMD_TITLE_STUB_BASE, ROOT_STUBS, character_row_from_state, chrome_btn_sized,
-    logo_top_pad, menu_footer_btns, select_panel_with_badge, text_btn, world_row_from_state,
+    ACT_BACK, ACT_NEW_CHARACTER, ACT_NEW_WORLD, ACT_PAUSE_QUIT, ACT_PAUSE_RESUME, ACT_TITLE_EXIT,
+    ACT_TITLE_SINGLE, ACT_TITLE_STUBS, character_row_from_state, chrome_btn_sized, logo_top_pad,
+    menu_footer_btns, select_panel_with_badge, text_btn, world_row_from_state,
 };
 
 const TITLE_ITEMS: &[(&str, MenuAction)] = &[
@@ -32,9 +32,9 @@ enum MenuAction {
 
 fn cmd_of(action: MenuAction) -> UiCommand {
     match action {
-        MenuAction::Single => UiCommand::Custom(CMD_TITLE_SINGLE),
-        MenuAction::Exit => UiCommand::Custom(CMD_TITLE_EXIT),
-        MenuAction::Stub(i) => UiCommand::Custom(CMD_TITLE_STUB_BASE + i as u64),
+        MenuAction::Single => UiCommand::action(ACT_TITLE_SINGLE),
+        MenuAction::Exit => UiCommand::action(ACT_TITLE_EXIT),
+        MenuAction::Stub(i) => UiCommand::action(ACT_TITLE_STUBS[i.min(ACT_TITLE_STUBS.len() - 1)]),
     }
 }
 
@@ -109,7 +109,7 @@ fn build_stub_page(_state: &TerrariaState, msg: &str) -> WidgetBuilder {
                     ..Style::default()
                 }),
         )
-        .child(chrome_btn_sized("返回", UiCommand::Custom(CMD_BACK), 260.0, 48.0))
+        .child(chrome_btn_sized("返回", UiCommand::action(ACT_BACK), 260.0, 48.0))
 }
 
 fn build_pause(_state: &TerrariaState) -> WidgetBuilder {
@@ -138,13 +138,13 @@ fn build_pause(_state: &TerrariaState) -> WidgetBuilder {
         )
         .child(chrome_btn_sized(
             "继续",
-            UiCommand::Custom(CMD_PAUSE_RESUME),
+            UiCommand::action(ACT_PAUSE_RESUME),
             260.0,
             48.0,
         ))
         .child(chrome_btn_sized(
             "退出到标题",
-            UiCommand::Custom(CMD_PAUSE_QUIT),
+            UiCommand::action(ACT_PAUSE_QUIT),
             260.0,
             48.0,
         ))
@@ -185,7 +185,7 @@ fn build_select_shell(
             list_h,
             list_children,
         ))
-        .child(menu_footer_btns(UiCommand::Custom(CMD_BACK), new_cmd));
+        .child(menu_footer_btns(UiCommand::action(ACT_BACK), new_cmd));
 
     // 版本号 / toast 由 `TitleChrome` 绘制，不进 retained 树。
     root
@@ -216,7 +216,7 @@ fn build_character_select(state: &TerrariaState) -> WidgetBuilder {
         "选择玩家",
         "player-list",
         list_children,
-        UiCommand::Custom(CMD_NEW_CHARACTER),
+        UiCommand::action(ACT_NEW_CHARACTER),
     )
 }
 
@@ -245,6 +245,6 @@ fn build_world_select(state: &TerrariaState) -> WidgetBuilder {
         "选择世界",
         "world-list",
         list_children,
-        UiCommand::Custom(CMD_NEW_WORLD),
+        UiCommand::action(ACT_NEW_WORLD),
     )
 }

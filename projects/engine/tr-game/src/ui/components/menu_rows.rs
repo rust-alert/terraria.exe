@@ -13,7 +13,7 @@ use super::chrome::{
     MENU_DIVIDER, MENU_ICON, MENU_NAME, MENU_PANEL_BORDER, MENU_TEXT, bordered_card,
 };
 use super::cmds::{
-    CMD_CHAR_CLOUD, CMD_CHAR_DELETE, CMD_CHAR_FAV, CMD_CHAR_PLAY_BASE, CMD_WORLD_PLAY_BASE,
+    ACT_CHAR_CLOUD, ACT_CHAR_DELETE, ACT_CHAR_FAV, CMD_CHAR_PLAY_BASE, CMD_WORLD_PLAY_BASE,
 };
 
 /// 小图标按钮（播放 / 收藏 / 云 / 删除等）：无底板，浅蓝字，贴近原版小按钮。
@@ -245,9 +245,9 @@ pub fn character_row(ch: &SessionCharacter, index: usize, _selected: bool) -> Wi
                     ..LayoutSpec::horizontal()
                 })
                 .child(icon_btn("▶", play.clone()))
-                .child(icon_btn("★", UiCommand::Custom(CMD_CHAR_FAV)))
-                .child(icon_btn("☁", UiCommand::Custom(CMD_CHAR_CLOUD)))
-                .child(icon_btn("📁", UiCommand::Custom(CMD_CHAR_FAV))),
+                .child(icon_btn("★", UiCommand::action(ACT_CHAR_FAV)))
+                .child(icon_btn("☁", UiCommand::action(ACT_CHAR_CLOUD)))
+                .child(icon_btn("📁", UiCommand::action(ACT_CHAR_FAV))),
         );
 
     let mut mid = column()
@@ -337,7 +337,7 @@ pub fn character_row(ch: &SessionCharacter, index: usize, _selected: bool) -> Wi
                     flex_shrink: 0.0,
                     ..LayoutSpec::vertical()
                 })
-                .child(icon_btn("🗑", UiCommand::Custom(CMD_CHAR_DELETE))),
+                .child(icon_btn("🗑", UiCommand::action(ACT_CHAR_DELETE))),
         );
 
     column()
@@ -474,12 +474,12 @@ pub fn world_row(w: &SessionWorld, index: usize, _selected: bool) -> WidgetBuild
                         ..LayoutSpec::horizontal()
                     })
                     .child(icon_btn("▶", play.clone()))
-                    .child(icon_btn("★", UiCommand::Custom(CMD_CHAR_FAV)))
-                    .child(icon_btn("📁", UiCommand::Custom(CMD_CHAR_FAV)))
-                    .child(icon_btn("☁", UiCommand::Custom(CMD_CHAR_CLOUD)))
-                    .child(icon_btn("🗑", UiCommand::Custom(CMD_CHAR_DELETE))),
+                    .child(icon_btn("★", UiCommand::action(ACT_CHAR_FAV)))
+                    .child(icon_btn("📁", UiCommand::action(ACT_CHAR_FAV)))
+                    .child(icon_btn("☁", UiCommand::action(ACT_CHAR_CLOUD)))
+                    .child(icon_btn("🗑", UiCommand::action(ACT_CHAR_DELETE))),
             )
-            .child(icon_btn("🔒", UiCommand::Custom(CMD_CHAR_CLOUD))),
+            .child(icon_btn("🔒", UiCommand::action(ACT_CHAR_CLOUD))),
     );
 
     let body = row()
