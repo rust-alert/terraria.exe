@@ -239,6 +239,23 @@ pub fn boot_content(install: &Path) -> Result<ContentAssets, String> {
     } else {
         tracing::warn!("缺少 UI/Cursor_0.xnb");
     }
+    let ui_dir = images.join("UI");
+    for (field, name) in [
+        (&mut assets.ui_btn_play, "ButtonPlay.xnb"),
+        (&mut assets.ui_btn_delete, "ButtonDelete.xnb"),
+        (&mut assets.ui_btn_fav_active, "ButtonFavoriteActive.xnb"),
+        (&mut assets.ui_btn_fav_inactive, "ButtonFavoriteInactive.xnb"),
+        (&mut assets.ui_btn_cloud_active, "ButtonCloudActive.xnb"),
+        (&mut assets.ui_btn_cloud_inactive, "ButtonCloudInactive.xnb"),
+        (&mut assets.ui_btn_rename, "ButtonRename.xnb"),
+    ] {
+        let p = ui_dir.join(name);
+        if p.is_file() {
+            *field = Some(p);
+        } else {
+            tracing::warn!(name, "缺少选单 UI 按钮贴图");
+        }
+    }
     let lang = crate::locale::detect_ui_language();
     assets.locale = crate::locale::load_install_locale(install, &lang);
     Ok(assets)
@@ -299,6 +316,20 @@ pub struct ContentAssets {
     pub title_moon: Option<PathBuf>,
     /// 菜单指针。`UI/Cursor_0.xnb`。
     pub title_cursor: Option<PathBuf>,
+    /// 选单播放。`UI/ButtonPlay.xnb`。
+    pub ui_btn_play: Option<PathBuf>,
+    /// 选单删除。`UI/ButtonDelete.xnb`。
+    pub ui_btn_delete: Option<PathBuf>,
+    /// 选单收藏（开）。`UI/ButtonFavoriteActive.xnb`。
+    pub ui_btn_fav_active: Option<PathBuf>,
+    /// 选单收藏（关）。`UI/ButtonFavoriteInactive.xnb`。
+    pub ui_btn_fav_inactive: Option<PathBuf>,
+    /// 选单云存档（开）。`UI/ButtonCloudActive.xnb`。
+    pub ui_btn_cloud_active: Option<PathBuf>,
+    /// 选单云存档（关）。`UI/ButtonCloudInactive.xnb`。
+    pub ui_btn_cloud_inactive: Option<PathBuf>,
+    /// 选单重命名。`UI/ButtonRename.xnb`。
+    pub ui_btn_rename: Option<PathBuf>,
     /// 安装根（音效等相对路径）。
     pub install_root: Option<PathBuf>,
     /// 安装产品版本（如 `1.4.5.8`），来自 changelog / 可执行文件。
