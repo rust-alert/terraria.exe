@@ -2,7 +2,8 @@
 
 use spark_types::Color;
 use spark_widget::{
-    Layout, LayoutSpec, Style, WidgetBuilder, WidgetId, WidgetTree, label_widget,
+    Layout, LayoutSpec, Style, WidgetBuilder, WidgetId, WidgetTree, label_widget, set_text,
+    set_visible,
 };
 
 use crate::palette::HUD_TEXT_DIM;
@@ -62,24 +63,20 @@ impl BrandToast {
         toast_t: f32,
     ) {
         let anchor = brand_anchor(screen_w, screen_h);
+        set_visible(tree, self.brand, true);
+        set_text(tree, self.brand, "Terraria");
         if let Some(n) = tree.node_mut(self.brand) {
-            n.state.visible = true;
             n.layout.kind = Layout::Absolute;
             n.layout.offset_x = anchor.x;
             n.layout.offset_y = anchor.y;
-            n.content.text = Some("Terraria".into());
         }
         let show = toast_t > 0.0 && !toast.is_empty();
+        set_visible(tree, self.toast, show);
+        set_text(tree, self.toast, if show { toast } else { "" });
         if let Some(n) = tree.node_mut(self.toast) {
-            n.state.visible = show;
             n.layout.kind = Layout::Absolute;
             n.layout.offset_x = 16.0;
             n.layout.offset_y = (screen_h - 72.0).max(0.0);
-            n.content.text = Some(if show {
-                toast.to_string()
-            } else {
-                String::new()
-            });
         }
     }
 }
