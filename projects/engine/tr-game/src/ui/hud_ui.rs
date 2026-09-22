@@ -7,7 +7,7 @@ use spark_widget::{Insets, Layout, LayoutSpec, Size, UiFrame, UiRuntime, hud_roo
 
 use crate::render::hud::{HOTBAR_SLOTS, hotbar_geom};
 
-use super::components::{BrandToast, HotbarSlot, MinimapChip};
+use super::components::{BagPanel, BagPanelSnap, BrandToast, HotbarSlot, MinimapChip};
 
 /// Playing 轻量 chrome。
 pub struct PlayingHudUi {
@@ -15,6 +15,7 @@ pub struct PlayingHudUi {
     brand_toast: BrandToast,
     minimap: MinimapChip,
     hotbar: [HotbarSlot; HOTBAR_SLOTS],
+    bag: BagPanel,
 }
 
 /// `sync` 所需的一帧快照。
@@ -26,6 +27,7 @@ pub struct PlayingHudSnap<'a> {
     pub hotbar_sel: usize,
     pub biome_clock: &'a str,
     pub coords: &'a str,
+    pub bag: Option<BagPanelSnap<'a>>,
 }
 
 // 与 `GameUi` 同口径：帧循环单线程取出。
@@ -52,7 +54,8 @@ impl PlayingHudUi {
             })
             .child(BrandToast::build_brand())
             .child(BrandToast::build_toast())
-            .child(MinimapChip::build());
+            .child(MinimapChip::build())
+            .child(BagPanel::build());
 
         for i in 0..HOTBAR_SLOTS {
             root = root.child(HotbarSlot::build(i));
@@ -61,6 +64,7 @@ impl PlayingHudUi {
         let hud = runtime.mount_hud(root).expect("mount playing hud");
         let brand_toast = BrandToast::bind(&runtime.tree, hud).expect("bind brand/toast");
         let minimap = MinimapChip::bind(&runtime.tree, hud).expect("bind minimap");
+        let bag = BagPanel::bind(&runtime.tree, hud).expect("bind bag panel");
         let hotbar = std::array::from_fn(|i| {
             let key = HotbarSlot::key_for(i);
             let slot_root = runtime
@@ -75,6 +79,7 @@ impl PlayingHudUi {
             brand_toast,
             minimap,
             hotbar,
+            bag,
         }
     }
 
@@ -94,6 +99,23 @@ impl PlayingHudUi {
             let x = hx + i as f32 * (slot_sz + gap);
             let selected = snap.hotbar_sel % HOTBAR_SLOTS == i;
             self.hotbar[i].sync(&mut self.runtime.tree, x, hy, slot_sz, selected);
+        }
+
+        match &snap.bag {
+            Some(bag) => self.bag.sync(&mut self.runtime.tree, bag),
+            None => self.bag.sync(
+                &mut self.runtime.tree,
+                &BagPanelSnap {
+                    open: false,
+                    screen_w: snap.screen_w,
+                    screen_h: snap.screen_h,
+                    bag_n: 0,
+                    chest_open: false,
+                    chest_filled: 0,
+                    subtitle: "",
+                    craft_rows: &[],
+                },
+            ),
         }
 
         self.runtime.invalidate_layout();

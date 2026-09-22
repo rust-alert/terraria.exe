@@ -5,6 +5,7 @@
 use spark_ecs::World;
 use spark_engine::{AppExit, FrameSnapshot, SparkApp, SparkPlugin};
 use spark_renderer::{DrawList, FrameCtx};
+use tr_content::queries::ItemQueries;
 
 use crate::resources::{Screen, TerrariaState};
 
@@ -61,7 +62,18 @@ fn terraria_update(world: &mut World) {
             let sw = state.view.screen_w;
             let sh = state.view.screen_h;
             let (hotbar_sel, biome_clock, coords) = playing_hud_labels(&state);
+            let bag_owned = playing_bag_owned(&state, sw, sh);
             let mut hud_ui = std::mem::take(&mut state.hud_ui);
+            let bag_snap = bag_owned.as_ref().map(|b| crate::ui::BagPanelSnap {
+                open: true,
+                screen_w: sw,
+                screen_h: sh,
+                bag_n: b.bag_n,
+                chest_open: b.chest_open,
+                chest_filled: b.chest_filled,
+                subtitle: b.subtitle.as_str(),
+                craft_rows: &b.craft_rows,
+            });
             hud_ui.sync(&crate::ui::PlayingHudSnap {
                 screen_w: sw,
                 screen_h: sh,
@@ -70,6 +82,7 @@ fn terraria_update(world: &mut World) {
                 hotbar_sel,
                 biome_clock: &biome_clock,
                 coords: &coords,
+                bag: bag_snap,
             });
             hud_ui.tick(frame.input, frame.dt, sw, sh);
             state.hud_ui = hud_ui;
@@ -173,6 +186,72 @@ fn playing_hud_labels(state: &TerrariaState) -> (usize, String, String) {
     let biome_clock = format!("{}  {:02}:{:02}", world.biome_at_x(tx).name(), hh, mm);
     let coords = format!("X:{tx}  Y:{ty}");
     (player.inv.hotbar_sel, biome_clock, coords)
+}
+
+struct BagOwned {
+    bag_n: usize,
+    chest_open: bool,
+    chest_filled: usize,
+    subtitle: String,
+    craft_rows: Vec<(bool, String)>,
+}
+
+fn playing_bag_owned(state: &TerrariaState, _sw: f32, _sh: f32) -> Option<BagOwned> {
+    if !state.play.bag_open {
+        return None;
+    }
+    let player = state.play.player.as_ref()?;
+    let world = state.play.world.as_ref()?;
+    let bag_n = player.inv.bag.len();
+    let chest_open = state.play.chest_open.is_some();
+    let chest_filled = state
+        .play
+        .chest_open
+        .and_then(|(cx, cy)| world.chests.get(&(cx, cy)))
+        .map(|m| m.values().filter(|n| **n > 0).count())
+        .unwrap_or(0);
+    let cap = player.inv.bag_capacity();
+    let used = player.inv.used_bag_slots();
+    let station = player.craft_station_now(world);
+    let station_s = match station {
+        crate::craft::CraftStation::Furnace => "熔炉就绪",
+        crate::craft::CraftStation::Workbench => "工作台就绪",
+        crate::craft::CraftStation::Hand => "徒手制作",
+    };
+    let subtitle = format!("{used}/{cap} · Esc 关闭 · {station_s}");
+
+    let recipes_vis = crate::craft::recipes()
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| match r.station {
+            crate::craft::CraftStation::Hand => true,
+            crate::craft::CraftStation::Workbench => {
+                matches!(station, crate::craft::CraftStation::Workbench)
+            }
+            crate::craft::CraftStation::Furnace => {
+                matches!(station, crate::craft::CraftStation::Furnace)
+            }
+        })
+        .take(crate::ui::CRAFT_ROW_CAP)
+        .map(|(_, recipe)| {
+            let can = player.inv.can_pay(&recipe.inputs);
+            let need: String = recipe
+                .inputs
+                .iter()
+                .map(|(id, n)| format!("{}×{}", id.label(), n))
+                .collect::<Vec<_>>()
+                .join("+");
+            (can, format!("{} ←{}", recipe.label, need))
+        })
+        .collect();
+
+    Some(BagOwned {
+        bag_n,
+        chest_open,
+        chest_filled,
+        subtitle,
+        craft_rows: recipes_vis,
+    })
 }
 
 fn clock_hm(day_t: f32) -> (u32, u32) {

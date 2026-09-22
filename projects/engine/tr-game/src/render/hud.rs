@@ -91,7 +91,7 @@ fn visible_recipe_indices(station: CraftStation) -> Vec<usize> {
         .collect()
 }
 
-fn inv_panel_rect(screen_w: f32, screen_h: f32, slot_count: usize, chest_open: bool) -> Rect {
+pub(crate) fn inv_panel_rect(screen_w: f32, screen_h: f32, slot_count: usize, chest_open: bool) -> Rect {
     let rows = bag_rows(slot_count) as f32;
     let grid_w = BAG_COLS as f32 * (BAG_SLOT + BAG_GAP) - BAG_GAP;
     let grid_h = rows * (BAG_SLOT + BAG_GAP) - BAG_GAP;
@@ -117,7 +117,7 @@ fn bag_grid_origin(panel: Rect, chest_open: bool) -> (f32, f32) {
     (panel.x + CRAFT_COL_W + 20.0, panel.y + 48.0 + chest_h)
 }
 
-fn bag_slot_rect(
+pub(crate) fn bag_slot_rect(
     screen_w: f32,
     screen_h: f32,
     slot_count: usize,
@@ -136,7 +136,7 @@ fn bag_slot_rect(
     )
 }
 
-fn craft_row_rect(
+pub(crate) fn craft_row_rect(
     screen_w: f32,
     screen_h: f32,
     slot_count: usize,
@@ -152,25 +152,25 @@ fn craft_row_rect(
     )
 }
 
-fn equip_armor_rect(screen_w: f32, screen_h: f32, slot_count: usize, chest_open: bool) -> Rect {
+pub(crate) fn equip_armor_rect(screen_w: f32, screen_h: f32, slot_count: usize, chest_open: bool) -> Rect {
     let panel = inv_panel_rect(screen_w, screen_h, slot_count, chest_open);
     let x = panel.x + panel.w - EQUIP_SLOT - 16.0;
     Rect::new(x, panel.y + 56.0, EQUIP_SLOT, EQUIP_SLOT)
 }
 
-fn equip_acc_rect(screen_w: f32, screen_h: f32, slot_count: usize, chest_open: bool) -> Rect {
+pub(crate) fn equip_acc_rect(screen_w: f32, screen_h: f32, slot_count: usize, chest_open: bool) -> Rect {
     let panel = inv_panel_rect(screen_w, screen_h, slot_count, chest_open);
     let x = panel.x + panel.w - EQUIP_SLOT - 16.0;
     Rect::new(x, panel.y + 56.0 + EQUIP_SLOT + 12.0, EQUIP_SLOT, EQUIP_SLOT)
 }
 
-fn house_query_rect(screen_w: f32, screen_h: f32, slot_count: usize, chest_open: bool) -> Rect {
+pub(crate) fn house_query_rect(screen_w: f32, screen_h: f32, slot_count: usize, chest_open: bool) -> Rect {
     let panel = inv_panel_rect(screen_w, screen_h, slot_count, chest_open);
     let x = panel.x + panel.w - EQUIP_SLOT - 16.0;
     Rect::new(x, panel.y + 56.0 + 2.0 * (EQUIP_SLOT + 12.0), EQUIP_SLOT, 28.0)
 }
 
-fn chest_slot_rect(
+pub(crate) fn chest_slot_rect(
     screen_w: f32,
     screen_h: f32,
     slot_count: usize,
@@ -857,49 +857,10 @@ impl TerrariaState {
         };
         let bag_n = player.inv.bag.len();
         let chest = self.play.chest_open.is_some();
-        let box_r = inv_panel_rect(self.view.screen_w, self.view.screen_h, bag_n, chest);
-        draw.fill_rect(box_r, PANEL);
-        draw.fill_rect(Rect::new(box_r.x, box_r.y, box_r.w, 2.0), PANEL_EDGE);
-        let cap = player.inv.bag_capacity();
-        let used = player.inv.used_bag_slots();
-        let station = player.craft_station_now(world);
-        draw.text(box_r.x + 12.0, box_r.y + 12.0, 18.0, TEXT_MAIN, "物品栏");
-        draw.text(box_r.x + 90.0, box_r.y + 16.0, 12.0, TEXT_DIM, &format!(
-                "{used}/{cap} · Esc 关闭 · {}",
-                match station {
-                    CraftStation::Furnace => "熔炉就绪",
-                    CraftStation::Workbench => "工作台就绪",
-                    CraftStation::Hand => "徒手制作",
-                }
-            ));
+        // 面板 / 标题 / 制作行 / 槽位 chrome 由 `BagPanel` retained 层绘制。
+        // 这里只叠物品图标。
 
-        // 左侧制作列表
-        draw.text(box_r.x + 12.0, box_r.y + 38.0, 12.0, ACCENT, "制作");
-        let recipes_vis = visible_recipe_indices(station);
-        for (row, &ri) in recipes_vis.iter().enumerate().take(14) {
-            let recipe = &recipes()[ri];
-            let r = craft_row_rect(self.view.screen_w, self.view.screen_h, bag_n, chest, row);
-            let can = player.inv.can_pay(&recipe.inputs);
-            draw.fill_rect(
-                r,
-                if can {
-                    Color::rgb(0.14, 0.28, 0.22)
-                } else {
-                    Color::rgb(0.18, 0.14, 0.14)
-                },
-            );
-            let need: String = recipe
-                .inputs
-                .iter()
-                .map(|(id, n)| format!("{}×{}", id.label(), n))
-                .collect::<Vec<_>>()
-                .join("+");
-            draw.text(r.x + 6.0, r.y + 6.0, 11.0, TEXT_MAIN, &format!("{} ←{}", recipe.label, need));
-        }
-
-        // 木箱格子（背包上方）
         if let Some((cx, cy)) = self.play.chest_open {
-            draw.text(bag_grid_origin(box_r, true).0, box_r.y + 32.0, 12.0, Color::rgb(0.95, 0.85, 0.55), "木箱");
             let entries: Vec<(ItemId, u32)> = world
                 .chests
                 .get(&(cx, cy))
@@ -916,8 +877,6 @@ impl TerrariaState {
             let slots = (entries.len() + 1).min(40);
             for i in 0..slots {
                 let slot = chest_slot_rect(self.view.screen_w, self.view.screen_h, bag_n, i);
-                self.render.hud_chrome
-                    .paint_slot(draw, slot.x, slot.y, slot.w, false);
                 if let Some(&(id, n)) = entries.get(i) {
                     self.paint_item_in_slot(
                         draw,
@@ -928,35 +887,21 @@ impl TerrariaState {
             }
         }
 
-        // 背包格子
-        draw.text(bag_grid_origin(box_r, chest).0, bag_grid_origin(box_r, chest).1 - 16.0, 12.0, TEXT_DIM, "背包");
         for i in 0..bag_n {
             let slot = bag_slot_rect(self.view.screen_w, self.view.screen_h, bag_n, chest, i);
-            self.render.hud_chrome
-                .paint_slot(draw, slot.x, slot.y, slot.w, false);
             if let Some(stack) = player.inv.bag.get(i).and_then(|s| s.as_ref()) {
                 self.paint_item_in_slot(draw, slot, stack);
             }
         }
 
-        // 装备槽
         let armor_r = equip_armor_rect(self.view.screen_w, self.view.screen_h, bag_n, chest);
         let acc_r = equip_acc_rect(self.view.screen_w, self.view.screen_h, bag_n, chest);
-        let hq_r = house_query_rect(self.view.screen_w, self.view.screen_h, bag_n, chest);
-        draw.text(armor_r.x, armor_r.y - 16.0, 11.0, TEXT_DIM, "护甲");
-        self.render.hud_chrome
-            .paint_slot(draw, armor_r.x, armor_r.y, armor_r.w, false);
         if let Some(stack) = player.inv.armor.as_ref() {
             self.paint_item_in_slot(draw, armor_r, stack);
         }
-        draw.text(acc_r.x, acc_r.y - 16.0, 11.0, TEXT_DIM, "饰品");
-        self.render.hud_chrome
-            .paint_slot(draw, acc_r.x, acc_r.y, acc_r.w, false);
         if let Some(stack) = player.inv.accessory.as_ref() {
             self.paint_item_in_slot(draw, acc_r, stack);
         }
-        draw.fill_rect(hq_r, Color::rgb(0.16, 0.28, 0.22));
-        draw.text(hq_r.x + 4.0, hq_r.y + 6.0, 11.0, TEXT_MAIN, "住房");
     }
 
     pub(crate) fn paint_map(&self, draw: &mut DrawList) {
