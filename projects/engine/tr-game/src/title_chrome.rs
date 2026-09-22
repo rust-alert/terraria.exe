@@ -2,6 +2,9 @@
 //!
 //! 贴图来自用户 `Content/Images`。禁止把 `Background_0`（天空色带）当远景层，
 //! 也禁止把整张 `Moon_0` 月相条带当成单枚月亮。
+//!
+//! 必需槽位（Logo / 任一层远景 / 至少一朵云 / 光标）失败时进入诊断态，
+//! 不再静默画「看起来像成品」的残缺菜单。
 
 use std::path::Path;
 
@@ -9,13 +12,30 @@ use spark_types::{Color, Rect};
 use spark_renderer::{DrawList, TextureId};
 
 use tr_assets::content_boot::ContentAssets;
-use tr_assets::xnb::decode_texture_file;
+use tr_assets::{TextureFailKind, classify_texture_error, decode_texture_file};
 
 #[derive(Debug, Clone, Copy)]
 struct Tex {
     id: TextureId,
     w: u32,
     h: u32,
+}
+
+/// 单个标题槽位的装载结果。
+#[derive(Debug, Clone)]
+pub struct TitleSlotReport {
+    /// 稳定槽位名（`logo` / `far` / …）。
+    pub slot: &'static str,
+    /// 期望或实际路径（缺失时仍写期望文件名）。
+    pub path: String,
+    /// 是否上传成功。
+    pub ok: bool,
+    /// 失败分类；成功时为 `None`。
+    pub kind: Option<TextureFailKind>,
+    /// 原始错误文案。
+    pub detail: Option<String>,
+    /// 是否计入健康检查。
+    pub required: bool,
 }
 
 /// 标题屏 GPU 贴图缓存。
@@ -32,6 +52,8 @@ pub struct TitleChrome {
     moon: Option<Tex>,
     cursor: Option<Tex>,
     ready: bool,
+    /// 各槽装载报告（`ensure` 后填充）。
+    reports: Vec<TitleSlotReport>,
 }
 
 impl TitleChrome {
@@ -39,27 +61,161 @@ impl TitleChrome {
         Self::default()
     }
 
+    /// 必需槽是否齐全（Logo + 任一层背景 + ≥1 云 + 光标）。
+    pub fn is_healthy(&self) -> bool {
+        self.ready
+            && self.logo.is_some()
+            && (self.bg_far.is_some()
+                || self.bg_mid.is_some()
+                || self.bg_near.is_some()
+                || self.bg_ground.is_some())
+            && !self.clouds.is_empty()
+            && self.cursor.is_some()
+    }
+
+    /// 装载报告（只读）。
+    pub fn reports(&self) -> &[TitleSlotReport] {
+        &self.reports
+    }
+
     pub fn ensure(&mut self, draw: &mut DrawList, assets: &ContentAssets) {
         if self.ready {
             return;
         }
         self.ready = true;
-        self.logo = upload(draw, assets.title_logo.as_deref());
-        self.bg_far = upload(draw, assets.title_bg_far.as_deref());
-        self.bg_mid = upload(draw, assets.title_bg_mid.as_deref());
-        self.bg_near = upload(draw, assets.title_bg_near.as_deref());
-        self.bg_ground = upload(draw, assets.title_bg_ground.as_deref());
-        self.tree_tops = upload(draw, assets.title_tree_tops.as_deref());
-        self.sun = upload(draw, assets.title_sun.as_deref());
-        self.moon = upload(draw, assets.title_moon.as_deref());
-        self.cursor = upload(draw, assets.title_cursor.as_deref());
+        self.reports.clear();
+
+        self.logo = upload_slot(
+            draw,
+            &mut self.reports,
+            "logo",
+            "Logo.xnb",
+            assets.title_logo.as_deref(),
+            true,
+        );
+        self.bg_far = upload_slot(
+            draw,
+            &mut self.reports,
+            "far",
+            "Background_7.xnb",
+            assets.title_bg_far.as_deref(),
+            false,
+        );
+        self.bg_mid = upload_slot(
+            draw,
+            &mut self.reports,
+            "mid",
+            "Background_26.xnb",
+            assets.title_bg_mid.as_deref(),
+            false,
+        );
+        self.bg_near = upload_slot(
+            draw,
+            &mut self.reports,
+            "near",
+            "Background_10.xnb",
+            assets.title_bg_near.as_deref(),
+            false,
+        );
+        self.bg_ground = upload_slot(
+            draw,
+            &mut self.reports,
+            "ground",
+            "Background_20.xnb",
+            assets.title_bg_ground.as_deref(),
+            false,
+        );
+        // 「任一层背景」由 `is_healthy` 聚合；单层失败只记报告。
+        self.tree_tops = upload_slot(
+            draw,
+            &mut self.reports,
+            "tree_tops",
+            "Tree_Tops_0.xnb",
+            assets.title_tree_tops.as_deref(),
+            false,
+        );
+        self.sun = upload_slot(
+            draw,
+            &mut self.reports,
+            "sun",
+            "Sun.xnb",
+            assets.title_sun.as_deref(),
+            false,
+        );
+        self.moon = upload_slot(
+            draw,
+            &mut self.reports,
+            "moon",
+            "Moon_0.xnb",
+            assets.title_moon.as_deref(),
+            false,
+        );
+        self.cursor = upload_slot(
+            draw,
+            &mut self.reports,
+            "cursor",
+            "UI/Cursor_0.xnb",
+            assets.title_cursor.as_deref(),
+            true,
+        );
+
         self.clouds.clear();
-        for path in &assets.title_clouds {
-            if let Some(tex) = upload(draw, Some(path.as_path())) {
-                self.clouds.push(tex);
+        if assets.title_clouds.is_empty() {
+            self.reports.push(TitleSlotReport {
+                slot: "clouds",
+                path: "Cloud_1..8.xnb".into(),
+                ok: false,
+                kind: Some(TextureFailKind::Missing),
+                detail: Some("安装目录未找到任何 Cloud_*.xnb".into()),
+                required: true,
+            });
+        } else {
+            for path in &assets.title_clouds {
+                let name = path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("Cloud.xnb");
+                if let Some(tex) = upload_slot(
+                    draw,
+                    &mut self.reports,
+                    "cloud",
+                    name,
+                    Some(path.as_path()),
+                    false,
+                ) {
+                    self.clouds.push(tex);
+                }
+            }
+            if self.clouds.is_empty() {
+                self.reports.push(TitleSlotReport {
+                    slot: "clouds",
+                    path: "Cloud_*.xnb".into(),
+                    ok: false,
+                    kind: Some(TextureFailKind::Other),
+                    detail: Some("Cloud 路径存在但全部解码/上传失败".into()),
+                    required: true,
+                });
             }
         }
+
+        let any_bg = self.bg_far.is_some()
+            || self.bg_mid.is_some()
+            || self.bg_near.is_some()
+            || self.bg_ground.is_some();
+        if !any_bg {
+            self.reports.push(TitleSlotReport {
+                slot: "background",
+                path: "Background_7|26|10|20.xnb".into(),
+                ok: false,
+                kind: Some(TextureFailKind::Missing),
+                detail: Some("四层远景均未成功上传".into()),
+                required: true,
+            });
+        }
+
+        let healthy = self.is_healthy();
         tracing::info!(
+            event = "tr.title.chrome_upload",
             logo = self.logo.is_some(),
             far = self.bg_far.is_some(),
             mid = self.bg_mid.is_some(),
@@ -68,7 +224,82 @@ impl TitleChrome {
             clouds = self.clouds.len(),
             moon = self.moon.is_some(),
             cursor = self.cursor.is_some(),
+            healthy,
             "标题铬件已上传"
+        );
+        if !healthy {
+            for r in &self.reports {
+                if r.ok {
+                    continue;
+                }
+                tracing::error!(
+                    event = "tr.title.asset_failed",
+                    slot = r.slot,
+                    path = %r.path,
+                    kind = r.kind.map(|k| k.as_str()).unwrap_or("other"),
+                    required = r.required,
+                    detail = r.detail.as_deref().unwrap_or(""),
+                    "标题贴图失败"
+                );
+            }
+        }
+    }
+
+    /// 必需资源失败时的诊断画面（路径 + kind），替代静默残缺标题。
+    pub fn paint_diagnostic(&self, draw: &mut DrawList, sw: f32, sh: f32) {
+        draw.fill_rect(Rect::new(0.0, 0.0, sw, sh), Color::rgb(0.08, 0.09, 0.12));
+        let fg = Color::rgb(0.95, 0.92, 0.85);
+        let dim = Color::rgb(0.70, 0.72, 0.78);
+        let bad = Color::rgb(0.95, 0.45, 0.40);
+        let ok_c = Color::rgb(0.45, 0.85, 0.55);
+        let mut y = 48.0;
+        draw.text(40.0, y, 28.0, fg, "标题资源诊断");
+        y += 40.0;
+        draw.text(
+            40.0,
+            y,
+            16.0,
+            dim,
+            "必需：Logo、任一层 Background、Cloud、Cursor。失败时不伪装成品菜单。",
+        );
+        y += 32.0;
+        for r in &self.reports {
+            if r.ok && !r.required {
+                continue;
+            }
+            let kind = r.kind.map(|k| k.as_str()).unwrap_or("ok");
+            let line = if r.ok {
+                format!("[ok] {}  {}", r.slot, r.path)
+            } else {
+                format!(
+                    "[{}] {}  {}  — {}",
+                    kind,
+                    r.slot,
+                    r.path,
+                    r.detail.as_deref().unwrap_or("")
+                )
+            };
+            let color = if r.ok {
+                ok_c
+            } else if r.required {
+                bad
+            } else {
+                dim
+            };
+            draw.text(40.0, y, 15.0, color, &line);
+            y += 22.0;
+            if y > sh - 80.0 {
+                draw.text(40.0, y, 14.0, dim, "…（其余见日志 tr.title.asset_failed）");
+                break;
+            }
+        }
+        y = (y + 16.0).min(sh - 48.0);
+        draw.text(
+            40.0,
+            y,
+            14.0,
+            dim,
+            "检查 Content/Images 与 XNB SurfaceFormat。键盘仍可操作菜单退出。",
         );
     }
 
@@ -76,7 +307,6 @@ impl TitleChrome {
     pub fn paint_backdrop(&self, draw: &mut DrawList, sw: f32, sh: f32, t: f32) {
         paint_dusk_gradient(draw, sw, sh);
 
-        // 远 → 近，缓慢视差。
         let drift_far = (t * 2.5).sin() * 10.0;
         let drift_mid = (t * 3.5).sin() * 16.0;
         let drift_near = (t * 4.5).sin() * 22.0;
@@ -172,7 +402,6 @@ impl TitleChrome {
         let pulse = 0.96 + 0.04 * (t * 0.5).sin();
         let dest = Rect::new(body_x, body_y, body_s * pulse, body_s * pulse);
         if let Some(moon) = self.moon {
-            // Moon_0：竖排月相帧，边长 = 宽度。
             let frame = moon.w.max(1);
             let frames = (moon.h / frame).max(1);
             let uv_h = 1.0 / frames as f32;
@@ -198,7 +427,6 @@ impl TitleChrome {
         let Some(tops) = self.tree_tops else {
             return;
         };
-        // Tree_Tops_0：横排约 3 棵。取左右各一棵放大作前景框。
         let cols = 3u32;
         let cell_w = tops.w as f32 / cols as f32;
         let uv_w = 1.0 / cols as f32;
@@ -206,14 +434,12 @@ impl TitleChrome {
         let scale = (sh * 0.55 / tops.h as f32).clamp(3.0, 7.0);
         let dw = cell_w * scale;
         let dh = tops.h as f32 * scale;
-        // 左
         draw.tex_rect(
             tops.id,
             Rect::new(sw * 0.02 - dw * 0.15, ground - dh, dw, dh),
             Rect::new(0.0, 0.0, uv_w, 1.0),
             Color::rgba(0.12, 0.18, 0.12, 1.0),
         );
-        // 右（镜像用最右帧）
         draw.tex_rect(
             tops.id,
             Rect::new(sw * 0.98 - dw * 0.85, ground - dh * 1.05, dw, dh),
@@ -262,7 +488,7 @@ impl TitleChrome {
         }
     }
 
-    /// 在指针位置绘制Cursor_0。
+    /// 在指针位置绘制 Cursor_0。
     pub fn paint_cursor(&self, draw: &mut DrawList, mx: f32, my: f32) {
         let size = 28.0;
         if let Some(cursor) = self.cursor {
@@ -297,7 +523,6 @@ fn paint_layer_strip(
     }
     let x = (sw - dest_w) * 0.5 + drift;
     let y = sh * y_frac;
-    // 左右各铺一块，避免窄图露边。
     for ox in [-dest_w, 0.0, dest_w] {
         draw.tex_rect(
             tex.id,
@@ -308,23 +533,66 @@ fn paint_layer_strip(
     }
 }
 
-fn upload(draw: &mut DrawList, path: Option<&Path>) -> Option<Tex> {
-    let path = path?;
+fn upload_slot(
+    draw: &mut DrawList,
+    reports: &mut Vec<TitleSlotReport>,
+    slot: &'static str,
+    expect_name: &str,
+    path: Option<&Path>,
+    required: bool,
+) -> Option<Tex> {
+    let Some(path) = path else {
+        reports.push(TitleSlotReport {
+            slot,
+            path: expect_name.to_string(),
+            ok: false,
+            kind: Some(TextureFailKind::Missing),
+            detail: Some("安装目录缺少该文件".into()),
+            required,
+        });
+        return None;
+    };
+    let path_s = path.display().to_string();
     let tex = match decode_texture_file(path) {
         Ok(t) => t,
         Err(e) => {
-            tracing::warn!(path = %path.display(), %e, "标题贴图解码失败");
+            let kind = classify_texture_error(&e);
+            reports.push(TitleSlotReport {
+                slot,
+                path: path_s,
+                ok: false,
+                kind: Some(kind),
+                detail: Some(e),
+                required,
+            });
             return None;
         }
     };
     match draw.create_texture(tex.width, tex.height, tex.rgba) {
-        Ok(id) => Some(Tex {
-            id,
-            w: tex.width,
-            h: tex.height,
-        }),
+        Ok(id) => {
+            reports.push(TitleSlotReport {
+                slot,
+                path: path_s,
+                ok: true,
+                kind: None,
+                detail: None,
+                required,
+            });
+            Some(Tex {
+                id,
+                w: tex.width,
+                h: tex.height,
+            })
+        }
         Err(e) => {
-            tracing::warn!(?e, name = %tex.name, "标题贴图上传失败");
+            reports.push(TitleSlotReport {
+                slot,
+                path: path_s,
+                ok: false,
+                kind: Some(TextureFailKind::GpuUpload),
+                detail: Some(format!("{e:?}")),
+                required,
+            });
             None
         }
     }
@@ -336,7 +604,6 @@ fn paint_dusk_gradient(draw: &mut DrawList, sw: f32, sh: f32) {
         let t = i as f32 / (bands - 1) as f32;
         let y0 = sh * t;
         let y1 = sh * ((i + 1) as f32 / bands as f32);
-        // 上靛紫 → 中品红 → 下褐红，贴近暮色菜单。
         let (r, g, b) = if t < 0.40 {
             let u = t / 0.40;
             (
