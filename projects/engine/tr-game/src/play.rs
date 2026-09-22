@@ -41,7 +41,9 @@ impl TerrariaState {
             } else {
                 // 无面板：Esc → 暂停（背包用 I）。
                 self.ui.screen = Screen::Pause;
-                self.game_ui.mark_dirty();
+                if let Some(ui) = self.game_ui.as_mut() {
+                    ui.mark_dirty();
+                }
             }
             return;
         }

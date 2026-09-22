@@ -55,9 +55,12 @@ fn terraria_update(world: &mut World) {
         | Screen::WorldSelect
         | Screen::WorldCreate
         | Screen::Pause => {
-            let mut game_ui = std::mem::take(&mut state.game_ui);
+            let mut game_ui = state
+                .game_ui
+                .take()
+                .unwrap_or_else(crate::ui::GameUi::new);
             game_ui.tick_menu(&mut state, frame.input, frame.dt);
-            state.game_ui = game_ui;
+            state.game_ui = Some(game_ui);
         }
         Screen::Playing => {
             state.update_playing(&frame);
@@ -69,7 +72,10 @@ fn terraria_update(world: &mut World) {
             let hotbar_items = playing_hotbar_items(&state);
             let bag_owned = playing_bag_owned(&state, sw, sh);
             let shop_owned = playing_shop_owned(&state);
-            let mut hud_ui = std::mem::take(&mut state.hud_ui);
+            let mut hud_ui = state
+                .hud_ui
+                .take()
+                .unwrap_or_else(crate::ui::PlayingHudUi::new);
             let bag_snap = bag_owned.as_ref().map(|b| crate::ui::BagPanelSnap {
                 open: true,
                 screen_w: sw,
@@ -105,7 +111,7 @@ fn terraria_update(world: &mut World) {
                 vitals: playing_vitals(&state, sw),
             });
             hud_ui.tick(frame.input, frame.dt, sw, sh, state.view.dpi_scale);
-            state.hud_ui = hud_ui;
+            state.hud_ui = Some(hud_ui);
         }
     }
 
@@ -156,9 +162,12 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
             state.draw_world(draw);
             draw.begin_hud();
             // retained chrome 先画，图标 / 心 / 背包叠在上面。
-            let mut hud_ui = std::mem::take(&mut state.hud_ui);
+            let mut hud_ui = state
+                .hud_ui
+                .take()
+                .unwrap_or_else(crate::ui::PlayingHudUi::new);
             hud_ui.paint(draw);
-            state.hud_ui = hud_ui;
+            state.hud_ui = Some(hud_ui);
             state.paint_hud(draw);
             if state.ui.debug_hud {
                 state.paint_boot_frames(draw);

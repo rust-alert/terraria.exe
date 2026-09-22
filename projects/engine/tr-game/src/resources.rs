@@ -205,10 +205,10 @@ pub struct TerrariaState {
     pub audio: AudioKit,
     pub session: GameSession,
     pub content_assets: ContentAssets,
-    /// 菜单 retained UI。
-    pub game_ui: GameUi,
-    /// Playing 轻量 chrome（品牌 / toast）；热栏与面板仍 DrawList。
-    pub hud_ui: PlayingHudUi,
+    /// 菜单 retained UI。用 `Option` 以便帧内 `take`，避免 `Default` 每帧重建并装载字体。
+    pub game_ui: Option<GameUi>,
+    /// Playing 轻量 chrome。同上，禁止 `mem::take` 触发昂贵 `Default`。
+    pub hud_ui: Option<PlayingHudUi>,
 }
 
 impl TerrariaState {
@@ -222,8 +222,8 @@ impl TerrariaState {
             audio: AudioKit::default(),
             session: GameSession::default(),
             content_assets: ContentAssets::empty(),
-            game_ui: GameUi::new(),
-            hud_ui: PlayingHudUi::new(),
+            game_ui: Some(GameUi::new()),
+            hud_ui: Some(PlayingHudUi::new()),
         }
     }
 }
