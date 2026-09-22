@@ -34,7 +34,13 @@ impl TerrariaState {
             | Screen::WorldSelect
             | Screen::WorldCreate => {
                 self.paint_menu_bg(draw);
-                self.game_ui.paint(draw);
+                self.render
+                    .title_chrome
+                    .paint_logo(draw, self.view.screen_w, self.view.screen_h);
+                self.render.hud_chrome.ensure(draw, &self.content_assets);
+                self.game_ui
+                    .paint_with_chrome(draw, &self.render.hud_chrome);
+                self.render.title_chrome.paint_cursor(draw, mx, my);
             }
             Screen::Pause => {
                 self.game_ui.paint(draw);

@@ -38,6 +38,21 @@ impl HudChrome {
         );
     }
 
+    /// 生命心纹理（若已上传）。
+    pub fn heart_tex(&self) -> Option<TextureId> {
+        self.heart
+    }
+
+    /// 魔力星纹理（若已上传）。
+    pub fn mana_tex(&self) -> Option<TextureId> {
+        self.mana
+    }
+
+    /// 背包槽底图（若已上传）。
+    pub fn inv_back_tex(&self) -> Option<TextureId> {
+        self.inv_back
+    }
+
     /// 绘制一颗生命心。`fill` ∈ [0,1]：按水平裁切表现半心。
     pub fn paint_heart(&self, draw: &mut DrawList, x: f32, y: f32, size: f32, fill: f32) {
         let dest = Rect::new(x, y, size, size);

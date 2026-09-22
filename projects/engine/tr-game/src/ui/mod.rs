@@ -1,11 +1,17 @@
 //! Terraria retained UI：菜单走 `UiRuntime`，与玩法命令解耦。
 
 mod components;
+mod hud_textures;
 mod hud_ui;
+mod item_icon;
 mod menus;
 
-pub use components::{BagPanelSnap, MapPanelSnap, ShopPanelSnap, CRAFT_ROW_CAP};
+pub use components::{
+    BagPanelSnap, MapPanelSnap, ShopPanelSnap, VitalsSnap, CRAFT_ROW_CAP, heart_rows_for,
+    vitals_from_player,
+};
 pub use hud_ui::{PlayingHudSnap, PlayingHudUi};
+pub use item_icon::ItemIconSnap;
 
 use spark_types::Vec2;
 use spark_input::{Input, Key};
@@ -14,10 +20,11 @@ use spark_widget::{Insets, UiCommand, UiFrame, UiRuntime};
 
 use crate::resources::{Screen, TerrariaState};
 
-use menus::{
+use menus::build_menu_scene;
+use components::{
     CMD_BACK, CMD_CHAR_CLOUD, CMD_CHAR_DELETE, CMD_CHAR_FAV, CMD_CHAR_PLAY_BASE, CMD_NEW_CHARACTER,
     CMD_NEW_WORLD, CMD_PAUSE_QUIT, CMD_PAUSE_RESUME, CMD_TITLE_EXIT, CMD_TITLE_SINGLE, CMD_TITLE_STUB_BASE,
-    CMD_WORLD_PLAY_BASE, ROOT_STUBS, build_menu_scene,
+    CMD_WORLD_PLAY_BASE, ROOT_STUBS,
 };
 
 /// 菜单 retained 运行时（Playing 时清空 scene）。
@@ -140,6 +147,32 @@ impl GameUi {
     }
 
     pub fn paint(&mut self, draw: &mut DrawList) {
+        self.runtime.paint(draw);
+    }
+
+    /// 菜单绘制前灌入 Heart / Mana 等纹理解析（选角卡片图标）。
+    pub fn paint_with_chrome(
+        &mut self,
+        draw: &mut DrawList,
+        chrome: &crate::hud_chrome::HudChrome,
+    ) {
+        let mut textures = crate::ui::hud_textures::HudTextureResolver::new();
+        if let Some(tex) = chrome.heart_tex() {
+            textures.insert(
+                crate::ui::hud_textures::asset_heart(),
+                tex,
+                spark_types::Vec2::new(22.0, 22.0),
+            );
+        }
+        if let Some(tex) = chrome.mana_tex() {
+            textures.insert(
+                crate::ui::hud_textures::asset_mana(),
+                tex,
+                spark_types::Vec2::new(20.0, 20.0),
+            );
+        }
+        self.runtime
+            .set_texture_resolver(Box::new(textures));
         self.runtime.paint(draw);
     }
 }
