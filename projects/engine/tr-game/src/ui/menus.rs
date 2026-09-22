@@ -58,9 +58,17 @@ pub fn build_menu_scene(state: &TerrariaState) -> WidgetBuilder {
     match state.ui.screen {
         Screen::Title => build_title(state),
         Screen::CharacterSelect => build_character_select(state),
-        Screen::CharacterCreate => build_stub_page(state, "创建角色尚未实现"),
+        Screen::CharacterCreate => build_stub_page(
+            state,
+            "UI.CreatePlayerStub",
+            "Create player is not implemented. Use Terraria to create one.",
+        ),
         Screen::WorldSelect => build_world_select(state),
-        Screen::WorldCreate => build_stub_page(state, "创建世界尚未实现"),
+        Screen::WorldCreate => build_stub_page(
+            state,
+            "UI.CreateWorldStub",
+            "Create world is not implemented. Use Terraria to create one.",
+        ),
         Screen::Pause => build_pause(state),
         Screen::Playing => column().key("playing-empty"),
     }
@@ -104,7 +112,9 @@ fn build_title(state: &TerrariaState) -> WidgetBuilder {
         .children(items)
 }
 
-fn build_stub_page(_state: &TerrariaState, msg: &str) -> WidgetBuilder {
+fn build_stub_page(state: &TerrariaState, msg_key: &str, msg_fallback: &str) -> WidgetBuilder {
+    let msg = title_label(state, msg_key, msg_fallback);
+    let back = title_label(state, "UI.Back", "Back");
     column()
         .key("stub-page")
         .style(Style {
@@ -121,14 +131,19 @@ fn build_stub_page(_state: &TerrariaState, msg: &str) -> WidgetBuilder {
         })
         .child(
             label_widget()
-                .text(msg.to_string())
+                .text(msg)
                 .style(Style {
                     foreground: Some(Color::rgb(0.9, 0.95, 1.0)),
                     font_size: Some(22.0),
                     ..Style::default()
                 }),
         )
-        .child(chrome_btn_sized("返回", UiCommand::action(ACT_BACK), 260.0, 48.0))
+        .child(chrome_btn_sized(
+            &back,
+            UiCommand::action(ACT_BACK),
+            260.0,
+            48.0,
+        ))
 }
 
 fn build_pause(_state: &TerrariaState) -> WidgetBuilder {
@@ -222,10 +237,13 @@ fn build_select_shell(
 fn build_character_select(state: &TerrariaState) -> WidgetBuilder {
     let mut list_children: Vec<WidgetBuilder> = Vec::new();
     if state.session.characters.is_empty() {
-        // 原版空列表无文案；保留短英文回退提示。
         list_children.push(
             label_widget()
-                .text("No characters found")
+                .text(title_label(
+                    state,
+                    "UI.NoPlayersFound",
+                    "No characters found",
+                ))
                 .style(Style {
                     foreground: Some(Color::rgb(0.7, 0.78, 0.9)),
                     font_size: Some(16.0),
@@ -253,7 +271,7 @@ fn build_world_select(state: &TerrariaState) -> WidgetBuilder {
     if state.session.worlds.is_empty() {
         list_children.push(
             label_widget()
-                .text("No worlds found")
+                .text(title_label(state, "UI.NoWorldsFound", "No worlds found"))
                 .style(Style {
                     foreground: Some(Color::rgb(0.7, 0.78, 0.9)),
                     font_size: Some(16.0),
@@ -266,10 +284,15 @@ fn build_world_select(state: &TerrariaState) -> WidgetBuilder {
         }
     }
 
+    let mut badge = title_label(state, "UI.SelectWorld", "Select World");
+    if let Some(ch) = state.session.current_character() {
+        badge = format!("{badge} — {}", ch.name);
+    }
+
     build_select_shell(
         state,
         "world-select",
-        &title_label(state, "UI.SelectWorld", "Select World"),
+        &badge,
         "world-list",
         list_children,
         UiCommand::action(ACT_NEW_WORLD),

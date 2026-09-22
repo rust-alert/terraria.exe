@@ -22,7 +22,7 @@ pub const MENU_NAME: Color = Color::rgb(0.98, 0.97, 0.90);
 pub const MENU_ICON: Color = Color::rgb(0.55, 0.68, 0.95);
 
 /// 标题徽章宽。
-pub const BADGE_W: f32 = 152.0;
+pub const BADGE_W: f32 = 220.0;
 /// 标题徽章高。
 pub const BADGE_H: f32 = 34.0;
 

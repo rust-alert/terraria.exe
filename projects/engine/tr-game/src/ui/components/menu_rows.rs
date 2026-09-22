@@ -3,18 +3,17 @@
 use spark_types::{Color, Vec2};
 use spark_widget::{
     Align, Justify, LayoutSpec, Size, Style, UiCommand, UiImage, WidgetBuilder, button_widget,
-    column, image_widget, label_widget, panel, row, separator_widget,
+    column, image_widget, label_widget, panel, row,
 };
 
 use crate::session::{SessionCharacter, SessionWorld};
 use crate::ui::hud_textures::{asset_heart, asset_mana};
 use tr_assets::InstallLocale;
 
-use super::chrome::{
-    MENU_DIVIDER, MENU_ICON, MENU_NAME, MENU_PANEL_BORDER, MENU_TEXT, bordered_card,
-};
+use super::chrome::{MENU_ICON, MENU_NAME, MENU_PANEL_BORDER, MENU_TEXT, bordered_card};
 use super::cmds::{
-    ACT_CHAR_CLOUD, ACT_CHAR_DELETE, ACT_CHAR_FAV, ACT_CHAR_PLAY, ACT_WORLD_PLAY,
+    ACT_CHAR_CLOUD, ACT_CHAR_DELETE, ACT_CHAR_FAV, ACT_CHAR_PLAY, ACT_CHAR_SELECT, ACT_WORLD_CLOUD,
+    ACT_WORLD_DELETE, ACT_WORLD_FAV, ACT_WORLD_PLAY, ACT_WORLD_SELECT,
 };
 
 fn loc<'a>(locale: &'a InstallLocale, key: &str, fallback: &'a str) -> &'a str {
@@ -66,13 +65,6 @@ fn world_mode_color(game_mode: i32) -> Color {
         3 => Color::rgb(1.0, 0.42, 0.72),
         _ => MENU_TEXT,
     }
-}
-
-fn row_divider() -> WidgetBuilder {
-    separator_widget().style(Style {
-        background: Some(MENU_DIVIDER),
-        ..Style::default()
-    })
 }
 
 fn portrait_box(w: f32, h: f32) -> WidgetBuilder {
@@ -244,12 +236,8 @@ pub fn character_row(
     selected: bool,
     locale: &InstallLocale,
 ) -> WidgetBuilder {
+    let select = UiCommand::action_with(ACT_CHAR_SELECT, index as u64);
     let play = UiCommand::action_with(ACT_CHAR_PLAY, index as u64);
-    let row_bg = if selected {
-        Color::rgba(0.18, 0.24, 0.42, 0.35)
-    } else {
-        Color::rgba(0.0, 0.0, 0.0, 0.0)
-    };
 
     let portrait_col = column()
         .layout(LayoutSpec {
@@ -267,10 +255,9 @@ pub fn character_row(
                     justify: Justify::Center,
                     ..LayoutSpec::horizontal()
                 })
-                .child(icon_btn("▶", play.clone()))
+                .child(icon_btn("▶", play))
                 .child(icon_btn("★", UiCommand::action(ACT_CHAR_FAV)))
-                .child(icon_btn("☁", UiCommand::action(ACT_CHAR_CLOUD)))
-                .child(icon_btn("📁", UiCommand::action(ACT_CHAR_FAV))),
+                .child(icon_btn("☁", UiCommand::action(ACT_CHAR_CLOUD))),
         );
 
     let mut mid = column()
@@ -286,7 +273,11 @@ pub fn character_row(
             label_widget()
                 .text(ch.name.clone())
                 .style(Style {
-                    foreground: Some(MENU_TEXT),
+                    foreground: Some(if selected {
+                        Color::rgb(1.0, 0.92, 0.35)
+                    } else {
+                        MENU_TEXT
+                    }),
                     font_size: Some(22.0),
                     ..Style::default()
                 }),
@@ -337,7 +328,11 @@ pub fn character_row(
     } else {
         mid = mid.child(
             label_widget()
-                .text("Unable to read character")
+                .text(loc(
+                    locale,
+                    "UI.LoadErrorCharacter",
+                    "Unable to read character",
+                ))
                 .style(Style {
                     foreground: Some(Color::rgb(0.75, 0.55, 0.45)),
                     font_size: Some(13.0),
@@ -347,11 +342,11 @@ pub fn character_row(
     }
 
     let body = row()
+        .on_click(select)
         .layout(LayoutSpec {
             width: Size::Fill,
             gap: 14.0,
             align: Align::Start,
-            padding: spark_widget::Insets::symmetric(6.0, 8.0),
             ..LayoutSpec::horizontal()
         })
         .child(portrait_col)
@@ -371,24 +366,13 @@ pub fn character_row(
         .key(format!("char-{index}"))
         .layout(LayoutSpec {
             width: Size::Fill,
+            margin: spark_widget::Insets {
+                bottom: 10.0,
+                ..spark_widget::Insets::default()
+            },
             ..LayoutSpec::vertical()
         })
-        .child(
-            panel()
-                .on_click(play)
-                .style(Style {
-                    background: Some(row_bg),
-                    corner_radius: Some(0.0),
-                    ..Style::default()
-                })
-                .layout(LayoutSpec {
-                    width: Size::Fill,
-                    height: Size::Px(108.0),
-                    ..LayoutSpec::default()
-                })
-                .child(body),
-        )
-        .child(row_divider())
+        .child(bordered_card(&format!("char-card-{index}"), body))
 }
 
 /// 世界列表一行（独立描边卡片）。
@@ -398,6 +382,7 @@ pub fn world_row(
     selected: bool,
     locale: &InstallLocale,
 ) -> WidgetBuilder {
+    let select = UiCommand::action_with(ACT_WORLD_SELECT, index as u64);
     let play = UiCommand::action_with(ACT_WORLD_PLAY, index as u64);
     let crimson = w.summary.as_ref().is_some_and(|s| s.crimson);
     let favorite = w.summary.as_ref().is_some_and(|s| s.favorite);
@@ -500,7 +485,11 @@ pub fn world_row(
     } else {
         info = info.child(
             label_widget()
-                .text("Unable to read world")
+                .text(loc(
+                    locale,
+                    "UI.LoadErrorWorld",
+                    "Unable to read world",
+                ))
                 .style(Style {
                     foreground: Some(Color::rgb(0.75, 0.55, 0.45)),
                     font_size: Some(13.0),
@@ -528,17 +517,15 @@ pub fn world_row(
                         align: Align::Center,
                         ..LayoutSpec::horizontal()
                     })
-                    .child(icon_btn("▶", play.clone()))
-                    .child(icon_btn("★", UiCommand::action(ACT_CHAR_FAV)))
-                    .child(icon_btn("📁", UiCommand::action(ACT_CHAR_FAV)))
-                    .child(icon_btn("☁", UiCommand::action(ACT_CHAR_CLOUD)))
-                    .child(icon_btn("🗑", UiCommand::action(ACT_CHAR_DELETE))),
-            )
-            .child(icon_btn("🔒", UiCommand::action(ACT_CHAR_CLOUD))),
+                    .child(icon_btn("▶", play))
+                    .child(icon_btn("★", UiCommand::action(ACT_WORLD_FAV)))
+                    .child(icon_btn("☁", UiCommand::action(ACT_WORLD_CLOUD)))
+                    .child(icon_btn("🗑", UiCommand::action(ACT_WORLD_DELETE))),
+            ),
     );
 
     let body = row()
-        .on_click(play)
+        .on_click(select)
         .layout(LayoutSpec {
             width: Size::Fill,
             gap: 12.0,
@@ -548,7 +535,6 @@ pub fn world_row(
         .child(world_icon(crimson))
         .child(info);
 
-    // 卡片外再包一层，给列表 gap。
     column()
         .key(format!("world-{index}"))
         .layout(LayoutSpec {
