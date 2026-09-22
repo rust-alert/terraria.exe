@@ -5,8 +5,8 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use spark_ecs::World;
-use spark_engine::{AppExit, FrameSnapshot, OsCursorVisible, SparkApp, SparkPlugin};
-use spark_renderer::{DrawList, FrameCtx};
+use spark_engine::{AppExit, FrameSnapshot, OsCursorVisible, SparkApp, SparkPlugin, UiBuffer2d};
+use spark_renderer::{DrawList, FrameCtx, UiRenderBatch};
 use tr_content::queries::ItemQueries;
 
 use crate::resources::{Screen, TerrariaState};
@@ -142,6 +142,7 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
     let Some(mut state) = world.resources.remove::<TerrariaState>() else {
         return;
     };
+    let mut ui_batch = UiRenderBatch::new();
     match state.ui.screen {
         Screen::Title
         | Screen::CharacterSelect
@@ -152,7 +153,7 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
                 .render
                 .title_chrome
                 .ensure(draw, &state.content_assets);
-            state.paint_menu_screen(draw);
+            state.paint_menu_screen(draw, &mut ui_batch);
             log_title_draw_once(&state, draw);
         }
         Screen::Playing => {
@@ -176,12 +177,12 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
             draw.begin_world();
             state.draw_world(draw);
             draw.begin_hud();
-            // retained chrome 先画，图标 / 心 / 背包叠在上面。
+            // retained chrome 进 UI 批次；图标 / 心 / 背包叠绘仍走 DrawList HUD。
             let mut hud_ui = state
                 .hud_ui
                 .take()
                 .unwrap_or_else(crate::ui::PlayingHudUi::new);
-            hud_ui.paint(draw);
+            hud_ui.paint_into(&mut ui_batch);
             state.hud_ui = Some(hud_ui);
             state.paint_hud(draw);
             if state.ui.debug_hud {
@@ -209,12 +210,15 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
             draw.begin_world();
             state.draw_world(draw);
             draw.begin_hud();
-            state.paint_menu_screen(draw);
+            state.paint_menu_screen(draw, &mut ui_batch);
             if state.ui.debug_hud {
                 state.paint_boot_frames(draw);
             }
         }
     }
+    world.resources.insert(UiBuffer2d {
+        batch: Some(ui_batch),
+    });
     world.resources.insert(state);
 }
 

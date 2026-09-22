@@ -1,10 +1,9 @@
-//! 标题 / 选角 / 选世界 / 暂停的 DrawList 装饰层。
+//! 标题 / 选角 / 选世界 / 暂停的装饰层。
 //!
-//! 交互与控件树由 [`crate::ui::GameUi`]（retained `UiRuntime`）负责。
-//! 本文件只画 TitleChrome 背景、Logo 与自定义光标。
-//! 标题必需资源失败时改画诊断层，不静默伪装成品画面。
+//! - `DrawList`：TitleChrome 背景 / Logo / Footer / toast / 光标（纹理上传与装饰）
+//! - `UiRenderBatch`：retained `GameUi` 控件树（不再写入 DrawList HUD）
 
-use spark_renderer::DrawList;
+use spark_renderer::{DrawList, UiRenderBatch};
 
 use crate::resources::{Screen, TerrariaState};
 
@@ -18,8 +17,12 @@ impl TerrariaState {
         );
     }
 
-    /// 菜单屏：背景 + retained UI +（标题）Logo / 光标。
-    pub(crate) fn paint_menu_screen(&mut self, draw: &mut DrawList) {
+    /// 菜单屏：装饰走 `DrawList`，控件树走 `ui_batch`。
+    pub(crate) fn paint_menu_screen(
+        &mut self,
+        draw: &mut DrawList,
+        ui_batch: &mut UiRenderBatch,
+    ) {
         let (mx, my) = self.view.mouse;
         let sw = self.view.screen_w;
         let sh = self.view.screen_h;
@@ -43,7 +46,7 @@ impl TerrariaState {
                     self.render.title_chrome.paint_diagnostic(draw, sw, sh);
                 }
                 if let Some(ui) = self.game_ui.as_mut() {
-                    ui.paint(draw);
+                    ui.paint_into(ui_batch);
                 }
                 self.render.title_chrome.paint_toast(
                     draw,
@@ -75,7 +78,7 @@ impl TerrariaState {
                 }
                 self.render.hud_chrome.ensure(draw, &self.content_assets);
                 if let Some(ui) = self.game_ui.as_mut() {
-                    ui.paint_with_chrome(draw, &self.render.hud_chrome);
+                    ui.paint_with_chrome_into(ui_batch, &self.render.hud_chrome);
                 }
                 self.render.title_chrome.paint_toast(
                     draw,
@@ -90,7 +93,7 @@ impl TerrariaState {
             }
             Screen::Pause => {
                 if let Some(ui) = self.game_ui.as_mut() {
-                    ui.paint(draw);
+                    ui.paint_into(ui_batch);
                 }
                 self.render.title_chrome.paint_toast(
                     draw,
