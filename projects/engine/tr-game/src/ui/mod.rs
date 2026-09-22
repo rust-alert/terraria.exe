@@ -22,11 +22,11 @@ use crate::resources::{Screen, TerrariaState};
 
 use menus::build_menu_scene;
 use components::{
-    ACT_BACK, ACT_CHAR_CLOUD, ACT_CHAR_DELETE, ACT_CHAR_FAV, ACT_CHAR_PLAY, ACT_CHAR_SELECT,
-    ACT_NEW_CHARACTER, ACT_NEW_WORLD, ACT_PAUSE_QUIT, ACT_PAUSE_RESUME, ACT_TITLE_EXIT,
-    ACT_TITLE_SINGLE, ACT_TITLE_STUBS, ACT_WORLD_CLOUD, ACT_WORLD_DELETE, ACT_WORLD_FAV,
-    ACT_WORLD_PLAY, ACT_WORLD_SELECT, CMD_CHAR_CLOUD, CMD_CHAR_DELETE, CMD_CHAR_FAV,
-    CMD_CHAR_PLAY_BASE, CMD_WORLD_PLAY_BASE, ROOT_STUBS,
+    ACT_BACK, ACT_CHAR_CLOUD, ACT_CHAR_DELETE, ACT_CHAR_FAV, ACT_CHAR_PLAY, ACT_CHAR_RENAME,
+    ACT_CHAR_SELECT, ACT_NEW_CHARACTER, ACT_NEW_WORLD, ACT_PAUSE_QUIT, ACT_PAUSE_RESUME,
+    ACT_TITLE_EXIT, ACT_TITLE_SINGLE, ACT_TITLE_STUBS, ACT_WORLD_CLOUD, ACT_WORLD_DELETE,
+    ACT_WORLD_FAV, ACT_WORLD_PLAY, ACT_WORLD_RENAME, ACT_WORLD_SELECT, CMD_CHAR_CLOUD,
+    CMD_CHAR_DELETE, CMD_CHAR_FAV, CMD_CHAR_PLAY_BASE, CMD_WORLD_PLAY_BASE, ROOT_STUBS,
 };
 
 /// 菜单 retained 运行时（Playing 时清空 scene）。
@@ -204,6 +204,40 @@ impl GameUi {
                 tex,
                 spark_types::Vec2::new(20.0, 20.0),
             );
+        }
+        for (asset, slot) in [
+            (
+                crate::ui::hud_textures::asset_btn_play(),
+                chrome.btn_play(),
+            ),
+            (
+                crate::ui::hud_textures::asset_btn_delete(),
+                chrome.btn_delete(),
+            ),
+            (
+                crate::ui::hud_textures::asset_btn_fav_off(),
+                chrome.btn_favorite(false),
+            ),
+            (
+                crate::ui::hud_textures::asset_btn_fav_on(),
+                chrome.btn_favorite(true),
+            ),
+            (
+                crate::ui::hud_textures::asset_btn_cloud_off(),
+                chrome.btn_cloud(false),
+            ),
+            (
+                crate::ui::hud_textures::asset_btn_cloud_on(),
+                chrome.btn_cloud(true),
+            ),
+            (
+                crate::ui::hud_textures::asset_btn_rename(),
+                chrome.btn_rename(),
+            ),
+        ] {
+            if let Some((tex, w, h)) = slot {
+                textures.insert(asset, tex, spark_types::Vec2::new(w, h));
+            }
         }
         self.runtime
             .set_texture_resolver(Box::new(textures));
@@ -429,7 +463,12 @@ fn apply_menu_action(state: &mut TerrariaState, name: &str, payload: Option<u64>
         state.ui.screen = Screen::Title;
         return;
     }
-    if name == ACT_CHAR_FAV || name == ACT_CHAR_CLOUD || name == ACT_WORLD_FAV || name == ACT_WORLD_CLOUD
+    if name == ACT_CHAR_FAV
+        || name == ACT_CHAR_CLOUD
+        || name == ACT_CHAR_RENAME
+        || name == ACT_WORLD_FAV
+        || name == ACT_WORLD_CLOUD
+        || name == ACT_WORLD_RENAME
     {
         state.set_toast(loc_toast(
             state,

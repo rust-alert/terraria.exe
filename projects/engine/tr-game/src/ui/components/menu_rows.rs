@@ -1,5 +1,6 @@
 //! 选角 / 选世界列表行（对齐原版选单卡片布局）。
 
+use spark_asset::AssetId;
 use spark_types::{Color, Vec2};
 use spark_widget::{
     Align, Justify, LayoutSpec, Size, Style, UiCommand, UiImage, WidgetBuilder, button_widget,
@@ -7,13 +8,17 @@ use spark_widget::{
 };
 
 use crate::session::{SessionCharacter, SessionWorld};
-use crate::ui::hud_textures::{asset_heart, asset_mana};
+use crate::ui::hud_textures::{
+    asset_btn_cloud_off, asset_btn_delete, asset_btn_fav_off, asset_btn_fav_on, asset_btn_play,
+    asset_btn_rename, asset_heart, asset_mana,
+};
 use tr_assets::InstallLocale;
 
-use super::chrome::{MENU_ICON, MENU_NAME, MENU_PANEL_BORDER, MENU_TEXT, bordered_card};
+use super::chrome::{MENU_NAME, MENU_PANEL_BORDER, MENU_TEXT, bordered_card};
 use super::cmds::{
-    ACT_CHAR_CLOUD, ACT_CHAR_DELETE, ACT_CHAR_FAV, ACT_CHAR_PLAY, ACT_CHAR_SELECT, ACT_WORLD_CLOUD,
-    ACT_WORLD_DELETE, ACT_WORLD_FAV, ACT_WORLD_PLAY, ACT_WORLD_SELECT,
+    ACT_CHAR_CLOUD, ACT_CHAR_DELETE, ACT_CHAR_FAV, ACT_CHAR_PLAY, ACT_CHAR_RENAME, ACT_CHAR_SELECT,
+    ACT_WORLD_CLOUD, ACT_WORLD_DELETE, ACT_WORLD_FAV, ACT_WORLD_PLAY, ACT_WORLD_RENAME,
+    ACT_WORLD_SELECT,
 };
 
 fn loc<'a>(locale: &'a InstallLocale, key: &str, fallback: &'a str) -> &'a str {
@@ -28,21 +33,24 @@ fn format0(template: &str, arg0: &str) -> String {
     }
 }
 
-/// 小图标按钮（播放 / 收藏 / 云 / 删除等）：无底板，浅蓝字，贴近原版小按钮。
-pub fn icon_btn(label: &str, cmd: UiCommand) -> WidgetBuilder {
+/// 安装 UI 贴图按钮（`ButtonPlay` / `ButtonDelete` 等），禁止用字符冒充。
+pub fn tex_icon_btn(asset: AssetId, cmd: UiCommand) -> WidgetBuilder {
+    // 命中区略大于常见 22–30px 图标，便于点按。
+    let hit = 30.0;
+    let icon = 24.0;
     button_widget()
-        .text(label.to_string())
+        .image(UiImage::new(asset).with_preferred_size(Vec2::new(icon, icon)))
         .on_click(cmd)
+        .stop_click_propagation(true)
         .style(Style {
             background: Some(Color::rgba(0.0, 0.0, 0.0, 0.0)),
-            foreground: Some(MENU_ICON),
-            font_size: Some(15.0),
             corner_radius: Some(0.0),
             ..Style::default()
         })
         .layout(LayoutSpec {
-            width: Size::Px(22.0),
-            height: Size::Px(20.0),
+            width: Size::Px(hit),
+            height: Size::Px(hit),
+            flex_shrink: 0.0,
             ..LayoutSpec::default()
         })
 }
@@ -255,9 +263,16 @@ pub fn character_row(
                     justify: Justify::Center,
                     ..LayoutSpec::horizontal()
                 })
-                .child(icon_btn("▶", play))
-                .child(icon_btn("★", UiCommand::action(ACT_CHAR_FAV)))
-                .child(icon_btn("☁", UiCommand::action(ACT_CHAR_CLOUD))),
+                .child(tex_icon_btn(asset_btn_play(), play))
+                .child(tex_icon_btn(asset_btn_fav_off(), UiCommand::action(ACT_CHAR_FAV)))
+                .child(tex_icon_btn(
+                    asset_btn_cloud_off(),
+                    UiCommand::action(ACT_CHAR_CLOUD),
+                ))
+                .child(tex_icon_btn(
+                    asset_btn_rename(),
+                    UiCommand::action(ACT_CHAR_RENAME),
+                )),
         );
 
     let mut mid = column()
@@ -359,7 +374,10 @@ pub fn character_row(
                     flex_shrink: 0.0,
                     ..LayoutSpec::vertical()
                 })
-                .child(icon_btn("🗑", UiCommand::action(ACT_CHAR_DELETE))),
+                .child(tex_icon_btn(
+                    asset_btn_delete(),
+                    UiCommand::action(ACT_CHAR_DELETE),
+                )),
         );
 
     column()
@@ -517,10 +535,27 @@ pub fn world_row(
                         align: Align::Center,
                         ..LayoutSpec::horizontal()
                     })
-                    .child(icon_btn("▶", play))
-                    .child(icon_btn("★", UiCommand::action(ACT_WORLD_FAV)))
-                    .child(icon_btn("☁", UiCommand::action(ACT_WORLD_CLOUD)))
-                    .child(icon_btn("🗑", UiCommand::action(ACT_WORLD_DELETE))),
+                    .child(tex_icon_btn(asset_btn_play(), play))
+                    .child(tex_icon_btn(
+                        if favorite {
+                            asset_btn_fav_on()
+                        } else {
+                            asset_btn_fav_off()
+                        },
+                        UiCommand::action(ACT_WORLD_FAV),
+                    ))
+                    .child(tex_icon_btn(
+                        asset_btn_cloud_off(),
+                        UiCommand::action(ACT_WORLD_CLOUD),
+                    ))
+                    .child(tex_icon_btn(
+                        asset_btn_rename(),
+                        UiCommand::action(ACT_WORLD_RENAME),
+                    ))
+                    .child(tex_icon_btn(
+                        asset_btn_delete(),
+                        UiCommand::action(ACT_WORLD_DELETE),
+                    )),
             ),
     );
 

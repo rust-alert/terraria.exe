@@ -28,6 +28,8 @@ pub const ACT_CHAR_FAV: &str = "char.fav";
 pub const ACT_CHAR_CLOUD: &str = "char.cloud";
 /// 角色：删除提示。
 pub const ACT_CHAR_DELETE: &str = "char.delete";
+/// 角色：重命名（未实装）。
+pub const ACT_CHAR_RENAME: &str = "char.rename";
 /// 角色：仅选中高亮（payload = 列表索引）。
 pub const ACT_CHAR_SELECT: &str = "char.select";
 /// 角色：开始（payload = 列表索引）。
@@ -42,6 +44,8 @@ pub const ACT_WORLD_FAV: &str = "world.fav";
 pub const ACT_WORLD_CLOUD: &str = "world.cloud";
 /// 世界：删除提示。
 pub const ACT_WORLD_DELETE: &str = "world.delete";
+/// 世界：重命名（未实装）。
+pub const ACT_WORLD_RENAME: &str = "world.rename";
 
 /// 兼容旧 Custom 数值。
 pub const CMD_TITLE_SINGLE: u64 = 1;
