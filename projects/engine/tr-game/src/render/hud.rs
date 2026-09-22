@@ -189,7 +189,7 @@ pub(crate) fn chest_slot_rect(
     )
 }
 
-fn map_panel_rect(screen_w: f32, screen_h: f32) -> Rect {
+pub(crate) fn map_panel_rect(screen_w: f32, screen_h: f32) -> Rect {
     let w = (screen_w * 0.62).clamp(420.0, 720.0);
     let h = (screen_h * 0.58).clamp(320.0, 480.0);
     Rect::new((screen_w - w) * 0.5, (screen_h - h) * 0.5 - 20.0, w, h)
@@ -889,16 +889,12 @@ impl TerrariaState {
             return;
         };
         let box_r = map_panel_rect(self.view.screen_w, self.view.screen_h);
-        draw.fill_rect(box_r, PANEL);
-        draw.fill_rect(Rect::new(box_r.x, box_r.y, box_r.w, 2.0), PANEL_EDGE);
-        draw.text(box_r.x + 16.0, box_r.y + 12.0, 18.0, TEXT_MAIN, "世界地图");
-        draw.text(box_r.x + 120.0, box_r.y + 16.0, 12.0, TEXT_DIM, "M / Esc 关闭 · 青=出生点 黄=你");
+        // 面板 / 标题 / 视口底由 `MapPanel` retained 层绘制。
 
         let mx = box_r.x + 16.0;
         let my = box_r.y + 48.0;
         let mw = box_r.w - 32.0;
         let mh = box_r.h - 72.0;
-        draw.fill_rect(Rect::new(mx, my, mw, mh), Color::rgb(0.05, 0.07, 0.10));
         let scale_x = mw / world.width() as f32;
         let scale_y = mh / world.height() as f32;
         for x in 0..world.width() {

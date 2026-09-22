@@ -91,6 +91,7 @@ fn terraria_update(world: &mut World) {
                 coords: &coords,
                 bag: bag_snap,
                 shop: shop_snap,
+                map_open: state.play.map_open,
             });
             hud_ui.tick(frame.input, frame.dt, sw, sh);
             state.hud_ui = hud_ui;

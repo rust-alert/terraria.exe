@@ -8,7 +8,8 @@ use spark_widget::{Insets, Layout, LayoutSpec, Size, UiFrame, UiRuntime, hud_roo
 use crate::render::hud::{HOTBAR_SLOTS, hotbar_geom};
 
 use super::components::{
-    BagPanel, BagPanelSnap, BrandToast, HotbarSlot, MinimapChip, ShopPanel, ShopPanelSnap,
+    BagPanel, BagPanelSnap, BrandToast, HotbarSlot, MapPanel, MapPanelSnap, MinimapChip, ShopPanel,
+    ShopPanelSnap,
 };
 
 /// Playing 轻量 chrome。
@@ -19,6 +20,7 @@ pub struct PlayingHudUi {
     hotbar: [HotbarSlot; HOTBAR_SLOTS],
     bag: BagPanel,
     shop: ShopPanel,
+    map: MapPanel,
 }
 
 /// `sync` 所需的一帧快照。
@@ -32,6 +34,7 @@ pub struct PlayingHudSnap<'a> {
     pub coords: &'a str,
     pub bag: Option<BagPanelSnap<'a>>,
     pub shop: Option<ShopPanelSnap<'a>>,
+    pub map_open: bool,
 }
 
 // 与 `GameUi` 同口径：帧循环单线程取出。
@@ -60,7 +63,8 @@ impl PlayingHudUi {
             .child(BrandToast::build_toast())
             .child(MinimapChip::build())
             .child(BagPanel::build())
-            .child(ShopPanel::build());
+            .child(ShopPanel::build())
+            .child(MapPanel::build());
 
         for i in 0..HOTBAR_SLOTS {
             root = root.child(HotbarSlot::build(i));
@@ -71,6 +75,7 @@ impl PlayingHudUi {
         let minimap = MinimapChip::bind(&runtime.tree, hud).expect("bind minimap");
         let bag = BagPanel::bind(&runtime.tree, hud).expect("bind bag panel");
         let shop = ShopPanel::bind(&runtime.tree, hud).expect("bind shop panel");
+        let map = MapPanel::bind(&runtime.tree, hud).expect("bind map panel");
         let hotbar = std::array::from_fn(|i| {
             let key = HotbarSlot::key_for(i);
             let slot_root = runtime
@@ -87,6 +92,7 @@ impl PlayingHudUi {
             hotbar,
             bag,
             shop,
+            map,
         }
     }
 
@@ -137,6 +143,15 @@ impl PlayingHudUi {
                 },
             ),
         }
+
+        self.map.sync(
+            &mut self.runtime.tree,
+            &MapPanelSnap {
+                open: snap.map_open,
+                screen_w: snap.screen_w,
+                screen_h: snap.screen_h,
+            },
+        );
 
         self.runtime.invalidate_layout();
     }
