@@ -15,10 +15,13 @@ pub mod rgba;
 pub mod sheets;
 /// XNB 解码。
 pub mod xnb;
+/// 安装可执行文件内嵌本地化。
+pub mod locale;
 
 pub use content_boot::{
     MOD_LOAD_STATUS, ContentAssets, ImageIndex, ModLoad, boot_content, index_images,
     load_original_mods,
 };
 pub use content_export::{ExportReport, extract_content, unpack_content};
+pub use locale::{InstallLocale, detect_ui_language, load_install_locale};
 pub use rgba::RgbaImage;

@@ -222,7 +222,7 @@ pub fn boot_content(install: &Path) -> Result<ContentAssets, String> {
     ] {
         let p = images.join(name);
         if p.is_file() {
- *field = Some(p);
+            *field = Some(p);
         } else {
             tracing::warn!(name, "缺少 HUD/标题铬件贴图");
         }
@@ -239,6 +239,8 @@ pub fn boot_content(install: &Path) -> Result<ContentAssets, String> {
     } else {
         tracing::warn!("缺少 UI/Cursor_0.xnb");
     }
+    let lang = crate::locale::detect_ui_language();
+    assets.locale = crate::locale::load_install_locale(install, &lang);
     Ok(assets)
 }
 
@@ -301,6 +303,8 @@ pub struct ContentAssets {
     pub install_root: Option<PathBuf>,
     /// 安装产品版本（如 `1.4.5.8`），来自 changelog / 可执行文件。
     pub install_version: Option<String>,
+    /// 从 `Terraria.exe` 提取的菜单等本地化字符串。
+    pub locale: crate::locale::InstallLocale,
 }
 
 impl ContentAssets {
