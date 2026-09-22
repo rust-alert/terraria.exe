@@ -66,10 +66,12 @@ impl Default for UiFlow {
     }
 }
 
-/// 窗口与指针。
+/// 窗口与指针（物理像素，与 `FrameCtx` / surface 一致）。
 pub struct ViewMetrics {
     pub screen_w: f32,
     pub screen_h: f32,
+    /// 窗口 `scale_factor`（诊断与逻辑换算；布局仍用物理像素）。
+    pub dpi_scale: f32,
     pub mouse: (f32, f32),
 }
 
@@ -78,6 +80,7 @@ impl Default for ViewMetrics {
         Self {
             screen_w: 1280.0,
             screen_h: 720.0,
+            dpi_scale: 1.0,
             mouse: (0.0, 0.0),
         }
     }

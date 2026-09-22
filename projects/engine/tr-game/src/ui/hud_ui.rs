@@ -174,11 +174,11 @@ impl PlayingHudUi {
         self.runtime.invalidate_layout();
     }
 
-    pub fn tick(&mut self, input: &Input, dt: f32, screen_w: f32, screen_h: f32) {
+    pub fn tick(&mut self, input: &Input, dt: f32, screen_w: f32, screen_h: f32, dpi_scale: f32) {
         let frame = UiFrame {
             dt,
             screen_size: Vec2::new(screen_w, screen_h),
-            dpi_scale: 1.0,
+            dpi_scale: dpi_scale.max(0.01),
             ui_scale: 1.0,
             safe_area: Insets::default(),
             input,

@@ -14,7 +14,7 @@ pub use hud_ui::{PlayingHudSnap, PlayingHudUi};
 pub use item_icon::ItemIconSnap;
 
 use spark_types::Vec2;
-use spark_input::{Input, Key};
+use spark_input::{Input, Key, MouseBtn};
 use spark_renderer::DrawList;
 use spark_widget::{Insets, UiCommand, UiFrame, UiRuntime};
 
@@ -108,10 +108,12 @@ impl GameUi {
             self.remount(state);
         }
 
+        // 与 `FrameCtx` 同为物理像素；`dpi_scale` 供固有尺寸 / 文本度量。
+        let dpi = state.view.dpi_scale.max(0.01);
         let frame = UiFrame {
             dt,
             screen_size: Vec2::new(state.view.screen_w, state.view.screen_h),
-            dpi_scale: 1.0,
+            dpi_scale: dpi,
             ui_scale: 1.0,
             safe_area: Insets::default(),
             input,
@@ -121,6 +123,10 @@ impl GameUi {
         self.runtime.dispatch_input(&frame);
         self.runtime.update(dt);
         self.runtime.layout(&frame);
+
+        if input.mouse_pressed(MouseBtn::Left) {
+            log_menu_pointer_hit(state, &self.runtime);
+        }
 
         let cmds: Vec<UiCommand> = self.runtime.drain_commands().collect();
         for cmd in cmds {
@@ -135,7 +141,7 @@ impl GameUi {
             let frame = UiFrame {
                 dt,
                 screen_size: Vec2::new(state.view.screen_w, state.view.screen_h),
-                dpi_scale: 1.0,
+                dpi_scale: dpi,
                 ui_scale: 1.0,
                 safe_area: Insets::default(),
                 input,
@@ -175,6 +181,27 @@ impl GameUi {
             .set_texture_resolver(Box::new(textures));
         self.runtime.paint(draw);
     }
+}
+
+fn log_menu_pointer_hit(state: &TerrariaState, runtime: &UiRuntime) {
+    let (mx, my) = state.view.mouse;
+    let hit_key = runtime
+        .state
+        .hovered
+        .and_then(|id| runtime.tree.node(id))
+        .and_then(|n| n.key.as_deref())
+        .unwrap_or("-");
+    tracing::debug!(
+        event = "tr.ui.menu_pointer_hit",
+        screen = ?state.ui.screen,
+        physical_w = state.view.screen_w,
+        physical_h = state.view.screen_h,
+        dpi_scale = state.view.dpi_scale,
+        cursor_x = mx,
+        cursor_y = my,
+        hit_key,
+        "menu left-click hit probe"
+    );
 }
 
 fn apply_menu_keys(state: &mut TerrariaState, input: &Input) {

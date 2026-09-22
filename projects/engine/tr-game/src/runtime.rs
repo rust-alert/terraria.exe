@@ -32,11 +32,13 @@ fn terraria_update(world: &mut World) {
         dt: snap.dt,
         screen_w: snap.screen_w,
         screen_h: snap.screen_h,
+        dpi_scale: snap.dpi_scale,
         timing: Default::default(),
     };
 
     state.view.screen_w = frame.screen_w;
     state.view.screen_h = frame.screen_h;
+    state.view.dpi_scale = frame.dpi_scale.max(0.01);
     state.view.mouse = frame.input.mouse_pos();
     if !matches!(state.ui.screen, Screen::Playing) && state.ui.toast_t > 0.0 {
         state.ui.toast_t = (state.ui.toast_t - frame.dt).max(0.0);
@@ -100,7 +102,7 @@ fn terraria_update(world: &mut World) {
                 map_open: state.play.map_open,
                 vitals: playing_vitals(&state, sw),
             });
-            hud_ui.tick(frame.input, frame.dt, sw, sh);
+            hud_ui.tick(frame.input, frame.dt, sw, sh, state.view.dpi_scale);
             state.hud_ui = hud_ui;
         }
     }
