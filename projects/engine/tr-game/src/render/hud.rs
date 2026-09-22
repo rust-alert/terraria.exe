@@ -195,12 +195,12 @@ fn map_panel_rect(screen_w: f32, screen_h: f32) -> Rect {
     Rect::new((screen_w - w) * 0.5, (screen_h - h) * 0.5 - 20.0, w, h)
 }
 
-fn shop_panel_rect(screen_w: f32) -> Rect {
+pub(crate) fn shop_panel_rect(screen_w: f32) -> Rect {
     let n = crate::shop::MERCHANT_OFFERS.len() as f32;
     Rect::new(screen_w * 0.5 - 220.0, 88.0, 440.0, 64.0 + n * 40.0 + 36.0)
 }
 
-fn shop_row_rect(screen_w: f32, i: usize) -> Rect {
+pub(crate) fn shop_row_rect(screen_w: f32, i: usize) -> Rect {
     let panel = shop_panel_rect(screen_w);
     Rect::new(
         panel.x + 16.0,
@@ -806,26 +806,9 @@ impl TerrariaState {
     }
 
     pub(crate) fn paint_shop(&self, draw: &mut DrawList) {
-        let Some(player) = self.play.player.as_ref() else {
-            return;
-        };
-        let box_r = shop_panel_rect(self.view.screen_w);
-        draw.fill_rect(box_r, PANEL);
-        draw.fill_rect(Rect::new(box_r.x, box_r.y, box_r.w, 2.0), PANEL_EDGE);
-        let coins = player.inv.get(ItemId::COPPER_COIN);
-        draw.text(box_r.x + 20.0, box_r.y + 14.0, 18.0, TEXT_MAIN, "商人商店");
-        draw.text(box_r.x + 120.0, box_r.y + 18.0, 12.0, Color::rgb(0.95, 0.78, 0.35), &format!("铜币 {coins} · 点击购买 · Esc"));
+        // 面板 / 行 chrome / 文案由 `ShopPanel` retained 层绘制；这里只叠商品图标。
         for (i, offer) in crate::shop::MERCHANT_OFFERS.iter().enumerate() {
             let r = shop_row_rect(self.view.screen_w, i);
-            let can = coins >= offer.price;
-            draw.fill_rect(
-                r,
-                if can {
-                    Color::rgb(0.14, 0.26, 0.20)
-                } else {
-                    Color::rgb(0.20, 0.14, 0.14)
-                },
-            );
             if let Some(view) = self.render.icon_atlas.view(offer.item) {
                 draw.tex_rect(
                     view.tex,
@@ -839,12 +822,6 @@ impl TerrariaState {
                     item_swatch(offer.item),
                 );
             }
-            draw.text(r.x + 42.0, r.y + 8.0, 13.0, TEXT_MAIN, offer.label);
-            draw.text(r.x + r.w - 88.0, r.y + 8.0, 13.0, if can {
-                    Color::rgb(0.95, 0.78, 0.35)
-                } else {
-                    Color::rgb(0.75, 0.4, 0.4)
-                }, &format!("{} 铜", offer.price));
         }
     }
 

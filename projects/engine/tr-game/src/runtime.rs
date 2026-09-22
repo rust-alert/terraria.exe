@@ -63,6 +63,7 @@ fn terraria_update(world: &mut World) {
             let sh = state.view.screen_h;
             let (hotbar_sel, biome_clock, coords) = playing_hud_labels(&state);
             let bag_owned = playing_bag_owned(&state, sw, sh);
+            let shop_owned = playing_shop_owned(&state);
             let mut hud_ui = std::mem::take(&mut state.hud_ui);
             let bag_snap = bag_owned.as_ref().map(|b| crate::ui::BagPanelSnap {
                 open: true,
@@ -74,6 +75,12 @@ fn terraria_update(world: &mut World) {
                 subtitle: b.subtitle.as_str(),
                 craft_rows: &b.craft_rows,
             });
+            let shop_snap = shop_owned.as_ref().map(|s| crate::ui::ShopPanelSnap {
+                open: true,
+                screen_w: sw,
+                subtitle: s.subtitle.as_str(),
+                rows: &s.rows,
+            });
             hud_ui.sync(&crate::ui::PlayingHudSnap {
                 screen_w: sw,
                 screen_h: sh,
@@ -83,6 +90,7 @@ fn terraria_update(world: &mut World) {
                 biome_clock: &biome_clock,
                 coords: &coords,
                 bag: bag_snap,
+                shop: shop_snap,
             });
             hud_ui.tick(frame.input, frame.dt, sw, sh);
             state.hud_ui = hud_ui;
@@ -252,6 +260,32 @@ fn playing_bag_owned(state: &TerrariaState, _sw: f32, _sh: f32) -> Option<BagOwn
         subtitle,
         craft_rows: recipes_vis,
     })
+}
+
+struct ShopOwned {
+    subtitle: String,
+    rows: Vec<(bool, String, String)>,
+}
+
+fn playing_shop_owned(state: &TerrariaState) -> Option<ShopOwned> {
+    if !state.play.shop_open {
+        return None;
+    }
+    let player = state.play.player.as_ref()?;
+    let coins = player.inv.get(tr_types::ItemId::COPPER_COIN);
+    let subtitle = format!("铜币 {coins} · 点击购买 · Esc");
+    let rows = crate::shop::MERCHANT_OFFERS
+        .iter()
+        .map(|offer| {
+            let can = coins >= offer.price;
+            (
+                can,
+                offer.label.to_string(),
+                format!("{} 铜", offer.price),
+            )
+        })
+        .collect();
+    Some(ShopOwned { subtitle, rows })
 }
 
 fn clock_hm(day_t: f32) -> (u32, u32) {

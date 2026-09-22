@@ -6,6 +6,7 @@ mod chrome;
 mod hotbar_slot;
 mod inv_slot;
 mod minimap_chip;
+mod shop_panel;
 
 pub use bag_panel::{BagPanel, BagPanelSnap, BAG_SLOT_CAP, CRAFT_ROW_CAP};
 pub use brand_toast::BrandToast;
@@ -13,3 +14,4 @@ pub use chrome::{chrome_btn, text_btn, toast_label};
 pub use hotbar_slot::HotbarSlot;
 pub use inv_slot::InvSlotChrome;
 pub use minimap_chip::MinimapChip;
+pub use shop_panel::{ShopPanel, ShopPanelSnap};

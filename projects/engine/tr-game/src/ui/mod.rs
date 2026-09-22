@@ -4,7 +4,7 @@ mod components;
 mod hud_ui;
 mod menus;
 
-pub use components::{BagPanelSnap, CRAFT_ROW_CAP};
+pub use components::{BagPanelSnap, ShopPanelSnap, CRAFT_ROW_CAP};
 pub use hud_ui::{PlayingHudSnap, PlayingHudUi};
 
 use spark_types::Vec2;
