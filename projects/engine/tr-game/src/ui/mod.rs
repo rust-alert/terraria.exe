@@ -91,6 +91,15 @@ impl GameUi {
             spark_widget::column().key("playing-empty")
         };
         self.runtime.mount_scene(builder);
+        // 菜单 remount 后把焦点落到第一个可聚焦按钮，便于键盘上下/Enter。
+        if let Some(first) = spark_widget::collect_focusable(&self.runtime.tree).first().copied() {
+            self.runtime.focus.request(first);
+            for id in self.runtime.tree.ids() {
+                if let Some(node) = self.runtime.tree.node_mut(id) {
+                    node.state.focused = Some(id) == self.runtime.focus.focused;
+                }
+            }
+        }
         self.last_screen = Some(screen);
         self.last_sig = Self::content_sig(state);
         self.dirty = false;

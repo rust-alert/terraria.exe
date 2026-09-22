@@ -28,12 +28,13 @@ pub const BADGE_W: f32 = 152.0;
 /// 标题徽章高。
 pub const BADGE_H: f32 = 34.0;
 
-/// 标题透明文字按钮。
+/// 标题透明文字按钮（hover / focus 金黄由 `spark-widget` 伪态处理）。
 pub fn text_btn(label: &str, cmd: UiCommand, font: f32, fg: Color) -> WidgetBuilder {
     button_widget()
         .text(label.to_string())
         .on_click(cmd)
         .style(Style {
+            // 透明底：触发文字按钮伪态（金黄 hover）。
             background: Some(Color::rgba(0.0, 0.0, 0.0, 0.0)),
             foreground: Some(fg),
             font_size: Some(font),

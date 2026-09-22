@@ -57,11 +57,12 @@ fn build_title(state: &TerrariaState) -> WidgetBuilder {
     let font = (state.view.screen_h * 0.038).clamp(22.0, 34.0);
     let mut items = Vec::new();
     for (label, action) in TITLE_ITEMS {
+        // 原版 idle：偏灰白；hover/focus 金黄由 widget 伪态上色。
         items.push(text_btn(
             label,
             cmd_of(*action),
             font,
-            Color::rgba(0.88, 0.90, 0.92, 0.92),
+            Color::rgba(0.82, 0.84, 0.88, 0.95),
         ));
     }
 
