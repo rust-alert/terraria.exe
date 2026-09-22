@@ -270,7 +270,7 @@ impl Inventory {
                 false
             };
             if clear {
-                *slot = None;
+ *slot = None;
             }
         }
         n
@@ -315,7 +315,7 @@ impl Inventory {
                 if s.id == id {
                     if let Some(broke) = Self::wear_stack(s, amount) {
                         if broke {
-                            *slot = None;
+ *slot = None;
                         }
                         return Some(format!("{} 损坏了", id.label()));
                     }
@@ -433,14 +433,14 @@ impl Inventory {
         let mut map = std::collections::BTreeMap::new();
         for slot in self.hotbar.iter().chain(self.bag.iter()) {
             if let Some(s) = slot {
-                *map.entry(s.id.0).or_insert(0u32) += s.count;
+ *map.entry(s.id.0).or_insert(0u32) += s.count;
             }
         }
         if let Some(a) = &self.armor {
-            *map.entry(a.id.0).or_insert(0u32) += a.count;
+ *map.entry(a.id.0).or_insert(0u32) += a.count;
         }
         if let Some(a) = &self.accessory {
-            *map.entry(a.id.0).or_insert(0u32) += a.count;
+ *map.entry(a.id.0).or_insert(0u32) += a.count;
         }
         map.into_iter().map(|(id, n)| (ItemId(id), n)).collect()
     }
@@ -550,7 +550,7 @@ fn fill_empty_slots(slots: &mut [Option<ItemStack>], id: ItemId, mut n: u32) -> 
             break;
         }
         if slot.is_none() {
-            *slot = Some(ItemStack::new(id, n));
+ *slot = Some(ItemStack::new(id, n));
             n = 0;
         }
     }

@@ -1,4 +1,4 @@
-//! 正版 `.plr` 只读：解密后取选角摘要与主背包。
+//! `.plr` 只读：解密后取选角摘要与主背包。
 //!
 //! 加密：AES-128-CBC，密钥与 IV 均为 UTF-16LE `"h3y_gUyZ"`（公开事实）。
 //! 物品槽布局（1.4+）：`netID(i32) + stack(i32) + prefix(u8) + favorited(u8)` = 10 字节。
@@ -78,7 +78,7 @@ impl PlrSummary {
 /// 主背包一格（含空槽）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PlrItemSlot {
-    /// 正版 `Item.netID`；0 表示空。
+    /// `Item.netID`；0 表示空。
     pub net_id: i32,
     /// 堆叠数。
     pub stack: i32,

@@ -1,6 +1,6 @@
 //! Terraria 运行时资源（进 `spark_ecs::World::resources`）。
 //!
-//! 宿主是 Spark [`spark_engine::EcsHost2d`]。这里只有游戏状态，没有主循环。
+//! 宿主是 Spark [`spark_engine::SparkApp`]。这里只有游戏状态，没有主循环。
 
 use spark_audio::AudioBus;
 
@@ -20,6 +20,7 @@ use crate::session::GameSession;
 use crate::sfx::SfxBank;
 use crate::tiles::TileAtlas;
 use crate::title_chrome::TitleChrome;
+use crate::ui::{GameUi, PlayingHudUi};
 use crate::weapon::Projectile;
 
 /// 菜单 / 暂停流。
@@ -201,6 +202,10 @@ pub struct TerrariaState {
     pub audio: AudioKit,
     pub session: GameSession,
     pub content_assets: ContentAssets,
+    /// 菜单 retained UI。
+    pub game_ui: GameUi,
+    /// Playing 轻量 chrome（品牌 / toast）；热栏与面板仍 DrawList。
+    pub hud_ui: PlayingHudUi,
 }
 
 impl TerrariaState {
@@ -214,6 +219,8 @@ impl TerrariaState {
             audio: AudioKit::default(),
             session: GameSession::default(),
             content_assets: ContentAssets::empty(),
+            game_ui: GameUi::new(),
+            hud_ui: PlayingHudUi::new(),
         }
     }
 }

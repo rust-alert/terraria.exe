@@ -184,7 +184,7 @@ def build_queries_rs() -> None:
     item_body = m_item.group(0)
 
     weapon_extra = """
-    /// 若该物品是武器则返回战斗参数。
+ /// 若该物品是武器则返回战斗参数。
     fn weapon(self) -> Option<WeaponStats> {
         try_content()
             .and_then(|c| c.item(self))
@@ -195,7 +195,7 @@ def build_queries_rs() -> None:
         self.weapon().is_some()
     }
 
-    /// 显示名：只读内容表。
+ /// 显示名：只读内容表。
     fn label(self) -> String {
         if let Some(c) = try_content() {
             if let Some(d) = c.item(self) {
@@ -244,7 +244,7 @@ pub trait ItemQueries: Copy {{
 
 impl ItemQueries for ItemId {{}}
 
-/// 正版 `Item.netID` → 已认识或已登记的物品。
+/// `Item.netID` → 已认识或已登记的物品。
 pub fn item_from_net_id(net_id: i32) -> Option<ItemId> {{
     if net_id <= 0 {{
         return None;
@@ -785,11 +785,11 @@ lzxd = "0.2.7"
 //!
 //! 资源句柄、缓存、异步加载和 GPU 上传属于 Spark。
 
-/// 从正版安装目录装载内容索引。
+/// 从用户安装目录装载内容索引。
 pub mod content_boot;
-/// 把正版内容解包到调用方指定目录。
+/// 把安装内容解包到调用方指定目录。
 pub mod content_export;
-/// 正版安装根目录检查。
+/// 安装根目录检查。
 pub mod install;
 /// 图集名称与编号映射。
 pub mod sheets;
@@ -846,13 +846,13 @@ pub mod fluid;
 pub mod housing;
 /// 光照数据。
 pub mod lightmap;
-/// 正版 `.plr` 读取。
+/// `.plr` 读取。
 pub mod plr;
 /// 物块帧选择。
 pub mod tile_frame;
 /// 自然树帧写入。
 pub mod tree_frame;
-/// 正版 `.wld` 解析。
+/// `.wld` 解析。
 pub mod wld;
 /// `.wld` 领域转换。
 pub mod wld_load;

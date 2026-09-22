@@ -12,7 +12,7 @@ use tr_world::World;
 
 /// 开发会话快照魔数。禁止使用暗示存档兼容的名称。
 const MAGIC_V3: &str = "TR_DEV_SESSION_V3";
-/// 方块已是正版编号，物品仍是夹具编号。只读。
+/// 方块已是公开编号，物品仍是夹具编号。只读。
 const MAGIC_V2: &str = "TR_DEV_SESSION_V2";
 /// 方块与物品都是夹具编号。只读。
 const MAGIC_V1: &str = "TR_DEV_SESSION_V1";
@@ -185,7 +185,7 @@ pub fn load_session(
         }
     }
     if seed != world.seed {
-        *world = World::generate(seed);
+ *world = World::generate(seed);
     }
     let blocks = blocks_raw.ok_or("缺 blocks")?;
     if !world.decode_blocks(&blocks, fixture_tiles) {

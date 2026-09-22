@@ -11,5 +11,5 @@ categories = ["game-development"]
 publish = false
 
 [dependencies]
-spark-core = { workspace = true }
+spark-types = { workspace = true }
 spark-localization = { workspace = true }

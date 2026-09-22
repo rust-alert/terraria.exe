@@ -1,8 +1,7 @@
 //! 战斗飘字与短时粒子特效。
 
-use spark_core::{Color, Rect};
+use spark_types::{Color, Rect};
 use spark_renderer::DrawList;
-use spark_widget::label;
 
 #[derive(Debug, Clone)]
 pub struct DamageFloater {
@@ -52,8 +51,7 @@ pub fn draw_floaters(list: &[DamageFloater], draw: &mut DrawList, cam_x: f32, ca
         let sx = f.x - cam_x;
         let sy = f.y - cam_y;
         let text = format!("{:.0}", f.amount);
-        label(
-            draw,
+        draw.text(
             sx,
             sy,
             16.0 + (1.0 - t) * 4.0,

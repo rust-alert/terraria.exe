@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
-use spark_core::{ErrorArg, ErrorArgs};
+use spark_types::{ErrorArg, ErrorArgs};
 
 use tr_types::WeaponStats;
 use tr_types::{BlockId, ItemId, NpcId, WallId};
@@ -133,7 +133,7 @@ pub struct BlockDef {
     pub texture_top: String,
     pub texture_side: String,
     pub texture_bottom: String,
-    /// 是否自然树干（正版 Trees 一类；树冠走特殊绘制）。
+    /// 是否自然树干（Trees 一类；树冠走特殊绘制）。
     pub is_tree: bool,
     /// 是否 frame-important（放置时带 `frameX` / `frameY`）。
     pub frame_important: bool,
@@ -728,8 +728,8 @@ impl ItemOverlay<'_> {
 fn compute_content_hash(reg: &ContentRegistry) -> u64 {
     let mut h = 0xcbf29ce484222325u64;
     let mix = |h: &mut u64, byte: u8| {
-        *h ^= u64::from(byte);
-        *h = h.wrapping_mul(0x100000001b3);
+ *h ^= u64::from(byte);
+ *h = h.wrapping_mul(0x100000001b3);
     };
     let mix_u64 = |h: &mut u64, v: u64| {
         for b in v.to_le_bytes() {

@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use spark_core::{Color, Rect};
-use spark_image::PixelImage;
+use spark_types::{Color, Rect};
+use tr_assets::RgbaImage;
 use spark_renderer::{DrawList, TextureId};
 use tr_types::ItemId;
 
@@ -76,13 +76,13 @@ fn sheet_icon(
     let file_id = tr_assets::sheets::item_file(id)?;
     let path = assets.item_sheets.get(&file_id)?;
     let tex = tr_assets::xnb::decode_texture_file(path).ok()?;
-    let image = PixelImage::from_rgba8(tex.width, tex.height, tex.rgba).ok()?;
+    let image = RgbaImage::from_rgba8(tex.width, tex.height, tex.rgba).ok()?;
     let uv = icon_frame_uv(&image);
     let gpu = upload_rgba(draw, image.width(), image.height(), image.into_rgba())?;
     Some((gpu, uv))
 }
 
-fn icon_frame_uv(image: &PixelImage) -> Rect {
+fn icon_frame_uv(image: &RgbaImage) -> Rect {
     let w = image.width();
     let h = image.height();
     if w > 0 && h > w && h.is_multiple_of(w) {

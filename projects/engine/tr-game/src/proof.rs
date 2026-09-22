@@ -1,9 +1,8 @@
 //! Content 贴图条。启动时解码的图直接画在界面上。泥土方块另用 `Tiles_0` 第一格。
 
-use spark_core::{Color, Rect};
-use spark_image::PixelImage;
+use spark_types::{Color, Rect};
+use tr_assets::RgbaImage;
 use spark_renderer::{DrawList, TextureId};
-use spark_widget::{label, panel};
 
 use crate::resources::TerrariaState;
 use tr_assets::xnb::RgbaTexture;
@@ -33,7 +32,7 @@ impl ProofGpu {
     fn upload(&mut self, draw: &mut DrawList, images: &[RgbaTexture]) {
         self.done = true;
         for image in images {
-            let pixels = match PixelImage::from_rgba8(image.width, image.height, image.rgba.clone())
+            let pixels = match RgbaImage::from_rgba8(image.width, image.height, image.rgba.clone())
             {
                 Ok(pixels) => pixels,
                 Err(e) => {
@@ -86,13 +85,11 @@ impl TerrariaState {
         let panel_h = box_px + 46.0;
         let x0 = (self.view.screen_w - panel_w - 16.0).max(8.0);
         let y0 = 12.0;
-        panel(
-            draw,
+        draw.fill_rect(
             Rect::new(x0, y0, panel_w, panel_h),
             Color::rgba(0.05, 0.07, 0.12, 0.88),
         );
-        label(
-            draw,
+        draw.text(
             x0 + 10.0,
             y0 + 6.0,
             12.0,

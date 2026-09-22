@@ -1,12 +1,11 @@
 //! `unpack` / `extract`。
 //!
-//! `unpack` 写出未压缩 XNB。`extract` 把 `Texture2D` 交给 `PixelImage::save_png`。
+//! `unpack` 写出未压缩 XNB。`extract` 把 `Texture2D` 交给 `RgbaImage::save_png`。
 //! 输出不能落在本仓库或 Terraria 安装目录里。
 
 use std::path::{Path, PathBuf};
 
-use spark_image::PixelImage;
-
+use crate::rgba::RgbaImage;
 use crate::xnb::{decode_texture_file, unpack_xnb};
 
 /// 一次导出的计数。
@@ -63,7 +62,7 @@ pub fn extract_content(install: &Path, out: &Path, only: &[String]) -> Result<St
                 let mut png_rel = rel.to_path_buf();
                 png_rel.set_extension("png");
                 let dst = out.join(png_rel);
-                let image = PixelImage::from_rgba8(tex.width, tex.height, tex.rgba)
+                let image = RgbaImage::from_rgba8(tex.width, tex.height, tex.rgba)
                     .map_err(|e| format!("{} 无法交给像素图：{e}", src.display()))?;
                 if let Some(parent) = dst.parent() {
                     std::fs::create_dir_all(parent)
@@ -208,7 +207,7 @@ fn inside_repo(path: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use spark_image::PixelImage;
+    use crate::rgba::RgbaImage;
 
     fn sample_xnb() -> Vec<u8> {
         let reader = b"Microsoft.Xna.Framework.Content.Texture2DReader";
@@ -266,7 +265,7 @@ mod tests {
         let line = extract_content(&install, &out, &[]).unwrap();
         assert!(line.contains("写出 1"));
         let png = out.join("Content").join("Images").join("Item_1.png");
-        let image = PixelImage::load(&png).unwrap();
+        let image = RgbaImage::load_png(&png).unwrap();
         assert_eq!((image.width(), image.height()), (2, 1));
         assert_eq!(image.pixel(1, 0).unwrap(), [0, 255, 0, 255]);
 

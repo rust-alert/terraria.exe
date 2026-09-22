@@ -5,7 +5,7 @@
 
 use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
 
-use spark_core::{Color, Rect};
+use spark_types::{Color, Rect};
 use spark_renderer::DrawList;
 
 use tr_world::HouseSlot;
@@ -29,7 +29,7 @@ impl TownKind {
         }
     }
 
-    /// 从正版 `NPCID` 映射当前已实现的城镇种类。
+    /// 从安装 `NPCID` 映射当前已实现的城镇种类。
     pub fn from_npc_id(id: i32) -> Option<Self> {
         match id {
             22 => Some(Self::Guide),

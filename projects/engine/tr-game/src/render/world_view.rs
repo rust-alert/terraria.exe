@@ -3,7 +3,7 @@
 
 use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
 
-use spark_core::{Color, Rect};
+use spark_types::{Color, Rect};
 use spark_renderer::DrawList;
 use tr_types::{BlockId, ItemId};
 use tr_world::BiomeId;
@@ -91,7 +91,7 @@ fn shaped_tile_quads(
             Rect::new(uv.x, uv.y + uv.h * 0.5, uv.w, uv.h * 0.5),
         )];
     }
-    // 细条近似斜边；条数越多越接近正版对角线。
+    // 细条近似斜边；条数越多越接近斜向切边。
     let strips = 8;
     match slope {
         tr_types::SlopeKind::None => vec![(Rect::new(sx, sy, tile_px, tile_px), uv)],

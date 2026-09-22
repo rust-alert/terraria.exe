@@ -1,9 +1,9 @@
 //! 像素精灵绘制（与碰撞盒分离）。
 //!
-//! 正版路径：各部位图层合成横条后封装为 [`CharacterSheet`]。
+//! 安装路径：各部位图层合成横条后封装为 [`CharacterSheet`]。
 //! 缺任一契约图层则整套回退程序化条带，禁止半真半假混合。
 
-use spark_core::{Color, Rect};
+use spark_types::{Color, Rect};
 use spark_renderer::DrawList;
 
 use crate::player::{HIT_H, HIT_W, Player};
@@ -52,7 +52,7 @@ impl Player {
     }
 }
 
-/// 正版竖条单帧尺寸。
+/// 竖条单帧尺寸。
 const VANILLA_CELL_W: u32 = 40;
 const VANILLA_CELL_H: u32 = 56;
 
@@ -84,7 +84,7 @@ impl PlayerAtlas {
         self.upload_fallback(draw);
     }
 
-    /// 按正版无甲复合叠序合成（对照 `PlayerTextureID` / 复合胸肩格）。
+    /// 按无甲复合叠序合成（对照 `PlayerTextureID` / 复合胸肩格）。
     fn try_upload_vanilla(
         &mut self,
         draw: &mut DrawList,

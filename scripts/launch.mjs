@@ -1,9 +1,9 @@
 /**
  * `pnpm launch`：编译当前 Rust 与 TypeScript，再启动本机 Terraria。
  *
- *   pnpm launch
- *   pnpm launch -- --path <Terraria 安装根>
- *   pnpm launch -- --release
+ * pnpm launch
+ * pnpm launch -- --path <Terraria 安装根>
+ * pnpm launch -- --release
  */
 
 import { execFileSync, spawnSync } from "node:child_process";

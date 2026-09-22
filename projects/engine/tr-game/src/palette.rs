@@ -3,7 +3,7 @@
 //! 目标：避免 `world_view` / `tiles` / `hud` 各自硬编码 `Color::rgb`，
 //! 让草土石水、天空冷暖与深色玻璃 HUD 共用同一套色温语言。
 
-use spark_core::Color;
+use spark_types::Color;
 
 /// 材质色：基础 / 阴影 / 高光 / 边缘。
 #[derive(Debug, Clone, Copy)]

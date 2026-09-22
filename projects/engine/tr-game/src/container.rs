@@ -40,7 +40,7 @@ pub fn click_left(
             let entries = chest_entries(map);
             if row >= entries.len() {
                 if let Some(stack) = cursor.take() {
-                    *map.entry(stack.id).or_insert(0) += stack.count;
+ *map.entry(stack.id).or_insert(0) += stack.count;
                 }
                 return;
             }
@@ -49,20 +49,20 @@ pub fn click_left(
                 None => {
                     if let Some(have) = map.get_mut(&id) {
                         let take = *have;
-                        *have = 0;
+ *have = 0;
                         if *have == 0 {
                             map.remove(&id);
                         }
-                        *cursor = Some(ItemStack::new(id, take));
+ *cursor = Some(ItemStack::new(id, take));
                     }
                 }
                 Some(held) if held.id == id => {
-                    *map.entry(id).or_insert(0) += held.count;
+ *map.entry(id).or_insert(0) += held.count;
                 }
                 Some(held) => {
                     map.remove(&id);
-                    *map.entry(held.id).or_insert(0) += held.count;
-                    *cursor = Some(ItemStack::new(id, n));
+ *map.entry(held.id).or_insert(0) += held.count;
+ *cursor = Some(ItemStack::new(id, n));
                 }
             }
         }
@@ -91,10 +91,10 @@ pub fn click_right(
                 return;
             };
             if let Some(held) = cursor.as_mut() {
-                *map.entry(held.id).or_insert(0) += 1;
+ *map.entry(held.id).or_insert(0) += 1;
                 held.count -= 1;
                 if held.count == 0 {
-                    *cursor = None;
+ *cursor = None;
                 }
                 return;
             }
@@ -105,12 +105,12 @@ pub fn click_right(
             let (id, n) = entries[row];
             let half = (n + 1) / 2;
             if let Some(have) = map.get_mut(&id) {
-                *have = have.saturating_sub(half);
+ *have = have.saturating_sub(half);
                 if *have == 0 {
                     map.remove(&id);
                 }
             }
-            *cursor = Some(ItemStack::new(id, half));
+ *cursor = Some(ItemStack::new(id, half));
         }
     }
 }
@@ -130,7 +130,7 @@ pub fn click_shift(
             };
             if let Some((cx, cy)) = chest {
                 if let Some(map) = world.chest_at(cx, cy) {
-                    *map.entry(stack.id).or_insert(0) += stack.count;
+ *map.entry(stack.id).or_insert(0) += stack.count;
                 } else {
                     inv.hotbar[hi] = Some(stack);
                 }
@@ -152,7 +152,7 @@ pub fn click_shift(
             };
             if let Some((cx, cy)) = chest {
                 if let Some(map) = world.chest_at(cx, cy) {
-                    *map.entry(stack.id).or_insert(0) += stack.count;
+ *map.entry(stack.id).or_insert(0) += stack.count;
                 } else {
                     inv.bag[i] = Some(stack);
                 }
@@ -179,7 +179,7 @@ pub fn click_shift(
             let left = inv.add(id, n);
             if left > 0 {
                 if let Some(map) = world.chest_at(cx, cy) {
-                    *map.entry(id).or_insert(0) += left;
+ *map.entry(id).or_insert(0) += left;
                 }
             }
             inv.sync_bag_len();
@@ -234,11 +234,11 @@ fn left_on_cell(cursor: &mut Option<ItemStack>, cell: &mut Option<ItemStack>) {
         (Some(c), Some(s)) if can_merge(&c, &s) => {
             let mut merged = s;
             merged.count = merged.count.saturating_add(c.count);
-            *cell = Some(merged);
+ *cell = Some(merged);
         }
         (Some(c), Some(s)) => {
-            *cell = Some(c);
-            *cursor = Some(s);
+ *cell = Some(c);
+ *cursor = Some(s);
         }
     }
 }
@@ -247,25 +247,25 @@ fn right_on_cell(cursor: &mut Option<ItemStack>, cell: &mut Option<ItemStack>) {
     match (cursor.as_mut(), cell.as_mut()) {
         (None, Some(s)) => {
             if s.count <= 1 {
-                *cursor = cell.take();
+ *cursor = cell.take();
                 return;
             }
             let half = (s.count + 1) / 2;
             s.count -= half;
-            *cursor = Some(ItemStack::new(s.id, half));
+ *cursor = Some(ItemStack::new(s.id, half));
         }
         (Some(c), None) => {
-            *cell = Some(ItemStack::new(c.id, 1));
+ *cell = Some(ItemStack::new(c.id, 1));
             c.count -= 1;
             if c.count == 0 {
-                *cursor = None;
+ *cursor = None;
             }
         }
         (Some(c), Some(s)) if can_merge(c, s) => {
             s.count = s.count.saturating_add(1);
             c.count -= 1;
             if c.count == 0 {
-                *cursor = None;
+ *cursor = None;
             }
         }
         _ => {}

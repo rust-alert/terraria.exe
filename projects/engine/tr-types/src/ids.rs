@@ -4,71 +4,71 @@
 
 /// 方块标识。数值是类型 id。
 ///
-/// 空气在原版里是格子未激活，不是类型 0。类型 0 是泥土。
+/// 空气在公开资料里是格子未激活，不是类型 0。类型 0 是泥土。
 /// 下面的常量只覆盖当前玩法还在按名字引用的类型。属性由 `tr-content` 查询。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct BlockId(pub u32);
 
 impl BlockId {
-    /// 格子未激活。不是物块类型。正版类型 0 是泥土。
+    /// 格子未激活。不是物块类型。公开类型 0 是泥土。
     pub const AIR: Self = Self(u32::MAX);
-    /// 泥土。正版 `TileID.Dirt` = 0。
+    /// 泥土。`TileID.Dirt` = 0。
     pub const DIRT: Self = Self(0);
-    /// 石头。正版 `TileID.Stone` = 1。
+    /// 石头。`TileID.Stone` = 1。
     pub const STONE: Self = Self(1);
-    /// 草。正版 `TileID.Grass` = 2。
+    /// 草。`TileID.Grass` = 2。
     pub const GRASS: Self = Self(2);
-    /// 火把。正版 `TileID.Torches` = 4。
+    /// 火把。`TileID.Torches` = 4。
     pub const TORCH: Self = Self(4);
-    /// 自然树。正版 `TileID.Trees` = 5。
+    /// 自然树。`TileID.Trees` = 5。
     pub const TREES: Self = Self(5);
     /// [`Self::TREES`] 的别名。
     pub const TREE: Self = Self::TREES;
-    /// 铁矿。正版 `TileID.Iron` = 6。
+    /// 铁矿。`TileID.Iron` = 6。
     pub const IRON_ORE: Self = Self(6);
-    /// 铜矿。正版 `TileID.Copper` = 7。
+    /// 铜矿。`TileID.Copper` = 7。
     pub const COPPER_ORE: Self = Self(7);
-    /// 熔炉。正版 `TileID.Furnaces` = 17。
+    /// 熔炉。`TileID.Furnaces` = 17。
     pub const FURNACE: Self = Self(17);
-    /// 粘土。正版 `TileID.ClayBlock` = 9。
+    /// 粘土。`TileID.ClayBlock` = 9。
     pub const CLAY: Self = Self(9);
-    /// 关着的门。正版 `TileID.ClosedDoor` = 10。
+    /// 关着的门。`TileID.ClosedDoor` = 10。
     pub const CLOSED_DOOR: Self = Self(10);
-    /// 开着的门。正版 `TileID.OpenDoor` = 11。
+    /// 开着的门。`TileID.OpenDoor` = 11。
     pub const OPEN_DOOR: Self = Self(11);
-    /// 生命水晶矿。正版 `TileID.Heart` = 12。
+    /// 生命水晶矿。`TileID.Heart` = 12。
     pub const LIFE_CRYSTAL: Self = Self(12);
-    /// 桌子。正版 `TileID.Tables` = 14。
+    /// 桌子。`TileID.Tables` = 14。
     pub const TABLE: Self = Self(14);
-    /// 椅子。正版 `TileID.Chairs` = 15。
+    /// 椅子。`TileID.Chairs` = 15。
     pub const CHAIR: Self = Self(15);
-    /// 工作台。正版 `TileID.WorkBenches` = 18。
+    /// 工作台。`TileID.WorkBenches` = 18。
     pub const WORKBENCH: Self = Self(18);
-    /// 平台。正版 `TileID.Platforms` = 19。
+    /// 平台。`TileID.Platforms` = 19。
     pub const PLATFORM: Self = Self(19);
-    /// 树苗。正版 `TileID.Saplings` = 20。
+    /// 树苗。`TileID.Saplings` = 20。
     pub const SAPLING: Self = Self(20);
-    /// 箱子。正版 `TileID.Containers` = 21。
+    /// 箱子。`TileID.Containers` = 21。
     pub const CHEST: Self = Self(21);
-    /// 木块。正版 `TileID.WoodBlock` = 30。
+    /// 木块。`TileID.WoodBlock` = 30。
     pub const WOOD: Self = Self(30);
-    /// 告示牌。正版 `TileID.Signs` = 55。
+    /// 告示牌。`TileID.Signs` = 55。
     pub const SIGN: Self = Self(55);
-    /// 沙。正版 `TileID.Sand` = 53。
+    /// 沙。`TileID.Sand` = 53。
     pub const SAND: Self = Self(53);
-    /// 床。正版 `TileID.Beds` = 79。
+    /// 床。`TileID.Beds` = 79。
     pub const BED: Self = Self(79);
-    /// 雪块。正版 `TileID.SnowBlock` = 147。
+    /// 雪块。`TileID.SnowBlock` = 147。
     pub const SNOW: Self = Self(147);
-    /// 叶块。正版 `TileID.LeafBlock` = 192。当前生成不再铺假树冠。
+    /// 叶块。`TileID.LeafBlock` = 192。当前生成不再铺假树冠。
     pub const LEAF: Self = Self(192);
-    /// 绳索。正版 `TileID.Rope` = 213。
+    /// 绳索。`TileID.Rope` = 213。
     pub const ROPE: Self = Self(213);
     /// 液体占格。不是物块类型。液量以后写在 `TileCell` 上。
     pub const WATER: Self = Self(u32::MAX - 1);
     /// 熔岩占格。不是物块类型。
     pub const LAVA: Self = Self(u32::MAX - 2);
-    /// 木梯。正版没有对应 Tile。临时用本重写本地编号，不占用 0..=693 正版空间。
+    /// 木梯。公开资料中没有对应 Tile。临时用本重写本地编号，不占用 0..=693 公开 ID 空间。
     pub const LADDER: Self = Self(1000);
 
     /// 旧开发快照里的夹具编号迁到当前身份。新世界不要再写这些旧号。
@@ -107,11 +107,11 @@ pub struct WallId(pub u8);
 
 impl WallId {
     pub const NONE: Self = Self(0);
-    /// 石墙。正版 `WallID.Stone` = 1。
+    /// 石墙。`WallID.Stone` = 1。
     pub const STONE: Self = Self(1);
-    /// 泥土墙。正版 `WallID.Dirt` = 2。
+    /// 泥土墙。`WallID.Dirt` = 2。
     pub const DIRT: Self = Self(2);
-    /// 木墙。正版 `WallID.Wood` = 4。
+    /// 木墙。`WallID.Wood` = 4。
     pub const WOOD: Self = Self(4);
 
     /// 旧开发快照夹具墙编号迁移。
@@ -126,22 +126,22 @@ impl WallId {
     }
 }
 
-/// NPC 类型身份。数值对齐公开 `NPCID`。
+/// NPC 类型身份。数值对齐 `NPCID`。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct NpcId(pub u32);
 
 impl NpcId {
-    /// 蓝史莱姆。正版 `NPCID.BlueSlime` = 1。
+    /// 蓝史莱姆。`NPCID.BlueSlime` = 1。
     pub const BLUE_SLIME: Self = Self(1);
-    /// 恶魔眼。正版 `NPCID.DemonEye` = 2。
+    /// 恶魔眼。`NPCID.DemonEye` = 2。
     pub const DEMON_EYE: Self = Self(2);
-    /// 僵尸。正版 `NPCID.Zombie` = 3。
+    /// 僵尸。`NPCID.Zombie` = 3。
     pub const ZOMBIE: Self = Self(3);
-    /// 商人。正版 `NPCID.Merchant` = 17。
+    /// 商人。`NPCID.Merchant` = 17。
     pub const MERCHANT: Self = Self(17);
-    /// 护士。正版 `NPCID.Nurse` = 18。
+    /// 护士。`NPCID.Nurse` = 18。
     pub const NURSE: Self = Self(18);
-    /// 向导。正版 `NPCID.Guide` = 22。
+    /// 向导。`NPCID.Guide` = 22。
     pub const GUIDE: Self = Self(22);
 }
 
@@ -150,85 +150,85 @@ impl NpcId {
 pub struct ItemId(pub u32);
 
 impl ItemId {
-    /// 泥土。正版 `ItemID.DirtBlock` = 2。
+    /// 泥土。`ItemID.DirtBlock` = 2。
     pub const DIRT: Self = Self(2);
-    /// 石头。正版 `ItemID.StoneBlock` = 3。
+    /// 石头。`ItemID.StoneBlock` = 3。
     pub const STONE: Self = Self(3);
-    /// 木材。正版 `ItemID.Wood` = 9。
+    /// 木材。`ItemID.Wood` = 9。
     pub const WOOD: Self = Self(9);
-    /// 工作台。正版 `ItemID.WorkBench` = 36。
+    /// 工作台。`ItemID.WorkBench` = 36。
     pub const WORKBENCH: Self = Self(36);
-    /// 橡实。正版 `ItemID.Acorn` = 27。
+    /// 橡实。`ItemID.Acorn` = 27。
     pub const SAPLING: Self = Self(27);
-    /// 木镐。正版没有对应物品，不占用正版编号。
+    /// 木镐。公开资料中没有对应物品，不占用公开编号。
     pub const WOOD_PICK: Self = Self(10001);
-    /// 石镐。正版没有对应物品。
+    /// 石镐。公开资料中没有对应物品。
     pub const STONE_PICK: Self = Self(10002);
-    /// 木剑。正版 `ItemID.WoodenSword` = 24。
+    /// 木剑。`ItemID.WoodenSword` = 24。
     pub const WOOD_SWORD: Self = Self(24);
-    /// 火把。正版 `ItemID.Torch` = 8。
+    /// 火把。`ItemID.Torch` = 8。
     pub const TORCH: Self = Self(8);
-    /// 凝胶。正版 `ItemID.Gel` = 23。
+    /// 凝胶。`ItemID.Gel` = 23。
     pub const GEL: Self = Self(23);
-    /// 木平台。正版 `ItemID.WoodPlatform` = 94。
+    /// 木平台。`ItemID.WoodPlatform` = 94。
     pub const PLATFORM: Self = Self(94);
-    /// 木箱。正版 `ItemID.Chest` = 48。
+    /// 木箱。`ItemID.Chest` = 48。
     pub const CHEST: Self = Self(48);
-    /// 木梯。正版没有对应物品。
+    /// 木梯。公开资料中没有对应物品。
     pub const LADDER: Self = Self(10003);
-    /// 木甲。正版没有对应物品。
+    /// 木甲。公开资料中没有对应物品。
     pub const WOOD_ARMOR: Self = Self(10004);
-    /// 木弓。正版 `ItemID.WoodenBow` = 39。
+    /// 木弓。`ItemID.WoodenBow` = 39。
     pub const WOOD_BOW: Self = Self(39);
-    /// 木箭。正版 `ItemID.WoodenArrow` = 40。
+    /// 木箭。`ItemID.WoodenArrow` = 40。
     pub const WOOD_ARROW: Self = Self(40);
-    /// 凝胶法杖。正版没有对应物品。
+    /// 凝胶法杖。公开资料中没有对应物品。
     pub const GEL_STAFF: Self = Self(10005);
-    /// 沙。正版 `ItemID.SandBlock` = 169。
+    /// 沙。`ItemID.SandBlock` = 169。
     pub const SAND: Self = Self(169);
-    /// 雪块。正版 `ItemID.SnowBlock` = 593。
+    /// 雪块。`ItemID.SnowBlock` = 593。
     pub const SNOW: Self = Self(593);
-    /// 铜矿。正版 `ItemID.CopperOre` = 12。
+    /// 铜矿。`ItemID.CopperOre` = 12。
     pub const COPPER_ORE: Self = Self(12);
-    /// 铁矿。正版 `ItemID.IronOre` = 11。
+    /// 铁矿。`ItemID.IronOre` = 11。
     pub const IRON_ORE: Self = Self(11);
-    /// 铜锭。正版 `ItemID.CopperBar` = 20。
+    /// 铜锭。`ItemID.CopperBar` = 20。
     pub const COPPER_BAR: Self = Self(20);
-    /// 铁锭。正版 `ItemID.IronBar` = 22。
+    /// 铁锭。`ItemID.IronBar` = 22。
     pub const IRON_BAR: Self = Self(22);
-    /// 熔炉。正版 `ItemID.Furnace` = 33。
+    /// 熔炉。`ItemID.Furnace` = 33。
     pub const FURNACE: Self = Self(33);
-    /// 桌子。正版 `ItemID.Table` = 32。
+    /// 桌子。`ItemID.Table` = 32。
     pub const TABLE: Self = Self(32);
-    /// 椅子。正版 `ItemID.Chair` = 34。
+    /// 椅子。`ItemID.Chair` = 34。
     pub const CHAIR: Self = Self(34);
-    /// 床。正版 `ItemID.Bed` = 224。
+    /// 床。`ItemID.Bed` = 224。
     pub const BED: Self = Self(224);
-    /// 生命水晶。正版 `ItemID.LifeCrystal` = 29。
+    /// 生命水晶。`ItemID.LifeCrystal` = 29。
     pub const LIFE_CRYSTAL: Self = Self(29);
-    /// 魔力水晶。正版 `ItemID.ManaCrystal` = 109。
+    /// 魔力水晶。`ItemID.ManaCrystal` = 109。
     pub const MANA_CRYSTAL: Self = Self(109);
-    /// 铜镐。正版 `ItemID.CopperPickaxe` = 3509。
+    /// 铜镐。`ItemID.CopperPickaxe` = 3509。
     pub const COPPER_PICK: Self = Self(3509);
-    /// 布袋。正版没有对应物品。
+    /// 布袋。公开资料中没有对应物品。
     pub const CLOTH_BAG: Self = Self(10006);
-    /// 旅行包。正版没有对应物品。
+    /// 旅行包。公开资料中没有对应物品。
     pub const TRAVEL_PACK: Self = Self(10007);
-    /// 钩爪。正版 `ItemID.GrapplingHook` = 84。
+    /// 钩爪。`ItemID.GrapplingHook` = 84。
     pub const GRAPPLE: Self = Self(84);
-    /// 云瓶。正版 `ItemID.CloudinaBottle` = 53。
+    /// 云瓶。`ItemID.CloudinaBottle` = 53。
     pub const CLOUD_BOTTLE: Self = Self(53);
-    /// 绳索。正版 `ItemID.Rope` = 965。
+    /// 绳索。`ItemID.Rope` = 965。
     pub const ROPE: Self = Self(965);
-    /// 木锤。正版 `ItemID.WoodenHammer` = 196。
+    /// 木锤。`ItemID.WoodenHammer` = 196。
     pub const WOOD_HAMMER: Self = Self(196);
-    /// 木墙。正版 `ItemID.WoodWall` = 93。
+    /// 木墙。`ItemID.WoodWall` = 93。
     pub const WOOD_WALL: Self = Self(93);
-    /// 石墙。正版 `ItemID.StoneWall` = 26。
+    /// 石墙。`ItemID.StoneWall` = 26。
     pub const STONE_WALL: Self = Self(26);
-    /// 铜币。正版 `ItemID.CopperCoin` = 71。
+    /// 铜币。`ItemID.CopperCoin` = 71。
     pub const COPPER_COIN: Self = Self(71);
-    /// 魔镜。正版 `ItemID.MagicMirror` = 50。
+    /// 魔镜。`ItemID.MagicMirror` = 50。
     pub const MAGIC_MIRROR: Self = Self(50);
 
     pub const ALL: [Self; 36] = [
@@ -270,7 +270,7 @@ impl ItemId {
         Self::MAGIC_MIRROR,
     ];
 
-    /// 正版 `Item.netID` → 本重写已认识的物品。
+    /// `Item.netID` → 本重写已认识的物品。
     pub fn from_net_id(net_id: i32) -> Option<Self> {
         if net_id <= 0 {
             return None;
@@ -282,7 +282,7 @@ impl ItemId {
         None
     }
 
-    /// 旧会话夹具物品号。`TR_DEV_SESSION_V3` 起存的是正版编号，不再走这里。
+    /// 旧会话夹具物品号。`TR_DEV_SESSION_V3` 起存的是公开编号，不再走这里。
     pub fn from_fixture_id(id: u32) -> Self {
         match id {
             1 => Self::DIRT,

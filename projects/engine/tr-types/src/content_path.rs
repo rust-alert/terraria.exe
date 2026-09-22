@@ -3,7 +3,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use spark_core::{ErrorArg, ErrorArgs};
+use spark_types::{ErrorArg, ErrorArgs};
 
 /// 内容路径解析错误（稳定码；无用户句子）。
 #[derive(Debug, Clone, PartialEq, Eq)]

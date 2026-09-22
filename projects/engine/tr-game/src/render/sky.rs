@@ -1,6 +1,6 @@
 //! 视差天空。贴图路径来自内容表；缺图时用程序绘制兜底。
 
-use spark_core::{Color, Rect};
+use spark_types::{Color, Rect};
 use spark_renderer::{DrawList, TextureId};
 use tr_world::BiomeId;
 

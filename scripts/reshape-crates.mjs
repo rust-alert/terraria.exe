@@ -4,7 +4,7 @@
  * 只移动整文件、写新 crate 骨架、改 workspace 依赖和因此失效的 `mod` 行。
  * 不改模块内部的 `use`。身份类型仍留在 `tr-core` 的 `lib.rs`，待手工拆。
  *
- *   node scripts/reshape-crates.mjs
+ * node scripts/reshape-crates.mjs
  *
  * 已搬走的源文件会跳过。目标已存在且源仍在时中止，避免覆盖。
  */
@@ -17,18 +17,18 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 /** @type {{ from: string, to: string }[]} */
 const moves = [
-    // tr-core → tr-content
+ // tr-core → tr-content
     { from: "projects/engine/tr-core/src/content.rs", to: "projects/engine/tr-content/src/registry.rs" },
     { from: "projects/engine/tr-core/src/content_module.rs", to: "projects/engine/tr-content/src/module.rs" },
     { from: "projects/engine/tr-core/src/schema.rs", to: "projects/engine/tr-content/src/schema.rs" },
     { from: "projects/engine/tr-core/src/tile_sets.rs", to: "projects/engine/tr-content/src/compiled.rs" },
     { from: "projects/engine/tr-core/src/recipe.rs", to: "projects/engine/tr-content/src/recipes.rs" },
-    // tr-game 内容表 → tr-content（保持原文件名）
+ // tr-game 内容表 → tr-content（保持原文件名）
     { from: "projects/engine/tr-game/src/content_tiles.rs", to: "projects/engine/tr-content/src/content_tiles.rs" },
     { from: "projects/engine/tr-game/src/content_items.rs", to: "projects/engine/tr-content/src/content_items.rs" },
     { from: "projects/engine/tr-game/src/content_npcs.rs", to: "projects/engine/tr-content/src/content_npcs.rs" },
     { from: "projects/engine/tr-game/src/content_recipes.rs", to: "projects/engine/tr-content/src/content_recipes.rs" },
-    // tr-game → tr-world
+ // tr-game → tr-world
     { from: "projects/engine/tr-game/src/world.rs", to: "projects/engine/tr-world/src/world.rs" },
     { from: "projects/engine/tr-game/src/worldgen.rs", to: "projects/engine/tr-world/src/worldgen.rs" },
     { from: "projects/engine/tr-game/src/tile_frame.rs", to: "projects/engine/tr-world/src/tile_frame.rs" },
@@ -36,13 +36,13 @@ const moves = [
     { from: "projects/engine/tr-game/src/housing.rs", to: "projects/engine/tr-world/src/housing.rs" },
     { from: "projects/engine/tr-game/src/save.rs", to: "projects/engine/tr-world/src/save.rs" },
     { from: "projects/engine/tr-game/src/wld_load.rs", to: "projects/engine/tr-world/src/wld_load.rs" },
-    // tr-game → tr-assets
+ // tr-game → tr-assets
     { from: "projects/engine/tr-game/src/xnb.rs", to: "projects/engine/tr-assets/src/xnb.rs" },
     { from: "projects/engine/tr-game/src/install.rs", to: "projects/engine/tr-assets/src/install.rs" },
     { from: "projects/engine/tr-game/src/content_boot.rs", to: "projects/engine/tr-assets/src/content_boot.rs" },
     { from: "projects/engine/tr-game/src/content_export.rs", to: "projects/engine/tr-assets/src/content_export.rs" },
     { from: "projects/engine/tr-game/src/sheets.rs", to: "projects/engine/tr-assets/src/sheets.rs" },
-    // 绘制决策留在 tr-game，只换目录
+ // 绘制决策留在 tr-game，只换目录
     { from: "projects/engine/tr-game/src/world_view.rs", to: "projects/engine/tr-game/src/render/world_view.rs" },
     { from: "projects/engine/tr-game/src/sky.rs", to: "projects/engine/tr-game/src/render/sky.rs" },
     { from: "projects/engine/tr-game/src/trees.rs", to: "projects/engine/tr-game/src/render/trees.rs" },
@@ -269,11 +269,11 @@ writeIfMissing(
 //!
 //! 资源句柄、缓存、异步加载和 GPU 上传属于 Spark。本 crate 只解释 Terraria 格式。
 
-/// 从正版安装目录装载内容索引。
+/// 从用户安装目录装载内容索引。
 pub mod content_boot;
-/// 把正版内容解包到调用方指定目录。
+/// 把安装内容解包到调用方指定目录。
 pub mod content_export;
-/// 正版安装根目录检查。
+/// 安装根目录检查。
 pub mod install;
 /// 图集名称与编号映射。
 pub mod sheets;

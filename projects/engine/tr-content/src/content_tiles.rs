@@ -320,7 +320,7 @@ impl ContentModule for VanillaTiles {
             .max_hp(50)
             .color([0.22, 0.55, 0.28, 1.0])
             .register()?;
-        // 正版没有独立木梯 Tile。本重写暂用本地编号 1000，贴图复用绳索图集。
+        // 公开资料中没有独立木梯 Tile。本重写暂用本地编号 1000，贴图复用绳索图集。
         registry
             .tile(1000)
             .key("terraria:ladder")

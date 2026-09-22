@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use spark_core::{Color, Rect};
+use spark_types::{Color, Rect};
 use spark_renderer::{DrawList, TextureId};
 
 use tr_assets::xnb::decode_texture_file;

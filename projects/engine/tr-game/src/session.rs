@@ -1,4 +1,4 @@
-//! 标题流程会话：角色 / 世界列表来自正版存档目录，不程序化生成。
+//! 标题流程会话：角色 / 世界列表来自用户存档目录，不程序化生成。
 //!
 //! 路径：`Documents/My Games/Terraria/{Players,Worlds}`。
 //! 本阶段只列文件并记录选择；不写 `.plr` / `.wld`，也不删用户存档。
@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use spark_input::{Input, Key};
 use tr_world::{PlrSummary, load_plr_summary};
 
-/// 正版玩家存档条目（`.plr`）。
+/// 安装玩家存档条目（`.plr`）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionCharacter {
     pub name: String,
@@ -17,7 +17,7 @@ pub struct SessionCharacter {
     pub summary: Option<PlrSummary>,
 }
 
-/// 正版世界存档条目（`.wld`）。
+/// 世界存档条目（`.wld`）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionWorld {
     pub name: String,
@@ -137,7 +137,7 @@ impl GameSession {
         self.selected_world.and_then(|i| self.worlds.get(i))
     }
 
-    /// 从正版 `Players` 目录刷新角色列表。
+    /// 从安装 `Players` 目录刷新角色列表。
     pub fn refresh_characters(&mut self) -> Result<(), String> {
         let dir = players_dir().ok_or_else(|| {
             "无法定位 Documents\\My Games\\Terraria\\Players".to_string()
@@ -169,7 +169,7 @@ impl GameSession {
         Ok(())
     }
 
-    /// 从正版 `Worlds` 目录刷新世界列表。
+    /// 从安装 `Worlds` 目录刷新世界列表。
     pub fn refresh_worlds(&mut self) -> Result<(), String> {
         let dir = worlds_dir().ok_or_else(|| {
             "无法定位 Documents\\My Games\\Terraria\\Worlds".to_string()

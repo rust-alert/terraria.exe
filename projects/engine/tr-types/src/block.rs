@@ -49,10 +49,10 @@ impl Default for BlockTexture {
 /// 对应作者声明：
 /// ```text
 /// class TerrariaBlock {
-///     name: LocaleText
-///     texture: BlockTexture
-///     solid: Bool = true
-///     ...
+/// name: LocaleText
+/// texture: BlockTexture
+/// solid: Bool = true
+/// ...
 /// }
 /// ```
 #[derive(Debug, Clone, PartialEq)]

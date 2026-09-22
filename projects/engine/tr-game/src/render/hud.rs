@@ -3,9 +3,8 @@
 
 use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
 
-use spark_core::{Color, Rect, Vec2};
+use spark_types::{Color, Rect, Vec2};
 use spark_renderer::DrawList;
-use spark_widget::{label, panel};
 use tr_types::ItemId;
 
 use crate::craft::{CraftStation, recipes};
@@ -223,6 +222,12 @@ fn brand_rect(screen_w: f32, screen_h: f32) -> Rect {
     let (base_x, base_y, slot, gap, n) = hotbar_geom(screen_w, screen_h);
     let total = n as f32 * slot + (n - 1) as f32 * gap;
     Rect::new(base_x + total + 12.0, base_y + 12.0, 80.0, 20.0)
+}
+
+/// 品牌字左上角（供 retained HUD 对齐）。
+pub(crate) fn brand_anchor(screen_w: f32, screen_h: f32) -> Vec2 {
+    let r = brand_rect(screen_w, screen_h);
+    Vec2::new(r.x, r.y)
 }
 
 impl TerrariaState {
@@ -569,20 +574,8 @@ impl TerrariaState {
         };
 
         self.paint_hotbar(draw, player);
-        self.paint_brand(draw);
         self.paint_vitals(draw, player);
         self.paint_minimap_chip(draw, player, world);
-
-        if self.ui.toast_t > 0.0 {
-            label(
-                draw,
-                16.0,
-                self.view.screen_h - 72.0,
-                13.0,
-                Color::rgb(0.95, 0.85, 0.45),
-                &self.ui.toast,
-            );
-        }
 
         if self.ui.debug_hud {
             self.paint_debug_overlay(draw, player, world);
@@ -613,8 +606,7 @@ impl TerrariaState {
                 draw.fill_rect(Rect::new(mx - 14.0, my - 14.0, 28.0, 28.0), item_swatch(id));
             }
             if stack.count > 1 {
-                label(
-                    draw,
+                draw.text(
                     mx + 4.0,
                     my + 6.0,
                     12.0,
@@ -623,11 +615,6 @@ impl TerrariaState {
                 );
             }
         }
-    }
-
-    fn paint_brand(&self, draw: &mut DrawList) {
-        let r = brand_rect(self.view.screen_w, self.view.screen_h);
-        label(draw, r.x, r.y, 14.0, TEXT_DIM, "Terraria");
     }
 
     fn paint_vitals(&self, draw: &mut DrawList, player: &crate::player::Player) {
@@ -675,14 +662,7 @@ impl TerrariaState {
                 item_swatch(ItemId::COPPER_COIN),
             );
         }
-        label(
-            draw,
-            right - 98.0,
-            coin_y + 2.0,
-            13.0,
-            Color::rgb(0.95, 0.78, 0.35),
-            &format!("{coins}"),
-        );
+        draw.text(right - 98.0, coin_y + 2.0, 13.0, Color::rgb(0.95, 0.78, 0.35), &format!("{coins}"));
     }
 
     fn paint_minimap_chip(
@@ -696,30 +676,12 @@ impl TerrariaState {
         let h = chip.h;
         let x = chip.x;
         let y = chip.y;
-        panel(
-            draw,
-            Rect::new(x, y, w, h),
-            Color::rgba(PANEL.r, PANEL.g, PANEL.b, 0.55),
-        );
+        draw.fill_rect(Rect::new(x, y, w, h), Color::rgba(PANEL.r, PANEL.g, PANEL.b, 0.55));
         let tx = world.wrap_tx(((player.x + crate::player::HIT_W * 0.5) / TILE).floor() as i32);
         let ty = (player.y / TILE).floor() as i32;
         let (hh, mm) = clock_from_day_t(self.play.day_t);
-        label(
-            draw,
-            x + 8.0,
-            y + 6.0,
-            12.0,
-            TEXT_DIM,
-            &format!("{}  {:02}:{:02}", world.biome_at_x(tx).name(), hh, mm),
-        );
-        label(
-            draw,
-            x + 8.0,
-            y + 24.0,
-            11.0,
-            TEXT_DIM,
-            &format!("X:{tx}  Y:{ty}"),
-        );
+        draw.text(x + 8.0, y + 6.0, 12.0, TEXT_DIM, &format!("{}  {:02}:{:02}", world.biome_at_x(tx).name(), hh, mm));
+        draw.text(x + 8.0, y + 24.0, 11.0, TEXT_DIM, &format!("X:{tx}  Y:{ty}"));
         let mx = x + 8.0;
         let my = y + 40.0;
         let mw = w - 16.0;
@@ -782,25 +744,11 @@ impl TerrariaState {
                     );
                 }
                 if stack.count > 1 {
-                    label(
-                        draw,
-                        x + 6.0,
-                        base_y + slot - 16.0,
-                        12.0,
-                        TEXT_MAIN,
-                        &format!("{}", stack.count),
-                    );
+                    draw.text(x + 6.0, base_y + slot - 16.0, 12.0, TEXT_MAIN, &format!("{}", stack.count));
                 }
             }
             let key = if i + 1 >= 10 { 0 } else { i + 1 };
-            label(
-                draw,
-                x + 4.0,
-                base_y + 2.0,
-                11.0,
-                TEXT_DIM,
-                &format!("{key}"),
-            );
+            draw.text(x + 4.0, base_y + 2.0, 11.0, TEXT_DIM, &format!("{key}"));
         }
     }
 
@@ -826,26 +774,9 @@ impl TerrariaState {
                 sel.label().to_string()
             }
         };
-        panel(
-            draw,
-            Rect::new(72.0, 64.0, 520.0, 72.0),
-            Color::rgba(0.02, 0.04, 0.08, 0.88),
-        );
-        label(
-            draw,
-            84.0,
-            72.0,
-            12.0,
-            Color::rgb(0.55, 1.0, 0.7),
-            "F3 调试",
-        );
-        label(
-            draw,
-            84.0,
-            92.0,
-            12.0,
-            TEXT_DIM,
-            &format!(
+        draw.fill_rect(Rect::new(72.0, 64.0, 520.0, 72.0), Color::rgba(0.02, 0.04, 0.08, 0.88));
+        draw.text(84.0, 72.0, 12.0, Color::rgb(0.55, 1.0, 0.7), "F3 调试");
+        draw.text(84.0, 92.0, 12.0, TEXT_DIM, &format!(
                 "群系:{biome}  家园:{home}  站:{}  怪:{}  甲:{:.0}%  手:{hand}",
                 match player.craft_station_now(world) {
                     CraftStation::Hand => "徒手",
@@ -854,16 +785,8 @@ impl TerrariaState {
                 },
                 self.play.enemies.len(),
                 player.defense() * 100.0,
-            ),
-        );
-        label(
-            draw,
-            84.0,
-            110.0,
-            12.0,
-            TEXT_DIM,
-            "Esc 背包  M 地图  E 交互",
-        );
+            ));
+        draw.text(84.0, 110.0, 12.0, TEXT_DIM, "I 背包  Esc 暂停  M 地图  E 交互");
     }
 
     fn paint_item_in_slot(
@@ -894,14 +817,7 @@ impl TerrariaState {
             );
         }
         if stack.count > 0 {
-            label(
-                draw,
-                slot.x + 4.0,
-                slot.y + slot.h - 16.0,
-                11.0,
-                TEXT_MAIN,
-                &format!("{}", stack.count),
-            );
+            draw.text(slot.x + 4.0, slot.y + slot.h - 16.0, 11.0, TEXT_MAIN, &format!("{}", stack.count));
         }
     }
 
@@ -910,25 +826,11 @@ impl TerrariaState {
             return;
         };
         let box_r = shop_panel_rect(self.view.screen_w);
-        panel(draw, box_r, PANEL);
+        draw.fill_rect(box_r, PANEL);
         draw.fill_rect(Rect::new(box_r.x, box_r.y, box_r.w, 2.0), PANEL_EDGE);
         let coins = player.inv.get(ItemId::COPPER_COIN);
-        label(
-            draw,
-            box_r.x + 20.0,
-            box_r.y + 14.0,
-            18.0,
-            TEXT_MAIN,
-            "商人商店",
-        );
-        label(
-            draw,
-            box_r.x + 120.0,
-            box_r.y + 18.0,
-            12.0,
-            Color::rgb(0.95, 0.78, 0.35),
-            &format!("铜币 {coins} · 点击购买 · Esc"),
-        );
+        draw.text(box_r.x + 20.0, box_r.y + 14.0, 18.0, TEXT_MAIN, "商人商店");
+        draw.text(box_r.x + 120.0, box_r.y + 18.0, 12.0, Color::rgb(0.95, 0.78, 0.35), &format!("铜币 {coins} · 点击购买 · Esc"));
         for (i, offer) in crate::shop::MERCHANT_OFFERS.iter().enumerate() {
             let r = shop_row_rect(self.view.screen_w, i);
             let can = coins >= offer.price;
@@ -953,19 +855,12 @@ impl TerrariaState {
                     item_swatch(offer.item),
                 );
             }
-            label(draw, r.x + 42.0, r.y + 8.0, 13.0, TEXT_MAIN, offer.label);
-            label(
-                draw,
-                r.x + r.w - 88.0,
-                r.y + 8.0,
-                13.0,
-                if can {
+            draw.text(r.x + 42.0, r.y + 8.0, 13.0, TEXT_MAIN, offer.label);
+            draw.text(r.x + r.w - 88.0, r.y + 8.0, 13.0, if can {
                     Color::rgb(0.95, 0.78, 0.35)
                 } else {
                     Color::rgb(0.75, 0.4, 0.4)
-                },
-                &format!("{} 铜", offer.price),
-            );
+                }, &format!("{} 铜", offer.price));
         }
     }
 
@@ -979,37 +874,23 @@ impl TerrariaState {
         let bag_n = player.inv.bag.len();
         let chest = self.play.chest_open.is_some();
         let box_r = inv_panel_rect(self.view.screen_w, self.view.screen_h, bag_n, chest);
-        panel(draw, box_r, PANEL);
+        draw.fill_rect(box_r, PANEL);
         draw.fill_rect(Rect::new(box_r.x, box_r.y, box_r.w, 2.0), PANEL_EDGE);
         let cap = player.inv.bag_capacity();
         let used = player.inv.used_bag_slots();
         let station = player.craft_station_now(world);
-        label(
-            draw,
-            box_r.x + 12.0,
-            box_r.y + 12.0,
-            18.0,
-            TEXT_MAIN,
-            "物品栏",
-        );
-        label(
-            draw,
-            box_r.x + 90.0,
-            box_r.y + 16.0,
-            12.0,
-            TEXT_DIM,
-            &format!(
+        draw.text(box_r.x + 12.0, box_r.y + 12.0, 18.0, TEXT_MAIN, "物品栏");
+        draw.text(box_r.x + 90.0, box_r.y + 16.0, 12.0, TEXT_DIM, &format!(
                 "{used}/{cap} · Esc 关闭 · {}",
                 match station {
                     CraftStation::Furnace => "熔炉就绪",
                     CraftStation::Workbench => "工作台就绪",
                     CraftStation::Hand => "徒手制作",
                 }
-            ),
-        );
+            ));
 
         // 左侧制作列表
-        label(draw, box_r.x + 12.0, box_r.y + 38.0, 12.0, ACCENT, "制作");
+        draw.text(box_r.x + 12.0, box_r.y + 38.0, 12.0, ACCENT, "制作");
         let recipes_vis = visible_recipe_indices(station);
         for (row, &ri) in recipes_vis.iter().enumerate().take(14) {
             let recipe = &recipes()[ri];
@@ -1029,26 +910,12 @@ impl TerrariaState {
                 .map(|(id, n)| format!("{}×{}", id.label(), n))
                 .collect::<Vec<_>>()
                 .join("+");
-            label(
-                draw,
-                r.x + 6.0,
-                r.y + 6.0,
-                11.0,
-                TEXT_MAIN,
-                &format!("{} ←{}", recipe.label, need),
-            );
+            draw.text(r.x + 6.0, r.y + 6.0, 11.0, TEXT_MAIN, &format!("{} ←{}", recipe.label, need));
         }
 
         // 木箱格子（背包上方）
         if let Some((cx, cy)) = self.play.chest_open {
-            label(
-                draw,
-                bag_grid_origin(box_r, true).0,
-                box_r.y + 32.0,
-                12.0,
-                Color::rgb(0.95, 0.85, 0.55),
-                "木箱",
-            );
+            draw.text(bag_grid_origin(box_r, true).0, box_r.y + 32.0, 12.0, Color::rgb(0.95, 0.85, 0.55), "木箱");
             let entries: Vec<(ItemId, u32)> = world
                 .chests
                 .get(&(cx, cy))
@@ -1078,14 +945,7 @@ impl TerrariaState {
         }
 
         // 背包格子
-        label(
-            draw,
-            bag_grid_origin(box_r, chest).0,
-            bag_grid_origin(box_r, chest).1 - 16.0,
-            12.0,
-            TEXT_DIM,
-            "背包",
-        );
+        draw.text(bag_grid_origin(box_r, chest).0, bag_grid_origin(box_r, chest).1 - 16.0, 12.0, TEXT_DIM, "背包");
         for i in 0..bag_n {
             let slot = bag_slot_rect(self.view.screen_w, self.view.screen_h, bag_n, chest, i);
             self.render.hud_chrome
@@ -1099,34 +959,20 @@ impl TerrariaState {
         let armor_r = equip_armor_rect(self.view.screen_w, self.view.screen_h, bag_n, chest);
         let acc_r = equip_acc_rect(self.view.screen_w, self.view.screen_h, bag_n, chest);
         let hq_r = house_query_rect(self.view.screen_w, self.view.screen_h, bag_n, chest);
-        label(
-            draw,
-            armor_r.x,
-            armor_r.y - 16.0,
-            11.0,
-            TEXT_DIM,
-            "护甲",
-        );
+        draw.text(armor_r.x, armor_r.y - 16.0, 11.0, TEXT_DIM, "护甲");
         self.render.hud_chrome
             .paint_slot(draw, armor_r.x, armor_r.y, armor_r.w, false);
         if let Some(stack) = player.inv.armor.as_ref() {
             self.paint_item_in_slot(draw, armor_r, stack);
         }
-        label(draw, acc_r.x, acc_r.y - 16.0, 11.0, TEXT_DIM, "饰品");
+        draw.text(acc_r.x, acc_r.y - 16.0, 11.0, TEXT_DIM, "饰品");
         self.render.hud_chrome
             .paint_slot(draw, acc_r.x, acc_r.y, acc_r.w, false);
         if let Some(stack) = player.inv.accessory.as_ref() {
             self.paint_item_in_slot(draw, acc_r, stack);
         }
         draw.fill_rect(hq_r, Color::rgb(0.16, 0.28, 0.22));
-        label(
-            draw,
-            hq_r.x + 4.0,
-            hq_r.y + 6.0,
-            11.0,
-            TEXT_MAIN,
-            "住房",
-        );
+        draw.text(hq_r.x + 4.0, hq_r.y + 6.0, 11.0, TEXT_MAIN, "住房");
     }
 
     pub(crate) fn paint_map(&self, draw: &mut DrawList) {
@@ -1137,24 +983,10 @@ impl TerrariaState {
             return;
         };
         let box_r = map_panel_rect(self.view.screen_w, self.view.screen_h);
-        panel(draw, box_r, PANEL);
+        draw.fill_rect(box_r, PANEL);
         draw.fill_rect(Rect::new(box_r.x, box_r.y, box_r.w, 2.0), PANEL_EDGE);
-        label(
-            draw,
-            box_r.x + 16.0,
-            box_r.y + 12.0,
-            18.0,
-            TEXT_MAIN,
-            "世界地图",
-        );
-        label(
-            draw,
-            box_r.x + 120.0,
-            box_r.y + 16.0,
-            12.0,
-            TEXT_DIM,
-            "M / Esc 关闭 · 青=出生点 黄=你",
-        );
+        draw.text(box_r.x + 16.0, box_r.y + 12.0, 18.0, TEXT_MAIN, "世界地图");
+        draw.text(box_r.x + 120.0, box_r.y + 16.0, 12.0, TEXT_DIM, "M / Esc 关闭 · 青=出生点 黄=你");
 
         let mx = box_r.x + 16.0;
         let my = box_r.y + 48.0;

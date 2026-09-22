@@ -24,7 +24,7 @@ tr-game = { path = "projects/engine/tr-game" }
 tr-napi = { path = "projects/bindings/tr-napi" }
 tr-wasm = { path = "projects/bindings/tr-wasm" }
 # Spark 走 git `dev`。本机 path 覆盖放在已 gitignore 的 `.cargo/config.toml`。
-spark-core = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
+spark-types = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
 spark-ecs = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
 spark-time = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
 spark-input = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
@@ -34,7 +34,8 @@ spark-renderer-wgpu = { git = "https://github.com/game-gpt/SparkleEngine.git", b
 spark-engine = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
 spark-widget = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
 spark-audio = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
-spark-image = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
+spark-texture = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
+spark-png = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 napi = { version = "2", default-features = false, features = ["napi4"] }

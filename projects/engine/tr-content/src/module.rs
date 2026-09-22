@@ -1,7 +1,7 @@
 //! 内容模块：vanilla 与 mod 走同一注册入口。
 //!
 //! 玩法定义由实现 [`ContentModule`] 的代码在启动时写入 [`ContentRegistry`]。
-//! 仓库不携带从正版安装导出的表文件。素材只存逻辑键，运行时再从用户安装解析。
+//! 仓库不携带从用户安装导出的表文件。素材只存逻辑键，运行时再从用户安装解析。
 
 use std::collections::HashMap;
 
@@ -108,7 +108,7 @@ pub fn tile_sets_from_registry(registry: &ContentRegistry) -> TileSets {
     sets
 }
 
-/// 按原版类型 id 登记一种物块。
+/// 按类型 id 登记一种物块。
 pub struct TileRegistration<'a> {
     registry: &'a mut ContentRegistry,
     id: u32,

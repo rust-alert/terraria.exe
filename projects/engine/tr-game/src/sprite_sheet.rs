@@ -2,7 +2,7 @@
 //!
 //! 绘制侧只消费本模块给出的帧 UV、单元尺寸与锚点，不再按 NPC 类型硬猜布局。
 
-use spark_core::Rect;
+use spark_types::Rect;
 use spark_renderer::TextureId;
 
 use tr_world::screen_len;

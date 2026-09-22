@@ -359,7 +359,7 @@ impl TerrariaState {
                 ) {
                     if player.inv.try_take(ItemId::GEL, 1) {
                         if let Some(chest) = world.chest_at(cx, cy) {
-                            *chest.entry(ItemId::GEL).or_insert(0) += 1;
+ *chest.entry(ItemId::GEL).or_insert(0) += 1;
                             tracing::info!(cx, cy, "demo chest deposit");
                         }
                     }

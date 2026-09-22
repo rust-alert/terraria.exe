@@ -11,13 +11,13 @@ pub mod fluid;
 pub mod housing;
 /// 光照数据。
 pub mod lightmap;
-/// 正版 `.plr` 读取。
+/// `.plr` 读取。
 pub mod plr;
 /// 物块帧选择。
 pub mod tile_frame;
 /// 自然树帧写入。
 pub mod tree_frame;
-/// 正版 `.wld` 解析。
+/// `.wld` 解析。
 pub mod wld;
 /// `.wld` 领域转换。
 pub mod wld_load;

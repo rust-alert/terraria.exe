@@ -1,19 +1,19 @@
 //! 内容索引与启动。
 //!
-//! 正版安装只提供 XNB。夹具方块表不是正版编号，禁止用夹具 ID 去打开 `Tiles_N.xnb`。
+//! 用户安装只提供 XNB。夹具方块表不是公开编号，禁止用夹具 ID 去打开 `Tiles_N.xnb`。
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use spark_image::PixelImage;
 use tr_types::{BlockId, ItemId, WallId};
 
+use crate::rgba::RgbaImage;
 use crate::xnb::{RgbaTexture, decode_texture_file};
 
-/// 原版 mod 加载状态字面量。当前实现只允许这个值。
+/// 模组加载状态字面量。当前实现只允许这个值。
 pub const MOD_LOAD_STATUS: &str = "unsupported";
 
-/// 原版 mod 加载。现在没有实现，禁止用脚本或自建内容包代替。
+/// 模组加载。现在没有实现，禁止用脚本或自建内容包代替。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModLoad {
     Unsupported,
@@ -27,7 +27,7 @@ impl ModLoad {
     }
 }
 
-/// 原版 mod 加载入口。直接返回 [`ModLoad::Unsupported`]。
+/// 模组加载入口。直接返回 [`ModLoad::Unsupported`]。
 pub fn load_original_mods(_install: &Path) -> ModLoad {
     ModLoad::Unsupported
 }
@@ -46,7 +46,7 @@ pub struct ImageIndex {
 pub fn index_images(images: &Path) -> Result<ImageIndex, String> {
     if !images.is_dir() {
         return Err(format!(
-            "未找到贴图目录：{}。必须是正版安装里的 Content/Images。",
+            "未找到贴图目录：{}。必须是用户安装里的 Content/Images。",
             images.display()
         ));
     }
@@ -93,20 +93,20 @@ fn decode_proof(index: &ImageIndex) -> Result<Vec<RgbaTexture>, String> {
     let tiles = index
         .tiles
         .get(&0)
-        .ok_or("缺少 Tiles_0.xnb。无法证明正版贴图可读。")?;
+        .ok_or("缺少 Tiles_0.xnb。无法证明安装贴图可读。")?;
     let item_id = index
         .items
         .keys()
         .copied()
         .min()
-        .ok_or("缺少 Item_N.xnb。无法证明正版物品贴图可读。")?;
+        .ok_or("缺少 Item_N.xnb。无法证明安装物品贴图可读。")?;
     let item = &index.items[&item_id];
     let player = index
         .players
         .iter()
         .find(|p| p.file_name().and_then(|s| s.to_str()) == Some("Player_0_0.xnb"))
         .or_else(|| index.players.first())
-        .ok_or("缺少 Player_*.xnb。无法证明正版玩家条带可读。")?;
+        .ok_or("缺少 Player_*.xnb。无法证明安装玩家条带可读。")?;
 
     let mut out = Vec::with_capacity(3);
     for path in [tiles, item, player] {
@@ -150,7 +150,7 @@ fn log_pixel_grid(tex: &RgbaTexture) {
     );
 }
 
-/// 启动内容。解码证明贴图失败则返回错误，不退回程序化色块冒充正版素材。
+/// 启动内容。解码证明贴图失败则返回错误，不退回程序化色块冒充安装贴图。
 pub fn boot_content(install: &Path) -> Result<ContentAssets, String> {
     let images = install.join("Content").join("Images");
     let index = index_images(&images)?;
@@ -165,7 +165,7 @@ pub fn boot_content(install: &Path) -> Result<ContentAssets, String> {
         walls = index.walls.len(),
         npcs = index.npcs.len(),
         players = index.players.len(),
-        "已索引正版 XNB"
+        "已索引安装 XNB"
     );
     let status = load_original_mods(install);
     tracing::info!(
@@ -189,29 +189,48 @@ pub fn boot_content(install: &Path) -> Result<ContentAssets, String> {
     }
     let mut assets = ContentAssets::empty();
     assets.install_root = Some(install.to_path_buf());
+    assets.install_version = crate::install::read_product_version(install);
+    if let Some(v) = assets.install_version.as_deref() {
+        tracing::info!(version = v, "已读取安装产品版本");
+    } else {
+        tracing::warn!("未能从 changelog / 可执行文件读取产品版本");
+    }
     assets.boot_frames = proof;
     assets.tile_sheets = index.tiles;
     assets.item_sheets = index.items;
     assets.wall_sheets = index.walls;
     assets.npc_sheets = index.npcs;
     assets.player_sheets = index.players;
-    let backdrop = images.join("Background_0.xnb");
-    if backdrop.is_file() {
-        assets.forest_background = Some(backdrop);
+    // Background_0 是竖向天空色带（约 48×1400），不是远景层。
+    let sky_strip = images.join("Background_0.xnb");
+    if sky_strip.is_file() {
+        assets.forest_background = Some(sky_strip);
     }
+    // 标题菜单分层远景：远山 / 中景丘 / 近景林带。
     for (field, name) in [
+        (&mut assets.title_bg_far, "Background_7.xnb"),
+        (&mut assets.title_bg_mid, "Background_26.xnb"),
+        (&mut assets.title_bg_near, "Background_10.xnb"),
+        (&mut assets.title_bg_ground, "Background_20.xnb"),
         (&mut assets.hud_heart, "Heart.xnb"),
         (&mut assets.hud_mana, "Mana.xnb"),
         (&mut assets.hud_inv_back, "Inventory_Back.xnb"),
         (&mut assets.title_logo, "Logo.xnb"),
         (&mut assets.title_sun, "Sun.xnb"),
         (&mut assets.title_moon, "Moon_0.xnb"),
+        (&mut assets.title_tree_tops, "Tree_Tops_0.xnb"),
     ] {
         let p = images.join(name);
         if p.is_file() {
-            *field = Some(p);
+ *field = Some(p);
         } else {
             tracing::warn!(name, "缺少 HUD/标题铬件贴图");
+        }
+    }
+    for i in 1..=8u32 {
+        let p = images.join(format!("Cloud_{i}.xnb"));
+        if p.is_file() {
+            assets.title_clouds.push(p);
         }
     }
     let cursor = images.join("UI").join("Cursor_0.xnb");
@@ -223,7 +242,7 @@ pub fn boot_content(install: &Path) -> Result<ContentAssets, String> {
     Ok(assets)
 }
 
-/// 已解析的贴图。PNG 字段留给夹具，正版对照在 [`ContentAssets::boot_frames`]。
+/// 已解析的贴图。PNG 字段留给夹具，对照在 [`ContentAssets::boot_frames`]。
 #[derive(Debug, Default, Clone)]
 pub struct ContentAssets {
     pub block_side: HashMap<BlockId, PathBuf>,
@@ -238,7 +257,7 @@ pub struct ContentAssets {
     pub sky_hills_forest: Option<PathBuf>,
     pub sky_hills_desert: Option<PathBuf>,
     pub sky_hills_tundra: Option<PathBuf>,
-    /// 启动时解码的少数正版贴图。不按夹具 ID 绑定。
+    /// 启动时解码的少数安装贴图。不按夹具 ID 绑定。
     pub boot_frames: Vec<RgbaTexture>,
     /// `Tiles_{id}.xnb` 路径。键是文件名编号，不是夹具方块 ID。
     pub tile_sheets: HashMap<u32, PathBuf>,
@@ -250,24 +269,38 @@ pub struct ContentAssets {
     pub npc_sheets: HashMap<u32, PathBuf>,
     /// `Player_*.xnb` 路径。
     pub player_sheets: Vec<PathBuf>,
-    /// 森林远景。正版 `Background_0.xnb`。
+    /// 天空色带。`Background_0.xnb`（竖条，非远景层）。
     pub forest_background: Option<PathBuf>,
-    /// 生命心。正版 `Heart.xnb`。
+    /// 标题远山。`Background_7.xnb`。
+    pub title_bg_far: Option<PathBuf>,
+    /// 标题中景丘。`Background_26.xnb`。
+    pub title_bg_mid: Option<PathBuf>,
+    /// 标题近景林带。`Background_10.xnb`。
+    pub title_bg_near: Option<PathBuf>,
+    /// 标题地表丘。`Background_20.xnb`。
+    pub title_bg_ground: Option<PathBuf>,
+    /// 标题云朵。`Cloud_N.xnb`。
+    pub title_clouds: Vec<PathBuf>,
+    /// 标题前景树冠条带。`Tree_Tops_0.xnb`。
+    pub title_tree_tops: Option<PathBuf>,
+    /// 生命心。`Heart.xnb`。
     pub hud_heart: Option<PathBuf>,
-    /// 魔力星。正版 `Mana.xnb`。
+    /// 魔力星。`Mana.xnb`。
     pub hud_mana: Option<PathBuf>,
-    /// 快捷栏 / 背包槽底。正版 `Inventory_Back.xnb`。
+    /// 快捷栏 / 背包槽底。`Inventory_Back.xnb`。
     pub hud_inv_back: Option<PathBuf>,
-    /// 标题 Logo。正版 `Logo.xnb`。
+    /// 标题 Logo。`Logo.xnb`。
     pub title_logo: Option<PathBuf>,
-    /// 标题天体。正版 `Sun.xnb`。
+    /// 标题天体。`Sun.xnb`。
     pub title_sun: Option<PathBuf>,
-    /// 标题天体兜底。正版 `Moon_0.xnb`。
+    /// 月相条带。`Moon_0.xnb`（竖排多帧，绘制时只取一帧）。
     pub title_moon: Option<PathBuf>,
-    /// 菜单指针。正版 `UI/Cursor_0.xnb`。
+    /// 菜单指针。`UI/Cursor_0.xnb`。
     pub title_cursor: Option<PathBuf>,
-    /// 正版安装根（音效等相对路径）。
+    /// 安装根（音效等相对路径）。
     pub install_root: Option<PathBuf>,
+    /// 安装产品版本（如 `1.4.5.8`），来自 changelog / 可执行文件。
+    pub install_version: Option<String>,
 }
 
 impl ContentAssets {
@@ -275,9 +308,9 @@ impl ContentAssets {
         Self::default()
     }
 
-    /// 读取 PNG。正版安装没有 PNG。正版贴图走 XNB，不经过这里。
+    /// 读取 PNG。用户安装没有 PNG。安装贴图走 XNB，不经过这里。
     pub fn load_rgba(path: &Path) -> Option<(u32, u32, Vec<u8>)> {
-        let img = PixelImage::load(path).ok()?;
+        let img = RgbaImage::load_png(path).ok()?;
         Some((img.width(), img.height(), img.into_rgba()))
     }
 }

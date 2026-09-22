@@ -3,7 +3,7 @@
 
 use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
 
-use spark_core::{Rect, Vec2};
+use spark_types::{Rect, Vec2};
 use spark_input::{Key, MouseBtn};
 use spark_renderer::FrameCtx;
 
@@ -29,9 +29,6 @@ impl TerrariaState {
             } else if self.play.chest_open.is_some() {
                 self.play.chest_open = None;
                 self.flush_cursor_to_inv();
-                if self.play.bag_open {
-                    // 关箱后保留背包，再按 Esc 关背包。
-                }
             } else if self.play.map_open {
                 self.play.map_open = false;
             } else if self.play.craft_open {
@@ -42,25 +39,9 @@ impl TerrariaState {
             } else if self.play.cursor_stack.is_some() {
                 self.flush_cursor_to_inv();
             } else {
-                // Esc：先开背包；背包已关则暂停。
-                self.toggle_bag();
-                if !self.play.bag_open {
-                    // toggle 关上了说明之前是开的；此处不会走到。
-                } else {
-                    // 刚打开背包。
-                    return;
-                }
-            }
-            // 若上述分支都关完且背包仍关：进入暂停。
-            if !self.play.shop_open
-                && self.play.chest_open.is_none()
-                && !self.play.map_open
-                && !self.play.craft_open
-                && !self.play.bag_open
-                && self.play.cursor_stack.is_none()
-            {
-                // 从「全关」按 Esc 应开背包；若 toggle 已开则上面已 return。
-                // 若从关面板落到全关，不再立刻暂停。
+                // 无面板：Esc → 暂停（背包用 I）。
+                self.ui.screen = Screen::Pause;
+                self.game_ui.mark_dirty();
             }
             return;
         }
@@ -486,7 +467,7 @@ fn try_rest(
     if night <= 0.35 {
         return ("白日无法入睡，入夜再按 E 休息。".into(), false);
     }
-    *day_t = 45.0;
+ *day_t = 45.0;
     player.refill_vitals();
     player.iframes = 1.0;
     if near_bed {
@@ -529,11 +510,11 @@ fn apply_primary(
             if msg.starts_with("食用") {
                 sfx::pickup(bank, audio);
             }
-            *toast = Some(msg);
+ *toast = Some(msg);
         }
         PrimaryOutcome::Teleport(msg) => {
             sfx::pickup(bank, audio);
-            *toast = Some(msg);
+ *toast = Some(msg);
         }
         PrimaryOutcome::Place { msg, tx, ty } => {
             if msg != "太远了"
@@ -550,21 +531,21 @@ fn apply_primary(
                     0.4,
                 );
             }
-            *toast = Some(format!("放置 {msg}"));
+ *toast = Some(format!("放置 {msg}"));
         }
         PrimaryOutcome::Dig { msg, tx, ty } => {
             cue_dig_fx(bank, audio, dust, tx, ty, &msg);
-            *toast = Some(msg);
+ *toast = Some(msg);
         }
         PrimaryOutcome::Melee(msg) => {
             sfx::melee_hit(bank, audio);
-            *toast = Some(msg);
+ *toast = Some(msg);
         }
         PrimaryOutcome::Ranged(msg) => {
             if msg.contains('−') || msg.contains("远程") || msg.contains("魔力") {
                 sfx::melee_hit(bank, audio);
             }
-            *toast = Some(msg);
+ *toast = Some(msg);
         }
     }
 }

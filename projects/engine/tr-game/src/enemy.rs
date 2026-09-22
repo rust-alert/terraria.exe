@@ -3,7 +3,7 @@
 
 use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
 
-use spark_core::{Color, Rect};
+use spark_types::{Color, Rect};
 use spark_renderer::DrawList;
 use tr_types::{DamageHit, ItemId, ResistProfile, resolve_damage};
 
@@ -89,7 +89,7 @@ impl EnemyKind {
         }
     }
 
-    /// Classic 接触伤（待正版回放复核）。
+    /// Classic 接触伤（待行为回放复核）。
     fn touch_damage(self) -> f32 {
         match self {
             Self::BlueSlime => 7.0,
@@ -298,7 +298,7 @@ impl Enemy {
     }
 
     fn draw_hp_bar(&self, draw: &mut DrawList, sx: f32, sy: f32, bw: f32) {
-        // 正版仅在受伤后短暂显示；不常驻血条。
+        // 通常仅在受伤后短暂显示；不常驻血条。
         if self.hurt_cd <= 0.0 {
             return;
         }

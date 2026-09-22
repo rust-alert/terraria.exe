@@ -430,7 +430,7 @@ impl ItemQueries for ItemId {
     }
 }
 
-/// 正版 `Item.netID` → 已认识或已登记的物品。
+/// `Item.netID` → 已认识或已登记的物品。
 pub fn item_from_net_id(net_id: i32) -> Option<ItemId> {
     if net_id <= 0 {
         return None;

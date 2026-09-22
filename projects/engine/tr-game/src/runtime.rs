@@ -1,28 +1,21 @@
-//! 用 Spark [`EcsHost2d`] 启动 Terraria。
+//! Terraria 插件：只向 Spark [`SparkApp`] 登记系统和绘制。
 //!
-//! 本模块不实现主循环、窗口泵或 GPU 提交。只注册资源、仿真系统与绘制回退。
+//! 不实现 `GameHost`，不持有主循环。
 
-use spark_ecs::{Schedule, World};
-use spark_engine::{AppExit, EcsHost2d, FrameSnapshot};
-use spark_input::Key;
+use spark_ecs::World;
+use spark_engine::{AppExit, FrameSnapshot, SparkApp, SparkPlugin};
 use spark_renderer::{DrawList, FrameCtx};
-
-use tr_assets::content_boot::ContentAssets;
 
 use crate::resources::{Screen, TerrariaState};
 
-/// 组装 Spark 2D ECS 宿主。
-pub fn build_host(assets: ContentAssets) -> EcsHost2d {
-    let mut world = World::new();
-    let mut state = TerrariaState::new();
-    state.content_assets = assets;
-    world.resources.insert(state);
-    world.resources.insert(AppExit::default());
+/// Terraria 玩法与绘制登记。资源由调用方在 `build` 前写入。
+pub struct TerrariaPlugin;
 
-    let mut schedule = Schedule::new();
-    schedule.add_fn("terraria_update", terraria_update);
-
-    EcsHost2d::new(world, schedule).with_draw_fallback(terraria_draw)
+impl SparkPlugin for TerrariaPlugin {
+    fn build(&self, app: &mut SparkApp) {
+        app.add_system("terraria_update", terraria_update);
+        app.add_render_fn("terraria_draw", terraria_draw);
+    }
 }
 
 fn terraria_update(world: &mut World) {
@@ -51,17 +44,26 @@ fn terraria_update(world: &mut World) {
         state.ui.title_t += frame.dt;
     }
     match state.ui.screen {
-        Screen::Title => state.ui_title(frame.input),
-        Screen::CharacterSelect => state.ui_character_select(frame.input),
-        Screen::CharacterCreate => state.ui_character_create(frame.input),
-        Screen::WorldSelect => state.ui_world_select(frame.input),
-        Screen::WorldCreate => state.ui_world_create(frame.input),
-        Screen::Playing => state.update_playing(&frame),
-        Screen::Pause => {
-            if frame.input.key_pressed(Key::Escape) {
-                state.ui.screen = Screen::Playing;
-            }
-            state.ui_pause(frame.input);
+        Screen::Title
+        | Screen::CharacterSelect
+        | Screen::CharacterCreate
+        | Screen::WorldSelect
+        | Screen::WorldCreate
+        | Screen::Pause => {
+            let mut game_ui = std::mem::take(&mut state.game_ui);
+            game_ui.tick_menu(&mut state, frame.input, frame.dt);
+            state.game_ui = game_ui;
+        }
+        Screen::Playing => {
+            state.update_playing(&frame);
+            let toast = state.ui.toast.clone();
+            let toast_t = state.ui.toast_t;
+            let sw = state.view.screen_w;
+            let sh = state.view.screen_h;
+            let mut hud_ui = std::mem::take(&mut state.hud_ui);
+            hud_ui.sync(sw, sh, &toast, toast_t);
+            hud_ui.tick(frame.input, frame.dt, sw, sh);
+            state.hud_ui = hud_ui;
         }
     }
 
@@ -73,45 +75,21 @@ fn terraria_update(world: &mut World) {
     world.resources.insert(state);
 }
 
-fn terraria_draw(world: &mut World, draw: &mut DrawList) {
+fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: &mut DrawList) {
     let Some(mut state) = world.resources.remove::<TerrariaState>() else {
         return;
     };
     match state.ui.screen {
-        Screen::Title => {
+        Screen::Title
+        | Screen::CharacterSelect
+        | Screen::CharacterCreate
+        | Screen::WorldSelect
+        | Screen::WorldCreate => {
             state
                 .render
                 .title_chrome
                 .ensure(draw, &state.content_assets);
-            state.paint_title(draw);
-        }
-        Screen::CharacterSelect => {
-            state
-                .render
-                .title_chrome
-                .ensure(draw, &state.content_assets);
-            state.paint_character_select(draw);
-        }
-        Screen::CharacterCreate => {
-            state
-                .render
-                .title_chrome
-                .ensure(draw, &state.content_assets);
-            state.paint_character_create(draw);
-        }
-        Screen::WorldSelect => {
-            state
-                .render
-                .title_chrome
-                .ensure(draw, &state.content_assets);
-            state.paint_world_select(draw);
-        }
-        Screen::WorldCreate => {
-            state
-                .render
-                .title_chrome
-                .ensure(draw, &state.content_assets);
-            state.paint_world_create(draw);
+            state.paint_menu_screen(draw);
         }
         Screen::Playing => {
             state.render.icon_atlas.ensure(draw, &state.content_assets);
@@ -135,6 +113,9 @@ fn terraria_draw(world: &mut World, draw: &mut DrawList) {
             state.draw_world(draw);
             draw.begin_hud();
             state.paint_hud(draw);
+            let mut hud_ui = std::mem::take(&mut state.hud_ui);
+            hud_ui.paint(draw);
+            state.hud_ui = hud_ui;
             if state.ui.debug_hud {
                 state.paint_boot_frames(draw);
             }
@@ -160,7 +141,7 @@ fn terraria_draw(world: &mut World, draw: &mut DrawList) {
             draw.begin_world();
             state.draw_world(draw);
             draw.begin_hud();
-            state.paint_pause(draw);
+            state.paint_menu_screen(draw);
             if state.ui.debug_hud {
                 state.paint_boot_frames(draw);
             }

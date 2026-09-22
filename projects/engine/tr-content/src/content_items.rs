@@ -1,4 +1,4 @@
-//! 当前会用物品的登记。数值身份与正版 ItemID 对齐，贴图文件号即该编号。
+//! 当前会用物品的登记。数值身份与ItemID 对齐，贴图文件号即该编号。
 
 use tr_types::{BlockId, DamageType, ItemId, WallId, WeaponKind, WeaponStats};
 
@@ -344,7 +344,7 @@ impl ContentModule for BootstrapItems {
     }
 }
 
-/// 正版墙类型登记。
+/// 墙类型登记。
 pub struct VanillaWalls;
 
 impl ContentModule for VanillaWalls {

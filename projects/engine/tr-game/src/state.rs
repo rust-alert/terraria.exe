@@ -16,7 +16,7 @@ impl TerrariaState {
     pub fn boot_demo(&mut self) {
         self.ui.demo = true;
         if let Err(e) = self.session.ensure_demo_defaults() {
-            tracing::error!(%e, "demo 无法从正版存档选角/选世界");
+            tracing::error!(%e, "demo 无法从用户存档选角/选世界");
             self.set_toast(e);
             return;
         }
@@ -58,7 +58,7 @@ impl TerrariaState {
             Ok(v) => v,
             Err(e) => {
                 self.set_toast(format!("读取世界失败：{e}"));
-                tracing::error!(error = %e, path = %wld_path.display(), "正版 .wld 读入失败");
+                tracing::error!(error = %e, path = %wld_path.display(), ".wld 读入失败");
                 return;
             }
         };
@@ -153,7 +153,7 @@ impl TerrariaState {
             format!("已载入 {} 名城镇 NPC", self.play.town_npcs.len())
         };
         self.set_toast(format!(
-            "{char_name} · {world_name}（{}×{}）。{npc_hint}。Esc 开背包。",
+            "{char_name} · {world_name}（{}×{}）。{npc_hint}。I 开背包 · Esc 暂停。",
             self.play.world.as_ref().map(|w| w.width()).unwrap_or(0),
             self.play.world.as_ref().map(|w| w.height()).unwrap_or(0),
         ));

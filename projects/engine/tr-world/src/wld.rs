@@ -184,9 +184,9 @@ pub struct WldProperties {
     pub ground_level: f64,
     /// 岩石层高。
     pub rock_level: f64,
-    /// 当前时刻（正版 `Main.time`，约 `0..=54000`）。
+    /// 当前时刻（`Main.time`，约 `0..=54000`）。
     pub time: f64,
-    /// 是否白天（正版 `Main.dayTime`）。
+    /// 是否白天（`Main.dayTime`）。
     pub day_time: bool,
     /// 是否猩红（否则为腐化侧）。
     pub crimson: bool,
@@ -360,7 +360,7 @@ fn read_bit_flags(r: &mut Rd<'_>) -> Result<Vec<bool>, WldError> {
         } else {
             mask <<= 1;
         }
-        *flag = data & mask == mask;
+ *flag = data & mask == mask;
     }
     Ok(out)
 }
@@ -640,7 +640,7 @@ pub fn read_tiles(
 /// 箱子段一格物品。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WldChestItem {
-    /// 正版 `Item.netID`。
+    /// `Item.netID`。
     pub net_id: i32,
     /// 堆叠。
     pub stack: i16,
@@ -732,11 +732,11 @@ pub fn read_signs(bytes: &[u8], version: u32) -> Result<Vec<WldSign>, WldError> 
 /// `.wld` 城镇 NPC（NPC 段）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct WldTownNpc {
-    /// 正版 `NPCID` / `netID`。
+    /// `NPCID` / `netID`。
     pub net_id: i32,
     /// 显示名。
     pub name: String,
-    /// 世界像素坐标（命中盒左上，与正版一致）。
+    /// 世界像素坐标（命中盒左上，与一致）。
     pub x: f32,
     /// 世界像素 Y。
     pub y: f32,
@@ -806,7 +806,7 @@ pub fn read_town_npcs(bytes: &[u8], version: u32) -> Result<Vec<WldTownNpc>, Wld
     Ok(out)
 }
 
-/// 把正版 `time` / `dayTime` 映到玩法 `day_t`（`0..180` 循环）。
+/// 把安装 `time` / `dayTime` 映到玩法 `day_t`（`0..180` 循环）。
 pub fn day_t_from_wld(time: f64, day_time: bool) -> f32 {
     let t = (time / 54_000.0).clamp(0.0, 1.0) as f32;
     if day_time {

@@ -7,8 +7,8 @@ use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
 use std::collections::HashMap;
 use std::path::Path;
 
-use spark_core::{Color, Rect};
-use spark_image::PixelImage;
+use spark_types::{Color, Rect};
+use tr_assets::RgbaImage;
 use spark_renderer::{DrawList, TextureId};
 use tr_types::{BlockId, WallId};
 
@@ -215,7 +215,7 @@ impl TileAtlas {
             tracing::warn!(file = file_id, "Content 方块图集解码失败");
             return false;
         };
-        let Ok(image) = PixelImage::from_rgba8(tex.width, tex.height, tex.rgba) else {
+        let Ok(image) = RgbaImage::from_rgba8(tex.width, tex.height, tex.rgba) else {
             return false;
         };
         let w = image.width();
@@ -275,7 +275,7 @@ impl TileAtlas {
             tracing::warn!(file = file_id, "Content 墙图集解码失败");
             return false;
         };
-        let Ok(image) = PixelImage::from_rgba8(tex.width, tex.height, tex.rgba) else {
+        let Ok(image) = RgbaImage::from_rgba8(tex.width, tex.height, tex.rgba) else {
             return false;
         };
         let w = image.width();
@@ -315,7 +315,7 @@ impl TileAtlas {
         Some(TileView { tex, uv })
     }
 
-    /// 按已写入邻接帧从正版图集采样。帧缺失或越界则返回 `None`（由绘制侧刷品红标错）。
+    /// 按已写入邻接帧从图集采样。帧缺失或越界则返回 `None`（由绘制侧刷品红标错）。
     pub fn block_framed(&self, world: &World, tx: i32, ty: i32) -> Option<TileView> {
         let id = world.get(tx, ty);
         if let Some(meta) = self.sheets.get(&id.0) {
@@ -354,7 +354,7 @@ impl TileAtlas {
         Some(TileView { tex, uv: FULL_UV })
     }
 
-    /// 按已写入邻接帧从正版墙图集采样。帧缺失或越界则返回 `None`。
+    /// 按已写入邻接帧从墙图集采样。帧缺失或越界则返回 `None`。
     pub fn wall_framed(&self, world: &World, tx: i32, ty: i32) -> Option<TileView> {
         let id = world.get_wall(tx, ty);
         if id == WallId::NONE {
@@ -414,7 +414,7 @@ fn sheet_stride(w: u32, h: u32) -> Option<u32> {
     if w < CELL || h < CELL {
         return None;
     }
-    // 正版 Tiles_N：画面 16，格间常留 2px（步长 18）。边长不必整除步长。
+    // Tiles_N：画面 16，格间常留 2px（步长 18）。边长不必整除步长。
     if w >= STRIDE && h >= STRIDE {
         Some(STRIDE)
     } else {
@@ -422,7 +422,7 @@ fn sheet_stride(w: u32, h: u32) -> Option<u32> {
     }
 }
 
-fn best_cell_uv(image: &PixelImage, grass: bool) -> Option<Rect> {
+fn best_cell_uv(image: &RgbaImage, grass: bool) -> Option<Rect> {
     let w = image.width();
     let h = image.height();
     let stride = sheet_stride(w, h)?;
@@ -446,14 +446,14 @@ fn best_cell_uv(image: &PixelImage, grass: bool) -> Option<Rect> {
     }
     if let Some((x0, y0)) = best {
         let sprite =
-            spark_image::Sprite::new(Rect::new(x0 as f32, y0 as f32, cell as f32, cell as f32));
-        return sprite.uv(image).ok();
+            spark_texture::Sprite::new(Rect::new(x0 as f32, y0 as f32, cell as f32, cell as f32));
+        return sprite.uv(image.width(), image.height()).ok();
     }
-    // 评分没命中也取左上 16×16：正版家具图集第一帧就在原点。
+    // 评分没命中也取左上 16×16：家具图集第一帧就在原点。
     tr_world::frame_to_uv(0, 0, w, h)
 }
 
-fn score_cell(image: &PixelImage, x0: u32, y0: u32, cell: u32, grass: bool) -> Option<i32> {
+fn score_cell(image: &RgbaImage, x0: u32, y0: u32, cell: u32, grass: bool) -> Option<i32> {
     let mut opaque = 0i32;
     let mut edge = 0i32;
     let mut samples = 0i32;
@@ -927,11 +927,11 @@ fn pixel_for(id: BlockId, x: u32, y: u32) -> Color {
 mod tests {
     use super::{best_cell_uv, sheet_stride};
     use tr_world::{CELL, STRIDE};
-    use spark_image::PixelImage;
+    use tr_assets::RgbaImage;
 
     #[test]
     fn stride_does_not_require_even_sheet_edges() {
-        // 正版火把 / 熔炉一类：边长往往不能被 18 整除，但仍应按 18 步切。
+        // 火把 / 熔炉一类：边长往往不能被 18 整除，但仍应按 18 步切。
         assert_eq!(sheet_stride(132, 528), Some(STRIDE));
         assert_eq!(sheet_stride(54, 456), Some(STRIDE));
         assert_eq!(sheet_stride(2048, 40), Some(STRIDE));
@@ -954,7 +954,7 @@ mod tests {
                 rgba[i + 3] = 255;
             }
         }
-        let image = PixelImage::from_rgba8(w, h, rgba).expect("rgba");
+        let image = RgbaImage::from_rgba8(w, h, rgba).expect("rgba");
         let uv = best_cell_uv(&image, false).expect("应切出第一格");
         assert!((uv.x - 0.0).abs() < 1e-5);
         assert!((uv.y - 0.0).abs() < 1e-5);

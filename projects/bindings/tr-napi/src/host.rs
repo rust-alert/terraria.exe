@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use spark_core::Vec2;
+use spark_types::Vec2;
 
 use tr_game::{
     EmulateOptions, extract_content, run_emulate, unpack_content, validate_original_install,
@@ -69,7 +69,7 @@ impl TerrariaJsHost {
         )
     }
 
-    /// 把 `Texture2D` 写成 PNG。PNG 编码走 `spark-image`。
+    /// 把 `Texture2D` 写成 PNG。编码走 `spark-png`（经 `tr_assets::RgbaImage`）。
     pub fn extract(&self, path: &str, out: &str, only: &[String]) -> Result<String, String> {
         validate_original_install(PathBuf::from(path).as_path())?;
         extract_content(

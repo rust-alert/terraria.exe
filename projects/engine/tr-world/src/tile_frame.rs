@@ -1,12 +1,12 @@
 //! 地形 / 墙邻接分帧：把公开的 TerraFirma base-zone 规则写成持久 `frameX` / `frameY`。
 //!
-//! 正版 `Tiles_N` 画面 16、步长 18。规则来源：https://seancode.com/terrafirma/uvs.html
+//! `Tiles_N` 画面 16、步长 18。规则来源：https://seancode.com/terrafirma/uvs.html
 //! （与 TerraFirma `uvRules`、TEdit `BlendRules` base 区一致）。绘制只消费已写入的帧。
 
 
 use tr_content::queries::{BlockQueries, ItemQueries, WallQueries};
 
-use spark_core::Rect;
+use spark_types::Rect;
 use tr_content::{try_content, try_tile_sets};
 use tr_types::{BlockId, WallId};
 
@@ -16,7 +16,7 @@ use crate::world::World;
 pub const STRIDE: u32 = 18;
 /// 方块一格画面边长。
 pub const CELL: u32 = 16;
-/// 墙图集画面边长（正版 Wall_* 为 32，步长 36）。
+/// 墙图集画面边长（Wall_* 为 32，步长 36）。
 pub const WALL_CELL: u32 = 32;
 /// 墙图集像素步长。
 pub const WALL_STRIDE: u32 = 36;

@@ -3,7 +3,7 @@
 
 use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
 
-use spark_core::{Color, Rect};
+use spark_types::{Color, Rect};
 use spark_renderer::DrawList;
 use tr_types::{DamageHit, DamageType, ItemId, WeaponKind, WeaponStats};
 

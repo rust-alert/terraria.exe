@@ -9,6 +9,9 @@ target/
 # 本机把 Spark git 依赖覆盖成 path。模板见 `.cargo/config.toml.example`。
 .cargo/config.toml
 
+# 本机编译占位（例如临时 stub 依赖）
+_compile_stubs/
+
 # Node
 node_modules/
 dist/

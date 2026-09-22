@@ -1,4 +1,4 @@
-//! 从正版 `.wld` 读入玩法世界（不做程序化生成）。
+//! 从安装 `.wld` 读入玩法世界（不做程序化生成）。
 //!
 //! 按文件原始尺寸分配 [`World`] 网格。邻接帧只在出生点附近与镜头视口惰性
 //! `stamp_region`，禁止进档时全图扫帧（大世界会卡死主线程）。
@@ -130,7 +130,7 @@ fn load_world_from_wld_bytes(
                             if let Some(id) = ItemId::from_net_id(it.net_id) {
                                 let n = it.stack.max(0) as u32;
                                 if n > 0 {
-                                    *map.entry(id).or_insert(0) += n;
+ *map.entry(id).or_insert(0) += n;
                                 }
                             }
                         }
@@ -220,7 +220,7 @@ fn load_world_from_wld_bytes(
         chests = chest_n,
         signs = sign_n,
         town_npcs = town_npcs.len(),
-        "已从正版 .wld 载入全图（视口惰性分帧）"
+        "已从安装 .wld 载入全图（视口惰性分帧）"
     );
     Ok(LoadedWld {
         world,
@@ -240,7 +240,7 @@ fn apply_cell(world: &mut World, x: i32, y: i32, cell: WldCell, frame_important:
     }
 
     if cell.inactive {
-        // 执行器关闭：当空气，仍可保留墙。
+    // 执行器关闭：当空气，仍可保留墙。
     } else if let Some(ty) = cell.tile_type {
         let id = BlockId(u32::from(ty));
         world.set_raw(x, y, id);

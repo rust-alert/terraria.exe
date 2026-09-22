@@ -2,9 +2,9 @@
 /**
  * 产品入口：
  *
- *   terraria emulate --path <Terraria 安装根>
- *   terraria unpack  --path <安装根> --out <目录> [--only <子串>]
- *   terraria extract --path <安装根> --out <目录> [--only <子串>]
+ * terraria emulate --path <Terraria 安装根>
+ * terraria unpack --path <安装根> --out <目录> [--only <子串>]
+ * terraria extract --path <安装根> --out <目录> [--only <子串>]
  *
  * 窗口只由 emulate 打开。unpack / extract 不把文件写进本仓库。
  */

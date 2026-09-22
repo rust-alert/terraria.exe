@@ -284,7 +284,7 @@ impl World {
         self.frames.remove(&(x, y));
         self.shapes.remove(&(x, y));
         if id != BlockId::WATER {
-            // 非水格清掉液量占位。
+        // 非水格清掉液量占位。
         }
         if id == BlockId::AIR {
             self.fluid[idx] = FluidLevel::SOURCE;
@@ -581,7 +581,7 @@ impl World {
             let Some(left) = self.grow_t.get_mut(&key) else {
                 continue;
             };
-            *left -= dt;
+ *left -= dt;
             if *left <= 0.0 {
                 matured.push(key);
             }
@@ -1621,16 +1621,16 @@ mod tests {
         assert!(!BlockId::TREE.solid());
         assert_eq!(BlockId::TREE.drop_item(), Some(ItemId::WOOD));
         assert!(BlockId::WOOD.blocks_motion());
-        assert_eq!(BlockId::TREES.0, 5, "须对齐正版 TileID.Trees");
-        assert_eq!(BlockId::DIRT.0, 0, "须对齐正版 TileID.Dirt");
-        assert_eq!(BlockId::WOOD.0, 30, "须对齐正版 TileID.WoodBlock");
+        assert_eq!(BlockId::TREES.0, 5, "须与 TileID.Trees");
+        assert_eq!(BlockId::DIRT.0, 0, "须与 TileID.Dirt");
+        assert_eq!(BlockId::WOOD.0, 30, "须与 TileID.WoodBlock");
         assert_eq!(BlockId::AIR.0, u32::MAX, "空气不是类型 0");
         assert!(BlockId::TREES.is_tree());
         assert_eq!(BlockId::from_fixture_id(1), BlockId::DIRT);
         assert_eq!(BlockId::from_fixture_id(0), BlockId::AIR);
         assert_eq!(BlockId::from_fixture_id(6), BlockId::WOOD);
-        assert_eq!(ItemId::DIRT.0, 2, "须对齐正版 ItemID.DirtBlock");
-        assert_eq!(ItemId::WOOD.0, 9, "须对齐正版 ItemID.Wood");
+        assert_eq!(ItemId::DIRT.0, 2, "须与 ItemID.DirtBlock");
+        assert_eq!(ItemId::WOOD.0, 9, "须与 ItemID.Wood");
         assert_eq!(ItemId::from_fixture_id(1), ItemId::DIRT);
         assert_eq!(ItemId::from_fixture_id(6), ItemId::WOOD);
         assert_eq!(ItemId::from_fixture_id(9), ItemId::SAPLING);
@@ -1649,7 +1649,7 @@ mod tests {
         assert_eq!(
             tr_types::NpcId::BLUE_SLIME.texture_file(),
             Some(1),
-            "须对齐正版 NPCID.BlueSlime 贴图号"
+            "须与 NPCID.BlueSlime 贴图号"
         );
         assert_eq!(tr_types::NpcId::GUIDE.texture_file(), Some(22));
         assert_eq!(tr_types::NpcId::GUIDE.label(), "向导");
