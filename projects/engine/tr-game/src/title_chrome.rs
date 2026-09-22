@@ -315,52 +315,64 @@ impl TitleChrome {
     }
 
     fn paint_mountain_layer(&self, draw: &mut DrawList, sw: f32, sh: f32, t: f32) {
-        let drift_far = (t * 2.5).sin() * 8.0;
-        let drift_mid = (t * 3.2).sin() * 14.0;
-        // 远山略高、略靠上；中景更贴地。
-        paint_bottom_layer(
+        let drift_far = (t * 2.5).sin() * 10.0;
+        let drift_mid = (t * 3.2).sin() * 16.0;
+        // 远→近：铺满屏宽、保持纹理高宽比、底边锚定；远景略缩小并上抬。
+        paint_cover_bottom(
             draw,
             self.bg_far,
             sw,
             sh,
-            0.55,
-            0.18,
-            drift_far,
-            Color::rgba(1.0, 1.0, 1.0, 1.0),
+            CoverBottom {
+                width_mul: 1.02,
+                scale_mul: 0.92,
+                lift_frac: 0.10,
+                drift_x: drift_far,
+                tint: Color::rgba(1.0, 1.0, 1.0, 1.0),
+            },
         );
-        paint_bottom_layer(
+        paint_cover_bottom(
             draw,
             self.bg_mid,
             sw,
             sh,
-            0.42,
-            0.08,
-            drift_mid,
-            Color::rgba(1.0, 1.0, 1.0, 1.0),
+            CoverBottom {
+                width_mul: 1.06,
+                scale_mul: 0.98,
+                lift_frac: 0.03,
+                drift_x: drift_mid,
+                tint: Color::rgba(1.0, 1.0, 1.0, 1.0),
+            },
         );
     }
 
     fn paint_forest_layer(&self, draw: &mut DrawList, sw: f32, sh: f32, t: f32) {
-        let drift_near = (t * 4.0).sin() * 18.0;
-        paint_bottom_layer(
+        let drift_near = (t * 4.0).sin() * 20.0;
+        paint_cover_bottom(
             draw,
             self.bg_near,
             sw,
             sh,
-            0.48,
-            0.0,
-            drift_near,
-            Color::rgba(1.0, 1.0, 1.0, 1.0),
+            CoverBottom {
+                width_mul: 1.10,
+                scale_mul: 1.0,
+                lift_frac: 0.0,
+                drift_x: drift_near,
+                tint: Color::rgba(1.0, 1.0, 1.0, 1.0),
+            },
         );
-        paint_bottom_layer(
+        paint_cover_bottom(
             draw,
             self.bg_ground,
             sw,
             sh,
-            0.28,
-            0.0,
-            drift_near * 0.5,
-            Color::rgba(1.0, 1.0, 1.0, 1.0),
+            CoverBottom {
+                width_mul: 1.12,
+                scale_mul: 1.0,
+                lift_frac: 0.0,
+                drift_x: drift_near * 0.45,
+                tint: Color::rgba(1.0, 1.0, 1.0, 1.0),
+            },
         );
     }
 
@@ -499,33 +511,44 @@ impl TitleChrome {
     }
 }
 
-fn paint_bottom_layer(
+/// 远景层铺盖参数：相对屏宽定缩放，底边锚定，可选上抬与视差。
+struct CoverBottom {
+    /// 目标覆盖宽度 = `sw * width_mul`（≥1 保证铺满并略超出以便漂移）。
+    width_mul: f32,
+    /// 在覆盖缩放上再乘一层（远景 < 1，近景 ≈ 1）。
+    scale_mul: f32,
+    /// 底边上抬占屏高比例（远景抬高露出更多天空）。
+    lift_frac: f32,
+    drift_x: f32,
+    tint: Color,
+}
+
+/// 按纹理宽高比铺盖屏宽并底锚；过窄则横向平铺。
+fn paint_cover_bottom(
     draw: &mut DrawList,
     layer: Option<Tex>,
     sw: f32,
     sh: f32,
-    height_frac: f32,
-    bottom_frac: f32,
-    drift: f32,
-    tint: Color,
+    p: CoverBottom,
 ) {
     let Some(tex) = layer else {
         return;
     };
-    let dest_h = sh * height_frac;
-    let aspect = tex.w as f32 / (tex.h as f32).max(1.0);
-    let mut dest_w = dest_h * aspect;
-    if dest_w < sw * 1.08 {
-        dest_w = sw * 1.08;
-    }
-    let x = (sw - dest_w) * 0.5 + drift;
-    let y = sh - dest_h - sh * bottom_frac;
+    let tw = (tex.w as f32).max(1.0);
+    let th = (tex.h as f32).max(1.0);
+    let scale = (sw * p.width_mul.max(1.0) / tw) * p.scale_mul.max(0.01);
+    let dest_w = tw * scale;
+    let dest_h = th * scale;
+    let lift = sh * p.lift_frac.max(0.0);
+    let y = sh - dest_h - lift;
+    let x0 = (sw - dest_w) * 0.5 + p.drift_x;
+    // 至少铺一屏；漂移时左右各多画一块防露边。
     for ox in [-dest_w, 0.0, dest_w] {
         draw.tex_rect(
             tex.id,
-            Rect::new(x + ox, y, dest_w, dest_h),
+            Rect::new(x0 + ox, y, dest_w, dest_h),
             Rect::new(0.0, 0.0, 1.0, 1.0),
-            tint,
+            p.tint,
         );
     }
 }
