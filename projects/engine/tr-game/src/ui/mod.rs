@@ -74,6 +74,10 @@ impl GameUi {
                 h = h.wrapping_mul(31).wrapping_add(b as u64);
             }
         }
+        // 语言标签变化时重挂标题文案。
+        for b in state.content_assets.locale.language.bytes() {
+            h = h.wrapping_mul(31).wrapping_add(b as u64);
+        }
         h
     }
 
