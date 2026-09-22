@@ -180,6 +180,8 @@ fn build_select_shell(
     let top = logo_top_pad(state.view.screen_w, state.view.screen_h);
     let list_h = (state.view.screen_h - top - 150.0).clamp(320.0, 560.0);
     let list_w = (state.view.screen_w * 0.58).clamp(620.0, 820.0);
+    let back = title_label(state, "UI.Back", "Back");
+    let new_lbl = title_label(state, "UI.New", "New");
 
     // 版本号 / toast 由 `TitleChrome` 绘制，不进 retained 树。
     column()
@@ -209,15 +211,21 @@ fn build_select_shell(
             list_h,
             list_children,
         ))
-        .child(menu_footer_btns(UiCommand::action(ACT_BACK), new_cmd))
+        .child(menu_footer_btns(
+            &back,
+            &new_lbl,
+            UiCommand::action(ACT_BACK),
+            new_cmd,
+        ))
 }
 
 fn build_character_select(state: &TerrariaState) -> WidgetBuilder {
     let mut list_children: Vec<WidgetBuilder> = Vec::new();
     if state.session.characters.is_empty() {
+        // 原版空列表无文案；保留短英文回退提示。
         list_children.push(
             label_widget()
-                .text("没有玩家存档。请先用 Terraria 创建角色")
+                .text("No characters found")
                 .style(Style {
                     foreground: Some(Color::rgb(0.7, 0.78, 0.9)),
                     font_size: Some(16.0),
@@ -225,8 +233,7 @@ fn build_character_select(state: &TerrariaState) -> WidgetBuilder {
                 }),
         );
     } else {
-        let n = state.session.characters.len().min(8);
-        for i in 0..n {
+        for i in 0..state.session.characters.len() {
             list_children.push(character_row_from_state(state, i));
         }
     }
@@ -234,7 +241,7 @@ fn build_character_select(state: &TerrariaState) -> WidgetBuilder {
     build_select_shell(
         state,
         "character-select",
-        "选择玩家",
+        &title_label(state, "UI.SelectPlayer", "Select Player"),
         "player-list",
         list_children,
         UiCommand::action(ACT_NEW_CHARACTER),
@@ -246,7 +253,7 @@ fn build_world_select(state: &TerrariaState) -> WidgetBuilder {
     if state.session.worlds.is_empty() {
         list_children.push(
             label_widget()
-                .text("没有世界存档。请先用 Terraria 创建世界")
+                .text("No worlds found")
                 .style(Style {
                     foreground: Some(Color::rgb(0.7, 0.78, 0.9)),
                     font_size: Some(16.0),
@@ -254,8 +261,7 @@ fn build_world_select(state: &TerrariaState) -> WidgetBuilder {
                 }),
         );
     } else {
-        let n = state.session.worlds.len().min(8);
-        for i in 0..n {
+        for i in 0..state.session.worlds.len() {
             list_children.push(world_row_from_state(state, i));
         }
     }
@@ -263,7 +269,7 @@ fn build_world_select(state: &TerrariaState) -> WidgetBuilder {
     build_select_shell(
         state,
         "world-select",
-        "选择世界",
+        &title_label(state, "UI.SelectWorld", "Select World"),
         "world-list",
         list_children,
         UiCommand::action(ACT_NEW_WORLD),

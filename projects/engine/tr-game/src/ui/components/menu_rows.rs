@@ -8,6 +8,7 @@ use spark_widget::{
 
 use crate::session::{SessionCharacter, SessionWorld};
 use crate::ui::hud_textures::{asset_heart, asset_mana};
+use tr_assets::InstallLocale;
 
 use super::chrome::{
     MENU_DIVIDER, MENU_ICON, MENU_NAME, MENU_PANEL_BORDER, MENU_TEXT, bordered_card,
@@ -15,6 +16,18 @@ use super::chrome::{
 use super::cmds::{
     ACT_CHAR_CLOUD, ACT_CHAR_DELETE, ACT_CHAR_FAV, ACT_CHAR_PLAY, ACT_WORLD_PLAY,
 };
+
+fn loc<'a>(locale: &'a InstallLocale, key: &str, fallback: &'a str) -> &'a str {
+    locale.get_or(key, fallback)
+}
+
+fn format0(template: &str, arg0: &str) -> String {
+    if template.contains("{0}") {
+        template.replacen("{0}", arg0, 1)
+    } else {
+        format!("{template} {arg0}")
+    }
+}
 
 /// 小图标按钮（播放 / 收藏 / 云 / 删除等）：无底板，浅蓝字，贴近原版小按钮。
 pub fn icon_btn(label: &str, cmd: UiCommand) -> WidgetBuilder {
@@ -225,8 +238,18 @@ fn stat_chip(icon: WidgetBuilder, text: String, fg: Color) -> WidgetBuilder {
 }
 
 /// 角色列表一行。
-pub fn character_row(ch: &SessionCharacter, index: usize, _selected: bool) -> WidgetBuilder {
+pub fn character_row(
+    ch: &SessionCharacter,
+    index: usize,
+    selected: bool,
+    locale: &InstallLocale,
+) -> WidgetBuilder {
     let play = UiCommand::action_with(ACT_CHAR_PLAY, index as u64);
+    let row_bg = if selected {
+        Color::rgba(0.18, 0.24, 0.42, 0.35)
+    } else {
+        Color::rgba(0.0, 0.0, 0.0, 0.0)
+    };
 
     let portrait_col = column()
         .layout(LayoutSpec {
@@ -270,6 +293,10 @@ pub fn character_row(ch: &SessionCharacter, index: usize, _selected: bool) -> Wi
         );
 
     if let Some(sum) = ch.summary.as_ref() {
+        let diff = match sum.difficulty_locale_key() {
+            Some(k) => loc(locale, k, sum.difficulty_fallback()).to_string(),
+            None => sum.difficulty_fallback().to_string(),
+        };
         mid = mid.child(
             row()
                 .layout(LayoutSpec {
@@ -280,17 +307,17 @@ pub fn character_row(ch: &SessionCharacter, index: usize, _selected: bool) -> Wi
                 })
                 .child(stat_chip(
                     heart_icon(),
-                    format!("{}生命", sum.max_life),
+                    format!("{}", sum.max_life),
                     Color::rgb(0.95, 0.45, 0.45),
                 ))
                 .child(stat_chip(
                     mana_icon(),
-                    format!("{}魔力", sum.max_mana),
+                    format!("{}", sum.max_mana),
                     Color::rgb(0.45, 0.72, 1.0),
                 ))
                 .child(
                     label_widget()
-                        .text(sum.difficulty_label().to_string())
+                        .text(diff)
                         .style(Style {
                             foreground: Some(mode_color(sum.difficulty)),
                             font_size: Some(14.0),
@@ -310,7 +337,7 @@ pub fn character_row(ch: &SessionCharacter, index: usize, _selected: bool) -> Wi
     } else {
         mid = mid.child(
             label_widget()
-                .text("无法读取存档摘要")
+                .text("Unable to read character")
                 .style(Style {
                     foreground: Some(Color::rgb(0.75, 0.55, 0.45)),
                     font_size: Some(13.0),
@@ -350,7 +377,7 @@ pub fn character_row(ch: &SessionCharacter, index: usize, _selected: bool) -> Wi
             panel()
                 .on_click(play)
                 .style(Style {
-                    background: Some(Color::rgba(0.0, 0.0, 0.0, 0.0)),
+                    background: Some(row_bg),
                     corner_radius: Some(0.0),
                     ..Style::default()
                 })
@@ -365,7 +392,12 @@ pub fn character_row(ch: &SessionCharacter, index: usize, _selected: bool) -> Wi
 }
 
 /// 世界列表一行（独立描边卡片）。
-pub fn world_row(w: &SessionWorld, index: usize, _selected: bool) -> WidgetBuilder {
+pub fn world_row(
+    w: &SessionWorld,
+    index: usize,
+    selected: bool,
+    locale: &InstallLocale,
+) -> WidgetBuilder {
     let play = UiCommand::action_with(ACT_WORLD_PLAY, index as u64);
     let crimson = w.summary.as_ref().is_some_and(|s| s.crimson);
     let favorite = w.summary.as_ref().is_some_and(|s| s.favorite);
@@ -389,7 +421,11 @@ pub fn world_row(w: &SessionWorld, index: usize, _selected: bool) -> WidgetBuild
                     label_widget()
                         .text(w.name.clone())
                         .style(Style {
-                            foreground: Some(MENU_NAME),
+                            foreground: Some(if selected {
+                                Color::rgb(1.0, 0.92, 0.35)
+                            } else {
+                                MENU_NAME
+                            }),
                             font_size: Some(20.0),
                             ..Style::default()
                         }),
@@ -406,6 +442,25 @@ pub fn world_row(w: &SessionWorld, index: usize, _selected: bool) -> WidgetBuild
         );
 
     if let Some(sum) = w.summary.as_ref() {
+        let mode = match sum.game_mode_locale_key() {
+            Some(k) => loc(locale, k, sum.game_mode_fallback()).to_string(),
+            None => sum.game_mode_fallback().to_string(),
+        };
+        let size_word = loc(locale, sum.size_locale_key(), sum.size_fallback());
+        let size = format0(
+            loc(locale, "UI.WorldSizeFormat", "{0} World"),
+            size_word,
+        );
+        let created = match sum.created_ymd() {
+            Some((y, m, d)) => format0(
+                loc(locale, "UI.WorldCreatedFormat", "Created: {0}"),
+                &format!("{y}/{m}/{d}"),
+            ),
+            None => format0(
+                loc(locale, "UI.WorldCreatedFormat", "Created: {0}"),
+                "?",
+            ),
+        };
         info = info.child(
             row()
                 .layout(LayoutSpec {
@@ -416,7 +471,7 @@ pub fn world_row(w: &SessionWorld, index: usize, _selected: bool) -> WidgetBuild
                 })
                 .child(
                     label_widget()
-                        .text(sum.game_mode_label().to_string())
+                        .text(mode)
                         .style(Style {
                             foreground: Some(world_mode_color(sum.game_mode)),
                             font_size: Some(14.0),
@@ -425,7 +480,7 @@ pub fn world_row(w: &SessionWorld, index: usize, _selected: bool) -> WidgetBuild
                 )
                 .child(
                     label_widget()
-                        .text(sum.size_label().to_string())
+                        .text(size)
                         .style(Style {
                             foreground: Some(MENU_TEXT),
                             font_size: Some(14.0),
@@ -434,7 +489,7 @@ pub fn world_row(w: &SessionWorld, index: usize, _selected: bool) -> WidgetBuild
                 )
                 .child(
                     label_widget()
-                        .text(sum.created_label())
+                        .text(created)
                         .style(Style {
                             foreground: Some(MENU_TEXT),
                             font_size: Some(14.0),
@@ -445,7 +500,7 @@ pub fn world_row(w: &SessionWorld, index: usize, _selected: bool) -> WidgetBuild
     } else {
         info = info.child(
             label_widget()
-                .text("无法读取世界摘要")
+                .text("Unable to read world")
                 .style(Style {
                     foreground: Some(Color::rgb(0.75, 0.55, 0.45)),
                     font_size: Some(13.0),
@@ -511,12 +566,12 @@ pub fn world_row(w: &SessionWorld, index: usize, _selected: bool) -> WidgetBuild
 pub fn character_row_from_state(state: &crate::resources::TerrariaState, index: usize) -> WidgetBuilder {
     let ch = &state.session.characters[index];
     let selected = state.session.selected_character == Some(index);
-    character_row(ch, index, selected)
+    character_row(ch, index, selected, &state.content_assets.locale)
 }
 
 /// 从 `TerrariaState` 构建世界行。
 pub fn world_row_from_state(state: &crate::resources::TerrariaState, index: usize) -> WidgetBuilder {
     let w = &state.session.worlds[index];
     let selected = state.session.selected_world == Some(index);
-    world_row(w, index, selected)
+    world_row(w, index, selected, &state.content_assets.locale)
 }

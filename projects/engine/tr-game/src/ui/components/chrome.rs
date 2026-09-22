@@ -242,7 +242,12 @@ pub fn logo_top_pad(sw: f32, sh: f32) -> f32 {
 }
 
 /// 底部「返回 / 新建」一行。
-pub fn menu_footer_btns(back: UiCommand, new_cmd: UiCommand) -> WidgetBuilder {
+pub fn menu_footer_btns(
+    back_label: &str,
+    new_label: &str,
+    back: UiCommand,
+    new_cmd: UiCommand,
+) -> WidgetBuilder {
     row()
         .key("menu-footer-btns")
         .layout(LayoutSpec {
@@ -255,6 +260,6 @@ pub fn menu_footer_btns(back: UiCommand, new_cmd: UiCommand) -> WidgetBuilder {
             },
             ..LayoutSpec::horizontal()
         })
-        .child(chrome_btn("返回", back).key("menu-back"))
-        .child(chrome_btn("新建", new_cmd).key("menu-new"))
+        .child(chrome_btn(back_label, back).key("menu-back"))
+        .child(chrome_btn(new_label, new_cmd).key("menu-new"))
 }
