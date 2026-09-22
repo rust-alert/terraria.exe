@@ -2,7 +2,8 @@
 
 use spark_types::{Color, Rect};
 use spark_widget::{
-    Layout, LayoutSpec, Size, Style, WidgetBuilder, WidgetId, WidgetTree, label_widget, panel,
+    LayoutSpec, Style, WidgetBuilder, WidgetId, WidgetTree, label_widget, panel, set_absolute_bounds,
+    set_absolute_offset, set_absolute_rect, set_background, set_text, set_visible,
 };
 
 use crate::palette::{
@@ -73,12 +74,7 @@ impl BagPanel {
                 background: Some(HUD_PANEL),
                 ..Style::default()
             })
-            .layout(LayoutSpec {
-                kind: Layout::Absolute,
-                width: Size::Px(640.0),
-                height: Size::Px(360.0),
-                ..LayoutSpec::default()
-            })
+            .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 640.0, 360.0))
             .child(
                 panel()
                     .key("edge")
@@ -86,12 +82,7 @@ impl BagPanel {
                         background: Some(HUD_PANEL_EDGE),
                         ..Style::default()
                     })
-                    .layout(LayoutSpec {
-                        kind: Layout::Absolute,
-                        width: Size::Fill,
-                        height: Size::Px(2.0),
-                        ..LayoutSpec::default()
-                    }),
+                    .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 640.0, 2.0)),
             )
             .child(section_label("title", "物品栏", HUD_TEXT_MAIN, 18.0))
             .child(section_label("subtitle", "", HUD_TEXT_DIM, 12.0))
@@ -107,12 +98,7 @@ impl BagPanel {
                         background: Some(Color::rgb(0.16, 0.28, 0.22)),
                         ..Style::default()
                     })
-                    .layout(LayoutSpec {
-                        kind: Layout::Absolute,
-                        width: Size::Px(48.0),
-                        height: Size::Px(28.0),
-                        ..LayoutSpec::default()
-                    }),
+                    .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 48.0, 28.0)),
             )
             .child(section_label("house-label", "住房", HUD_TEXT_MAIN, 11.0));
 
@@ -125,12 +111,7 @@ impl BagPanel {
                             background: Some(HUD_HOTBAR_IDLE),
                             ..Style::default()
                         })
-                        .layout(LayoutSpec {
-                            kind: Layout::Absolute,
-                            width: Size::Px(200.0),
-                            height: Size::Px(28.0),
-                            ..LayoutSpec::default()
-                        }),
+                        .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 200.0, 28.0)),
                 )
                 .child(section_label(format!("craft-lb-{i}"), "", HUD_TEXT_MAIN, 11.0));
         }
@@ -194,20 +175,15 @@ impl BagPanel {
 
     pub fn sync(&self, tree: &mut WidgetTree, snap: &BagPanelSnap<'_>) {
         if !snap.open {
-            hide(tree, self.root);
+            set_visible(tree, self.root, false);
             return;
         }
 
         let bag_n = snap.bag_n.min(BAG_SLOT_CAP);
         let box_r = inv_panel_rect(snap.screen_w, snap.screen_h, bag_n, snap.chest_open);
         place_panel(tree, self.root, box_r, true);
-        if let Some(n) = tree.node_mut(self.edge) {
-            n.state.visible = true;
-            n.layout.offset_x = 0.0;
-            n.layout.offset_y = 0.0;
-            n.layout.width = Size::Px(box_r.w);
-            n.layout.height = Size::Px(2.0);
-        }
+        set_visible(tree, self.edge, true);
+        set_absolute_bounds(tree, self.edge, 0.0, 0.0, box_r.w, 2.0);
 
         place_label(tree, self.title, 12.0, 12.0, true, Some("物品栏"));
         place_label(tree, self.subtitle, 90.0, 16.0, true, Some(snap.subtitle));
@@ -229,14 +205,9 @@ impl BagPanel {
                 } else {
                     Color::rgb(0.18, 0.14, 0.14)
                 };
-                if let Some(n) = tree.node_mut(row.bg) {
-                    n.state.visible = true;
-                    n.style.background = Some(bg);
-                    n.layout.offset_x = local.x;
-                    n.layout.offset_y = local.y;
-                    n.layout.width = Size::Px(local.w);
-                    n.layout.height = Size::Px(local.h);
-                }
+                set_visible(tree, row.bg, true);
+                set_background(tree, row.bg, Some(bg));
+                set_absolute_bounds(tree, row.bg, local.x, local.y, local.w, local.h);
                 place_label(
                     tree,
                     row.label,
@@ -246,8 +217,8 @@ impl BagPanel {
                     Some(text.as_str()),
                 );
             } else {
-                hide(tree, row.bg);
-                hide(tree, row.label);
+                set_visible(tree, row.bg, false);
+                set_visible(tree, row.label, false);
             }
         }
 
@@ -273,7 +244,7 @@ impl BagPanel {
                 }
             }
         } else {
-            hide(tree, self.chest_header);
+            set_visible(tree, self.chest_header, false);
             for s in &self.chest_slots {
                 s.sync(tree, 0.0, 0.0, 40.0, false, None);
             }
@@ -340,13 +311,8 @@ impl BagPanel {
             snap.accessory.as_ref(),
         );
 
-        if let Some(n) = tree.node_mut(self.house_btn) {
-            n.state.visible = true;
-            n.layout.offset_x = hq_l.x;
-            n.layout.offset_y = hq_l.y;
-            n.layout.width = Size::Px(hq_l.w);
-            n.layout.height = Size::Px(hq_l.h);
-        }
+        set_visible(tree, self.house_btn, true);
+        set_absolute_bounds(tree, self.house_btn, hq_l.x, hq_l.y, hq_l.w, hq_l.h);
         place_label(
             tree,
             self.house_label,
@@ -402,22 +368,13 @@ fn section_label(
             font_size: Some(size),
             ..Style::default()
         })
-        .layout(LayoutSpec {
-            kind: Layout::Absolute,
-            ..LayoutSpec::default()
-        })
+        .layout(LayoutSpec::absolute_at(0.0, 0.0))
 }
 
 fn place_panel(tree: &mut WidgetTree, id: WidgetId, r: Rect, visible: bool) {
-    if let Some(n) = tree.node_mut(id) {
-        n.state.visible = visible;
-        if visible {
-            n.layout.kind = Layout::Absolute;
-            n.layout.offset_x = r.x;
-            n.layout.offset_y = r.y;
-            n.layout.width = Size::Px(r.w);
-            n.layout.height = Size::Px(r.h);
-        }
+    set_visible(tree, id, visible);
+    if visible {
+        set_absolute_rect(tree, id, r);
     }
 }
 
@@ -429,21 +386,11 @@ fn place_label(
     visible: bool,
     text: Option<&str>,
 ) {
-    if let Some(n) = tree.node_mut(id) {
-        n.state.visible = visible;
-        if visible {
-            n.layout.kind = Layout::Absolute;
-            n.layout.offset_x = x;
-            n.layout.offset_y = y;
-            if let Some(t) = text {
-                n.content.text = Some(t.to_string());
-            }
+    set_visible(tree, id, visible);
+    if visible {
+        set_absolute_offset(tree, id, x, y);
+        if let Some(t) = text {
+            set_text(tree, id, t);
         }
-    }
-}
-
-fn hide(tree: &mut WidgetTree, id: WidgetId) {
-    if let Some(n) = tree.node_mut(id) {
-        n.state.visible = false;
     }
 }
