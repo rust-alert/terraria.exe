@@ -3,7 +3,7 @@
 use spark_types::Color;
 use spark_widget::{
     Align, Justify, Layout, LayoutSpec, Size, Style, UiCommand, WidgetBuilder, button_widget,
-    label_widget, panel, row, scroll_view,
+    label_widget, menu_button, panel, row, scroll_view,
 };
 
 /// 原版菜单面板填充（半透明深蓝）。
@@ -28,22 +28,7 @@ pub const BADGE_H: f32 = 34.0;
 
 /// 标题透明文字按钮（hover / focus 金黄由 `spark-widget` 伪态处理）。
 pub fn text_btn(label: &str, cmd: UiCommand, font: f32, fg: Color) -> WidgetBuilder {
-    button_widget()
-        .text(label.to_string())
-        .on_click(cmd)
-        .style(Style {
-            // 透明底：触发文字按钮伪态（金黄 hover）。
-            background: Some(Color::rgba(0.0, 0.0, 0.0, 0.0)),
-            foreground: Some(fg),
-            font_size: Some(font),
-            corner_radius: Some(0.0),
-            ..Style::default()
-        })
-        .layout(LayoutSpec {
-            width: Size::Px(320.0),
-            height: Size::Px(font + 14.0),
-            ..LayoutSpec::default()
-        })
+    menu_button(label, font, fg).on_click(cmd)
 }
 
 /// 带描边的实心 chrome 按钮（返回 / 新建）。
