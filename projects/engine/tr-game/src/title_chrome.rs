@@ -457,12 +457,23 @@ impl TitleChrome {
         );
     }
 
+    /// Logo 目标矩形（与菜单顶栏留白共用）。
+    pub fn logo_rect(&self, sw: f32, sh: f32) -> Rect {
+        let aspect = self
+            .logo
+            .map(|t| (t.h as f32).max(1.0) / (t.w as f32).max(1.0))
+            .unwrap_or(142.0 / 486.0);
+        // 原版偏上居中：略宽于旧 0.38，避免菜单顶到 Logo。
+        let dest_w = (sw * 0.42).clamp(280.0, 520.0);
+        let dest_h = dest_w * aspect;
+        let x = (sw - dest_w) * 0.5;
+        let y = sh * 0.05;
+        Rect::new(x, y, dest_w, dest_h)
+    }
+
     /// 居中绘制 Logo，带绿色外发光。
     pub fn paint_logo(&self, draw: &mut DrawList, sw: f32, sh: f32) {
-        let dest_w = (sw * 0.38).clamp(260.0, 480.0);
-        let dest_h = dest_w * (142.0 / 486.0);
-        let x = (sw - dest_w) * 0.5;
-        let y = sh * 0.06;
+        let r = self.logo_rect(sw, sh);
         if let Some(logo) = self.logo {
             let glow = Color::rgba(0.20, 0.95, 0.32, 0.45);
             for (ox, oy) in [
@@ -475,14 +486,14 @@ impl TitleChrome {
             ] {
                 draw.tex_rect(
                     logo.id,
-                    Rect::new(x + ox, y + oy, dest_w, dest_h),
+                    Rect::new(r.x + ox, r.y + oy, r.w, r.h),
                     Rect::new(0.0, 0.0, 1.0, 1.0),
                     glow,
                 );
             }
             draw.tex_rect(
                 logo.id,
-                Rect::new(x, y, dest_w, dest_h),
+                r,
                 Rect::new(0.0, 0.0, 1.0, 1.0),
                 Color::rgba(1.0, 1.0, 1.0, 1.0),
             );
@@ -491,10 +502,29 @@ impl TitleChrome {
             let size = 56.0;
             let tw = estimate_text_w(label, size);
             let tx = (sw - tw) * 0.5;
-            let ty = y + dest_h * 0.25;
+            let ty = r.y + r.h * 0.25;
             draw.text(tx + 2.0, ty + 2.0, size, Color::rgba(0.2, 0.85, 0.3, 0.8), label);
             draw.text(tx, ty, size, Color::rgb(0.85, 0.9, 0.75), label);
         }
+    }
+
+    /// 标题 Footer：左下角安装版本（原版同位置语义）。
+    pub fn paint_footer(&self, draw: &mut DrawList, sw: f32, sh: f32, version: Option<&str>) {
+        let _ = sw;
+        let Some(ver) = version.filter(|s| !s.is_empty()) else {
+            return;
+        };
+        let label = format!("v{ver}");
+        let size = 14.0;
+        let x = 14.0;
+        let y = sh - size - 12.0;
+        draw.text(x + 1.0, y + 1.0, size, Color::rgba(0.0, 0.0, 0.0, 0.65), &label);
+        draw.text(x, y, size, Color::rgba(0.92, 0.93, 0.95, 0.92), &label);
+    }
+
+    /// 是否应绘制自绘光标（有 Cursor 贴图时）。
+    pub fn wants_custom_cursor(&self) -> bool {
+        self.cursor.is_some()
     }
 
     /// 在指针位置绘制 Cursor_0。

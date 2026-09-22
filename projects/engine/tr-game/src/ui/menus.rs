@@ -55,6 +55,7 @@ pub fn build_menu_scene(state: &TerrariaState) -> WidgetBuilder {
 
 fn build_title(state: &TerrariaState) -> WidgetBuilder {
     let font = (state.view.screen_h * 0.038).clamp(22.0, 34.0);
+    let top = logo_top_pad(state.view.screen_w, state.view.screen_h);
     let mut items = Vec::new();
     for (label, action) in TITLE_ITEMS {
         // 原版 idle：偏灰白；hover/focus 金黄由 widget 伪态上色。
@@ -66,6 +67,7 @@ fn build_title(state: &TerrariaState) -> WidgetBuilder {
         ));
     }
 
+    // Logo 由 `TitleChrome` 绘制；菜单从 Logo 下缘起垂直居中，版本走 Footer 层。
     let mut col = column()
         .key("title-menu")
         .layout(LayoutSpec {
@@ -74,20 +76,16 @@ fn build_title(state: &TerrariaState) -> WidgetBuilder {
             align: Align::Center,
             justify: Justify::Center,
             gap: 4.0,
-            padding: spark_widget::Insets::all(24.0),
+            padding: spark_widget::Insets {
+                top,
+                left: 24.0,
+                right: 24.0,
+                bottom: 24.0,
+            },
             ..LayoutSpec::vertical()
         })
         .children(items);
 
-    if let Some(ver) = version_label(state) {
-        col = col.child(ver.layout(LayoutSpec {
-            margin: spark_widget::Insets {
-                top: 24.0,
-                ..spark_widget::Insets::default()
-            },
-            ..LayoutSpec::default()
-        }));
-    }
     if let Some(toast) = toast_label(state) {
         col = col.child(toast);
     }

@@ -30,6 +30,12 @@ impl TerrariaState {
                 if title_ok {
                     self.paint_menu_bg(draw);
                     self.render.title_chrome.paint_logo(draw, sw, sh);
+                    self.render.title_chrome.paint_footer(
+                        draw,
+                        sw,
+                        sh,
+                        self.content_assets.install_version.as_deref(),
+                    );
                 } else {
                     self.render.title_chrome.paint_diagnostic(draw, sw, sh);
                 }

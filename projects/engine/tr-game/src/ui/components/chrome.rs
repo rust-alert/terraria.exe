@@ -249,12 +249,13 @@ pub fn select_panel_with_badge(
         )
 }
 
-/// Logo 下方内容的顶部留白（与 `TitleChrome::paint_logo` 对齐）。
+/// Logo 下方内容的顶部留白（与 `TitleChrome::logo_rect` 对齐）。
 pub fn logo_top_pad(sw: f32, sh: f32) -> f32 {
-    let dest_w = (sw * 0.38).clamp(260.0, 480.0);
+    // 与 `TitleChrome::logo_rect` 默认几何一致（无纹理时的回退宽高比）。
+    let dest_w = (sw * 0.42).clamp(280.0, 520.0);
     let dest_h = dest_w * (142.0 / 486.0);
-    let y = sh * 0.06;
-    y + dest_h + 8.0
+    let y = sh * 0.05;
+    y + dest_h + 12.0
 }
 
 /// 底部「返回 / 新建」一行。
