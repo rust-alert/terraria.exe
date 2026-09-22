@@ -25,3 +25,7 @@ pub use content_boot::{
 pub use content_export::{ExportReport, extract_content, unpack_content};
 pub use locale::{InstallLocale, detect_ui_language, load_install_locale};
 pub use rgba::RgbaImage;
+pub use xnb::{
+    PcmSound, RgbaTexture, TextureFailKind, classify_texture_error, decode_sound_file,
+    decode_texture_file, decode_texture_xnb, unpack_xnb,
+};

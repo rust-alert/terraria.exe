@@ -180,6 +180,73 @@ fn decode_texture_xnb_named(bytes: &[u8], name: &str) -> Result<RgbaTexture, Str
     })
 }
 
+/// 标题 / HUD 资源失败分类（稳定字符串，供日志与诊断 UI）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextureFailKind {
+    /// 安装目录里没有该文件。
+    Missing,
+    /// 读盘失败。
+    Io,
+    /// 不是 XNB / 非 Windows / 非 v5。
+    UnsupportedHeader,
+    /// LZX 或其它压缩标记失败。
+    Decompress,
+    /// 含共享资源（当前不支持）。
+    SharedResource,
+    /// 不是独立 Texture2D。
+    NotTexture2D,
+    /// SurfaceFormat 不是 Color(0)。
+    UnsupportedSurfaceFormat,
+    /// 像素尺寸或字节长度非法。
+    InvalidPixels,
+    /// GPU 上传失败。
+    GpuUpload,
+    /// 未能归类的其它解码错误。
+    Other,
+}
+
+impl TextureFailKind {
+    /// 稳定英文标签（日志 `kind` 字段）。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Missing => "missing",
+            Self::Io => "io",
+            Self::UnsupportedHeader => "unsupported_header",
+            Self::Decompress => "decompress",
+            Self::SharedResource => "shared_resource",
+            Self::NotTexture2D => "not_texture2d",
+            Self::UnsupportedSurfaceFormat => "unsupported_surface_format",
+            Self::InvalidPixels => "invalid_pixels",
+            Self::GpuUpload => "gpu_upload",
+            Self::Other => "other",
+        }
+    }
+}
+
+/// 从 `decode_texture_*` 错误文案归类。
+pub fn classify_texture_error(msg: &str) -> TextureFailKind {
+    if msg.contains("无法读取") {
+        TextureFailKind::Io
+    } else if msg.contains("不是 XNB")
+        || msg.contains("不是 Windows XNB")
+        || msg.contains("XNB 版本不是")
+    {
+        TextureFailKind::UnsupportedHeader
+    } else if msg.contains("压缩") || msg.contains("LZX") {
+        TextureFailKind::Decompress
+    } else if msg.contains("共享资源") {
+        TextureFailKind::SharedResource
+    } else if msg.contains("不是 Texture2D") {
+        TextureFailKind::NotTexture2D
+    } else if msg.contains("SurfaceFormat") {
+        TextureFailKind::UnsupportedSurfaceFormat
+    } else if msg.contains("像素") || msg.contains("尺寸非法") || msg.contains("没有 mip") {
+        TextureFailKind::InvalidPixels
+    } else {
+        TextureFailKind::Other
+    }
+}
+
 fn decode_sound_xnb_named(bytes: &[u8], name: &str) -> Result<PcmSound, String> {
     let body = read_xnb(bytes, name)?.body;
     let mut cur = Cur { data: &body, pos: 0 };
@@ -444,6 +511,26 @@ mod tests {
     #[test]
     fn rejects_truncated_header() {
         assert!(decode_texture_xnb(b"XNB").is_err());
+    }
+
+    #[test]
+    fn classifies_texture_error_kinds() {
+        assert_eq!(
+            classify_texture_error("Logo.xnb 不是 XNB"),
+            TextureFailKind::UnsupportedHeader
+        );
+        assert_eq!(
+            classify_texture_error("Logo.xnb 的 SurfaceFormat 5 不是 Color。当前只解码未压缩的 32 位贴图"),
+            TextureFailKind::UnsupportedSurfaceFormat
+        );
+        assert_eq!(
+            classify_texture_error("Logo.xnb 含共享资源，当前只解码独立贴图"),
+            TextureFailKind::SharedResource
+        );
+        assert_eq!(
+            classify_texture_error("无法读取 Logo.xnb：Access denied"),
+            TextureFailKind::Io
+        );
     }
 
     #[test]
