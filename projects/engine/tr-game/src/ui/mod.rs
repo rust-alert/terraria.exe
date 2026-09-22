@@ -67,7 +67,7 @@ impl GameUi {
         h = h.wrapping_mul(31).wrapping_add(state.session.worlds.len() as u64);
         h = h.wrapping_mul(31).wrapping_add(state.session.selected_character.unwrap_or(usize::MAX) as u64);
         h = h.wrapping_mul(31).wrapping_add(state.session.selected_world.unwrap_or(usize::MAX) as u64);
-        h = h.wrapping_mul(31).wrapping_add(state.ui.toast_t.to_bits() as u64);
+        // 勿把 `toast_t` 浮点时间戳打进签名：每帧衰减会强制 remount，打掉 hover/focus。
         for b in state.ui.toast.bytes() {
             h = h.wrapping_mul(31).wrapping_add(b as u64);
         }
@@ -91,21 +91,14 @@ impl GameUi {
             spark_widget::column().key("playing-empty")
         };
         self.runtime.mount_scene(builder);
-        // 菜单 remount 后把焦点落到第一个可聚焦按钮，便于键盘上下/Enter。
-        if let Some(first) = spark_widget::collect_focusable(&self.runtime.tree).first().copied() {
-            self.runtime.focus.request(first);
-            for id in self.runtime.tree.ids() {
-                if let Some(node) = self.runtime.tree.node_mut(id) {
-                    node.state.focused = Some(id) == self.runtime.focus.focused;
-                }
-            }
-        }
+        // 不在 remount 时强抢焦点：否则首项常驻金黄，且与指针 hover 抢视觉。
+        // 键盘导航仍可在首次方向键 / Tab 时由 `spark-widget` 焦点系统接管。
         self.last_screen = Some(screen);
         self.last_sig = Self::content_sig(state);
         self.dirty = false;
     }
 
-    /// 菜单帧：remount → 输入 → 布局 → 消费命令。
+    /// 菜单帧：必要时 remount → layout → 输入 → 再 layout → 消费命令。
     pub fn tick_menu(&mut self, state: &mut TerrariaState, input: &Input, dt: f32) {
         let screen = state.ui.screen;
         if !Self::needs_menu(screen) {
@@ -129,6 +122,8 @@ impl GameUi {
         };
 
         self.runtime.begin_frame(&frame);
+        // remount 后矩形为空：必须先 layout 再 hit-test，否则本帧 hover/点击全空。
+        self.runtime.layout(&frame);
         self.runtime.dispatch_input(&frame);
         self.runtime.update(dt);
         self.runtime.layout(&frame);
