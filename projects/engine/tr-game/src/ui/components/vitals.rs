@@ -2,13 +2,12 @@
 
 use spark_types::{Color, Rect, Vec2};
 use spark_widget::{
-    Layout, LayoutSpec, Size, Style, UiImage, WidgetBuilder, WidgetId, WidgetTree, image_widget,
-    label_widget, panel,
+    LayoutSpec, Style, UiImage, WidgetBuilder, WidgetId, WidgetTree, image_widget, label_widget,
+    panel, set_absolute_bounds, set_absolute_offset, set_foreground, set_image, set_text, set_visible,
 };
 use tr_types::ItemId;
 
 use crate::icons::IconAtlas;
-use crate::palette::HUD_TEXT_MAIN;
 use crate::ui::hud_textures::{asset_heart, asset_item, asset_mana};
 use crate::ui::item_icon::ItemIconSnap;
 
@@ -45,21 +44,16 @@ impl VitalsChrome {
         let mut root = panel()
             .key(Self::KEY)
             .layout(LayoutSpec {
-                kind: Layout::Absolute,
-                width: Size::Fill,
-                height: Size::Fill,
+                kind: spark_widget::Layout::Absolute,
+                width: spark_widget::Size::Fill,
+                height: spark_widget::Size::Fill,
                 ..LayoutSpec::default()
             })
             .child(
                 image_widget()
                     .key("coin-icon")
                     .image(UiImage::new(asset_item(ItemId::COPPER_COIN)))
-                    .layout(LayoutSpec {
-                        kind: Layout::Absolute,
-                        width: Size::Px(18.0),
-                        height: Size::Px(18.0),
-                        ..LayoutSpec::default()
-                    }),
+                    .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 18.0, 18.0)),
             )
             .child(
                 label_widget()
@@ -70,10 +64,7 @@ impl VitalsChrome {
                         font_size: Some(13.0),
                         ..Style::default()
                     })
-                    .layout(LayoutSpec {
-                        kind: Layout::Absolute,
-                        ..LayoutSpec::default()
-                    }),
+                    .layout(LayoutSpec::absolute_at(0.0, 0.0)),
             );
 
         for i in 0..HEART_CAP {
@@ -115,9 +106,7 @@ impl VitalsChrome {
     }
 
     pub fn sync(&self, tree: &mut WidgetTree, snap: &VitalsSnap) {
-        if let Some(n) = tree.node_mut(self.root) {
-            n.state.visible = true;
-        }
+        set_visible(tree, self.root, true);
 
         let right = snap.screen_w - 16.0;
         let top = 16.0;
@@ -128,8 +117,8 @@ impl VitalsChrome {
         for i in 0..HEART_CAP {
             let idx = i as i32;
             if idx >= snap.heart_n {
-                hide(tree, self.hearts_empty[i]);
-                hide(tree, self.hearts_fill[i]);
+                set_visible(tree, self.hearts_empty[i], false);
+                set_visible(tree, self.hearts_fill[i], false);
                 continue;
             }
             let col = idx % cols;
@@ -147,8 +136,8 @@ impl VitalsChrome {
         for i in 0..STAR_CAP {
             let idx = i as i32;
             if idx >= snap.star_n {
-                hide(tree, self.stars_empty[i]);
-                hide(tree, self.stars_fill[i]);
+                set_visible(tree, self.stars_empty[i], false);
+                set_visible(tree, self.stars_fill[i], false);
                 continue;
             }
             let x = right - (idx + 1) as f32 * 22.0;
@@ -159,36 +148,29 @@ impl VitalsChrome {
         }
 
         let coin_y = mana_top + 26.0;
-        if let Some(n) = tree.node_mut(self.coin_icon) {
-            if let Some(icon) = &snap.coin_icon {
-                n.state.visible = true;
-                n.layout.kind = Layout::Absolute;
-                n.layout.offset_x = right - 120.0;
-                n.layout.offset_y = coin_y;
-                n.layout.width = Size::Px(18.0);
-                n.layout.height = Size::Px(18.0);
-                n.content.image = Some(
+        if let Some(icon) = &snap.coin_icon {
+            set_visible(tree, self.coin_icon, true);
+            set_absolute_bounds(tree, self.coin_icon, right - 120.0, coin_y, 18.0, 18.0);
+            set_image(
+                tree,
+                self.coin_icon,
+                Some(
                     UiImage::new(asset_item(icon.id))
                         .with_uv(icon.uv)
                         .with_preferred_size(Vec2::new(18.0, 18.0)),
-                );
-            } else {
-                n.state.visible = false;
-            }
+                ),
+            );
+        } else {
+            set_visible(tree, self.coin_icon, false);
         }
-        if let Some(n) = tree.node_mut(self.coin) {
-            n.state.visible = true;
-            n.layout.kind = Layout::Absolute;
-            n.layout.offset_x = right - 98.0;
-            n.layout.offset_y = coin_y + 2.0;
-            n.content.text = Some(format!("{}", snap.coins));
-            n.style.foreground = Some(Color::rgb(0.95, 0.78, 0.35));
-            let _ = HUD_TEXT_MAIN;
-        }
+        set_visible(tree, self.coin, true);
+        set_absolute_offset(tree, self.coin, right - 98.0, coin_y + 2.0);
+        set_text(tree, self.coin, format!("{}", snap.coins));
+        set_foreground(tree, self.coin, Some(Color::rgb(0.95, 0.78, 0.35)));
     }
 
     pub fn hide(&self, tree: &mut WidgetTree) {
-        hide(tree, self.root);
+        set_visible(tree, self.root, false);
     }
 }
 
@@ -241,24 +223,14 @@ fn heart_leaf(key: &str, _empty: bool) -> WidgetBuilder {
     image_widget()
         .key(key)
         .image(UiImage::new(asset_heart()))
-        .layout(LayoutSpec {
-            kind: Layout::Absolute,
-            width: Size::Px(22.0),
-            height: Size::Px(22.0),
-            ..LayoutSpec::default()
-        })
+        .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 22.0, 22.0))
 }
 
 fn star_leaf(key: &str, _empty: bool) -> WidgetBuilder {
     image_widget()
         .key(key)
         .image(UiImage::new(asset_mana()))
-        .layout(LayoutSpec {
-            kind: Layout::Absolute,
-            width: Size::Px(20.0),
-            height: Size::Px(20.0),
-            ..LayoutSpec::default()
-        })
+        .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 20.0, 20.0))
 }
 
 fn place_heart(
@@ -270,40 +242,37 @@ fn place_heart(
     fill: f32,
     empty: bool,
 ) {
-    let Some(n) = tree.node_mut(id) else {
-        return;
-    };
     if empty {
-        n.state.visible = true;
-        n.layout.kind = Layout::Absolute;
-        n.layout.offset_x = x;
-        n.layout.offset_y = y;
-        n.layout.width = Size::Px(size);
-        n.layout.height = Size::Px(size);
-        n.content.image = Some(
-            UiImage::new(asset_heart())
-                .with_uv(FULL_UV)
-                .with_tint(Color::rgba(0.35, 0.12, 0.14, 0.85))
-                .with_preferred_size(Vec2::new(size, size)),
+        set_visible(tree, id, true);
+        set_absolute_bounds(tree, id, x, y, size, size);
+        set_image(
+            tree,
+            id,
+            Some(
+                UiImage::new(asset_heart())
+                    .with_uv(FULL_UV)
+                    .with_tint(Color::rgba(0.35, 0.12, 0.14, 0.85))
+                    .with_preferred_size(Vec2::new(size, size)),
+            ),
         );
         return;
     }
     let f = fill.clamp(0.0, 1.0);
     if f <= 0.02 {
-        n.state.visible = false;
+        set_visible(tree, id, false);
         return;
     }
-    n.state.visible = true;
-    n.layout.kind = Layout::Absolute;
-    n.layout.offset_x = x;
-    n.layout.offset_y = y;
-    n.layout.width = Size::Px(size * f);
-    n.layout.height = Size::Px(size);
-    n.content.image = Some(
-        UiImage::new(asset_heart())
-            .with_uv(Rect::new(0.0, 0.0, f, 1.0))
-            .with_tint(Color::rgba(1.0, 1.0, 1.0, 1.0))
-            .with_preferred_size(Vec2::new(size * f, size)),
+    set_visible(tree, id, true);
+    set_absolute_bounds(tree, id, x, y, size * f, size);
+    set_image(
+        tree,
+        id,
+        Some(
+            UiImage::new(asset_heart())
+                .with_uv(Rect::new(0.0, 0.0, f, 1.0))
+                .with_tint(Color::rgba(1.0, 1.0, 1.0, 1.0))
+                .with_preferred_size(Vec2::new(size * f, size)),
+        ),
     );
 }
 
@@ -316,46 +285,37 @@ fn place_star(
     fill: f32,
     empty: bool,
 ) {
-    let Some(n) = tree.node_mut(id) else {
-        return;
-    };
     if empty {
-        n.state.visible = true;
-        n.layout.kind = Layout::Absolute;
-        n.layout.offset_x = x;
-        n.layout.offset_y = y;
-        n.layout.width = Size::Px(size);
-        n.layout.height = Size::Px(size);
-        n.content.image = Some(
-            UiImage::new(asset_mana())
-                .with_uv(FULL_UV)
-                .with_tint(Color::rgba(0.2, 0.25, 0.45, 0.8))
-                .with_preferred_size(Vec2::new(size, size)),
+        set_visible(tree, id, true);
+        set_absolute_bounds(tree, id, x, y, size, size);
+        set_image(
+            tree,
+            id,
+            Some(
+                UiImage::new(asset_mana())
+                    .with_uv(FULL_UV)
+                    .with_tint(Color::rgba(0.2, 0.25, 0.45, 0.8))
+                    .with_preferred_size(Vec2::new(size, size)),
+            ),
         );
         return;
     }
     let f = fill.clamp(0.0, 1.0);
     if f <= 0.02 {
-        n.state.visible = false;
+        set_visible(tree, id, false);
         return;
     }
     let a = 0.35 + 0.65 * f;
-    n.state.visible = true;
-    n.layout.kind = Layout::Absolute;
-    n.layout.offset_x = x;
-    n.layout.offset_y = y;
-    n.layout.width = Size::Px(size);
-    n.layout.height = Size::Px(size);
-    n.content.image = Some(
-        UiImage::new(asset_mana())
-            .with_uv(FULL_UV)
-            .with_tint(Color::rgba(1.0, 1.0, 1.0, a))
-            .with_preferred_size(Vec2::new(size, size)),
+    set_visible(tree, id, true);
+    set_absolute_bounds(tree, id, x, y, size, size);
+    set_image(
+        tree,
+        id,
+        Some(
+            UiImage::new(asset_mana())
+                .with_uv(FULL_UV)
+                .with_tint(Color::rgba(1.0, 1.0, 1.0, a))
+                .with_preferred_size(Vec2::new(size, size)),
+        ),
     );
-}
-
-fn hide(tree: &mut WidgetTree, id: WidgetId) {
-    if let Some(n) = tree.node_mut(id) {
-        n.state.visible = false;
-    }
 }
