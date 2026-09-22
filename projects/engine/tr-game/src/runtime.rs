@@ -2,6 +2,8 @@
 //!
 //! 不实现 `GameHost`，不持有主循环。
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use spark_ecs::World;
 use spark_engine::{AppExit, FrameSnapshot, SparkApp, SparkPlugin};
 use spark_renderer::{DrawList, FrameCtx};
@@ -130,6 +132,7 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
                 .title_chrome
                 .ensure(draw, &state.content_assets);
             state.paint_menu_screen(draw);
+            log_title_draw_once(&state, draw);
         }
         Screen::Playing => {
             state.render.icon_atlas.ensure(draw, &state.content_assets);
@@ -366,4 +369,25 @@ fn clock_hm(day_t: f32) -> (u32, u32) {
     let h = hours.floor() as u32;
     let m = ((hours - h as f32) * 60.0).floor() as u32;
     (h % 24, m % 60)
+}
+
+static TITLE_DRAW_LOGGED: AtomicBool = AtomicBool::new(false);
+
+/// 首帧标题绘制后打一次 DrawList 计数，便于对照灰屏 / 缺图。
+fn log_title_draw_once(state: &TerrariaState, draw: &DrawList) {
+    if TITLE_DRAW_LOGGED.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    tracing::info!(
+        event = "tr.title.draw_metrics",
+        screen = ?state.ui.screen,
+        healthy = state.render.title_chrome.is_healthy(),
+        uploads = draw.texture_uploads.len(),
+        world_quads = draw.quads.len(),
+        world_tex = draw.tex_quads.len(),
+        hud_quads = draw.hud_quads.len(),
+        hud_tex = draw.hud_tex_quads.len(),
+        texts = draw.texts.len(),
+        "title frame DrawList counts after ensure+paint"
+    );
 }
