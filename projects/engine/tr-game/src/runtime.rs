@@ -5,7 +5,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use spark_ecs::World;
-use spark_engine::{AppExit, FrameSnapshot, SparkApp, SparkPlugin};
+use spark_engine::{AppExit, FrameSnapshot, OsCursorVisible, SparkApp, SparkPlugin};
 use spark_renderer::{DrawList, FrameCtx};
 use tr_content::queries::ItemQueries;
 
@@ -120,6 +120,21 @@ fn terraria_update(world: &mut World) {
             exit.request();
         }
     }
+
+    // 菜单屏且具备自绘光标时隐藏 OS 指针；不 grab。
+    let custom = matches!(
+        state.ui.screen,
+        Screen::Title
+            | Screen::CharacterSelect
+            | Screen::CharacterCreate
+            | Screen::WorldSelect
+            | Screen::WorldCreate
+    ) && state.render.title_chrome.is_healthy()
+        && state.render.title_chrome.wants_custom_cursor();
+    world
+        .resources
+        .insert(OsCursorVisible(!custom));
+
     world.resources.insert(state);
 }
 
