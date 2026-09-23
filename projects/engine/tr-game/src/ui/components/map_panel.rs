@@ -1,6 +1,6 @@
 //! 世界地图面板 chrome。
 //!
-//! 地形带与出生点/玩家标记仍由 DrawList 叠绘。
+//! 地形带与出生点/玩家标记由 `paint_hud` 经 `HudCanvas` 叠到 `UiRenderBatch`。
 
 use spark_types::Color;
 use spark_widget::{

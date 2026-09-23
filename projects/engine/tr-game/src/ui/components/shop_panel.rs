@@ -1,6 +1,6 @@
 //! 商人商店面板 chrome。
 //!
-//! 商品图标仍由 DrawList 叠绘。
+//! 商品图标由 `paint_hud` 经 `HudCanvas` 叠到 `UiRenderBatch`。
 
 use spark_types::{Color, Rect};
 use spark_widget::{
