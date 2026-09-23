@@ -1,23 +1,23 @@
-//! Terraria 插件：只向 Spark [`SparkApp`] 登记系统和绘制。
+//! Terraria Rust 域插件：向 [`SparkRuntime`] 登记系统与绘制。
 //!
 //! 不实现 `GameHost`，不持有主循环。
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use spark_ecs::World;
-use spark_engine::{AppExit, FrameSnapshot, OsCursorVisible, SparkApp, SparkPlugin, UiBuffer2d};
+use spark_engine::{AppExit, FrameSnapshot, NativeGamePlugin, OsCursorVisible, RustPhase, SparkRuntime, UiBuffer2d};
 use spark_renderer::{DrawList, FrameCtx, UiRenderBatch};
 use tr_content::queries::ItemQueries;
 
 use crate::resources::{Screen, TerrariaState};
 
 /// Terraria 玩法与绘制登记。资源由调用方在 `build` 前写入。
-pub struct TerrariaPlugin;
+pub struct TerrariaNativePlugin;
 
-impl SparkPlugin for TerrariaPlugin {
-    fn build(&self, app: &mut SparkApp) {
-        app.add_system("terraria_update", terraria_update);
-        app.add_render_fn("terraria_draw", terraria_draw);
+impl NativeGamePlugin for TerrariaNativePlugin {
+    fn build(&self, runtime: &mut SparkRuntime) {
+        runtime.add_rust_system(RustPhase::Update, "terraria_update", terraria_update);
+        runtime.add_render_fn("terraria_draw", terraria_draw);
     }
 }
 

@@ -15,6 +15,7 @@
 mod aim;
 mod resources;
 mod runtime;
+mod scenes;
 mod state;
 mod container;
 mod craft;
@@ -44,14 +45,15 @@ mod weapon;
 
 use std::path::{Path, PathBuf};
 
-use spark_engine::{run_app_2d, SparkApp};
+use spark_engine::{run_runtime, SparkRuntime};
 use spark_renderer::WindowConfig;
 
 pub use tr_assets::content_boot::{MOD_LOAD_STATUS, ModLoad, load_original_mods};
 pub use tr_assets::content_export::{extract_content, unpack_content};
 
 use crate::resources::TerrariaState;
-use crate::runtime::TerrariaPlugin;
+use crate::runtime::TerrariaNativePlugin;
+use crate::scenes::register_terraria_scenes;
 
 /// `terraria emulate --path` 的运行参数。
 #[derive(Debug, Clone)]
@@ -118,18 +120,19 @@ pub fn run_emulate(opts: EmulateOptions) -> Result<(), String> {
     let assets = tr_assets::content_boot::boot_content(&opts.original_path)?;
     let mut state = TerrariaState::new();
     state.content_assets = assets;
-    let mut app = SparkApp::new();
-    app.insert_resource(state);
-    app.add_plugin(&TerrariaPlugin);
+    let mut runtime = SparkRuntime::new();
+    runtime.insert_resource(state);
+    register_terraria_scenes(&mut runtime);
+    runtime.register_native(&TerrariaNativePlugin);
 
-    run_app_2d(
+    run_runtime(
         WindowConfig {
             title: "Terraria".into(),
             width: 1280,
             height: 720,
             clear_color: [0.12, 0.05, 0.18, 1.0],
         },
-        app,
+        runtime,
     )
     .map_err(|e| e.to_string())
 }

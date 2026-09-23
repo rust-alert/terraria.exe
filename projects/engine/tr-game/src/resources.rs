@@ -1,6 +1,6 @@
 //! Terraria 运行时资源（进 `spark_ecs::World::resources`）。
 //!
-//! 宿主是 Spark [`spark_engine::SparkApp`]。这里只有游戏状态，没有主循环。
+//! 宿主是 Spark [`spark_engine::SparkRuntime`]。这里只有游戏状态，没有主循环。
 
 use spark_audio::AudioBus;
 
