@@ -19,8 +19,6 @@ pub mod id {
     pub const WORLD_CREATE: &str = "world_create";
     /// 游戏中。
     pub const PLAYING: &str = "playing";
-    /// 暂停菜单。
-    pub const PAUSE: &str = "pause";
 }
 
 fn enter(world: &mut World, screen: Screen, scene_id: &'static str) {
@@ -50,7 +48,6 @@ pub fn register_terraria_scenes(runtime: &mut SparkRuntime) {
         .scenes_mut()
         .on_enter(id::WORLD_CREATE, |w| enter(w, Screen::WorldCreate, id::WORLD_CREATE));
     runtime.scenes_mut().on_enter(id::PLAYING, |w| enter(w, Screen::Playing, id::PLAYING));
-    runtime.scenes_mut().on_enter(id::PAUSE, |w| enter(w, Screen::Pause, id::PAUSE));
 
     runtime.load_scene(id::TITLE);
     runtime.add_system(RustPhase::PreUpdate, "terraria_scene_sync", sync_scene_from_screen);
@@ -80,6 +77,5 @@ pub fn screen_to_scene_id(screen: Screen) -> &'static str {
         Screen::WorldSelect => id::WORLD_SELECT,
         Screen::WorldCreate => id::WORLD_CREATE,
         Screen::Playing => id::PLAYING,
-        Screen::Pause => id::PAUSE,
     }
 }

@@ -32,7 +32,6 @@ pub enum Screen {
     WorldSelect,
     WorldCreate,
     Playing,
-    Pause,
 }
 
 /// 界面流与进程级开关。

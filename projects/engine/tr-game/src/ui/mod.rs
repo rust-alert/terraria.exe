@@ -22,8 +22,7 @@ use crate::resources::{Screen, TerrariaState};
 use menus::build_menu_scene;
 use components::{
     ACT_BACK, ACT_CHAR_CLOUD, ACT_CHAR_DELETE, ACT_CHAR_FAV, ACT_CHAR_PLAY, ACT_CHAR_RENAME,
-    ACT_CHAR_SELECT, ACT_NEW_CHARACTER, ACT_NEW_WORLD, ACT_PAUSE_QUIT, ACT_PAUSE_RESUME,
-    ACT_TITLE_EXIT, ACT_TITLE_SINGLE, ACT_TITLE_STUBS, ACT_WORLD_CLOUD, ACT_WORLD_DELETE,
+    ACT_CHAR_SELECT, ACT_NEW_CHARACTER, ACT_NEW_WORLD, ACT_TITLE_EXIT, ACT_TITLE_SINGLE, ACT_TITLE_STUBS, ACT_WORLD_CLOUD, ACT_WORLD_DELETE,
     ACT_WORLD_FAV, ACT_WORLD_PLAY, ACT_WORLD_RENAME, ACT_WORLD_SELECT, CMD_CHAR_CLOUD,
     CMD_CHAR_DELETE, CMD_CHAR_FAV, CMD_CHAR_PLAY_BASE, CMD_WORLD_PLAY_BASE, ROOT_STUBS,
 };
@@ -349,11 +348,6 @@ fn apply_menu_keys(state: &mut TerrariaState, input: &Input) {
                 state.ui.screen = Screen::WorldSelect;
             }
         }
-        Screen::Pause => {
-            if input.key_pressed(Key::Escape) {
-                state.ui.screen = Screen::Playing;
-            }
-        }
         Screen::Playing => {}
     }
 }
@@ -477,15 +471,6 @@ fn apply_menu_action(state: &mut TerrariaState, name: &str, payload: Option<u64>
     }
     if name == ACT_NEW_WORLD {
         state.ui.screen = Screen::WorldCreate;
-        return;
-    }
-    if name == ACT_PAUSE_RESUME {
-        state.ui.screen = Screen::Playing;
-        return;
-    }
-    if name == ACT_PAUSE_QUIT {
-        state.clear_play_session();
-        state.ui.screen = Screen::Title;
         return;
     }
     if name == ACT_CHAR_FAV

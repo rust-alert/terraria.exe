@@ -77,18 +77,6 @@ impl TerrariaState {
                     self.render.title_chrome.paint_cursor(ui_batch, mx, my);
                 }
             }
-            Screen::Pause => {
-                if let Some(ui) = self.game_ui.as_mut() {
-                    ui.paint_into(ui_batch);
-                }
-                self.render.title_chrome.paint_toast(
-                    ui_batch,
-                    sw,
-                    sh,
-                    &self.ui.toast,
-                    self.ui.toast_t,
-                );
-            }
             Screen::Playing => {}
         }
     }

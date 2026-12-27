@@ -18,10 +18,6 @@ pub const ACT_BACK: &str = "menu.back";
 pub const ACT_NEW_CHARACTER: &str = "menu.new_character";
 /// 新建世界。
 pub const ACT_NEW_WORLD: &str = "menu.new_world";
-/// 暂停：继续。
-pub const ACT_PAUSE_RESUME: &str = "pause.resume";
-/// 暂停：退出到标题。
-pub const ACT_PAUSE_QUIT: &str = "pause.quit";
 /// 角色：收藏（未实装）。
 pub const ACT_CHAR_FAV: &str = "char.fav";
 /// 角色：云存档（未实装）。
@@ -54,8 +50,6 @@ pub const CMD_TITLE_STUB_BASE: u64 = 10;
 pub const CMD_BACK: u64 = 20;
 pub const CMD_NEW_CHARACTER: u64 = 21;
 pub const CMD_NEW_WORLD: u64 = 22;
-pub const CMD_PAUSE_RESUME: u64 = 30;
-pub const CMD_PAUSE_QUIT: u64 = 31;
 pub const CMD_CHAR_FAV: u64 = 40;
 pub const CMD_CHAR_CLOUD: u64 = 41;
 pub const CMD_CHAR_DELETE: u64 = 42;

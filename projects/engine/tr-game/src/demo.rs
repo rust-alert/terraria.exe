@@ -404,7 +404,6 @@ impl TerrariaState {
             Screen::WorldSelect => "world_select",
             Screen::WorldCreate => "world_create",
             Screen::Playing => "playing",
-            Screen::Pause => "pause",
         };
         let (px, py) = self.play.player
             .as_ref()

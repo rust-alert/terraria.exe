@@ -45,7 +45,7 @@ fn terraria_update(world: &mut World) {
     if !matches!(state.ui.screen, Screen::Playing) && state.ui.toast_t > 0.0 {
         state.ui.toast_t = (state.ui.toast_t - frame.dt).max(0.0);
     }
-    if !matches!(state.ui.screen, Screen::Playing | Screen::Pause) {
+    if !matches!(state.ui.screen, Screen::Playing) {
         state.ui.title_t += frame.dt;
     }
     match state.ui.screen {
@@ -53,8 +53,7 @@ fn terraria_update(world: &mut World) {
         | Screen::CharacterSelect
         | Screen::CharacterCreate
         | Screen::WorldSelect
-        | Screen::WorldCreate
-        | Screen::Pause => {
+        | Screen::WorldCreate => {
             let mut game_ui = state
                 .game_ui
                 .take()
@@ -257,77 +256,6 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
             hud_ui.paint_into(&mut ui_batch);
             state.hud_ui = Some(hud_ui);
             state.paint_hud(&mut ui_batch);
-            if state.ui.debug_hud {
-                state.paint_boot_frames(draw, &mut ui_batch);
-            }
-        }
-        Screen::Pause => {
-            state.render.icon_atlas.ensure(draw, &state.content_assets);
-            state.render.hud_chrome.ensure(draw, &state.content_assets);
-            state.render.tile_atlas.ensure(draw, &state.content_assets);
-            state.render.sky_atlas.ensure(draw, &state.content_assets);
-            state
-                .render
-                .tree_atlas
-                .ensure(draw, state.content_assets.install_root.as_deref());
-            if let Some(p) = state.play.player.as_ref() {
-                let mut nets: Vec<u32> = p
-                    .inv
-                    .hotbar
-                    .iter()
-                    .chain(p.inv.bag.iter())
-                    .chain(std::iter::once(&p.inv.armor))
-                    .chain(std::iter::once(&p.inv.accessory))
-                    .flatten()
-                    .map(|s| s.id.0)
-                    .collect();
-                if let Some(w) = state.play.world.as_ref() {
-                    nets.extend(w.drops.iter().map(|d| d.item.0));
-                }
-                state
-                    .render
-                    .icon_atlas
-                    .ensure_net_ids(draw, &state.content_assets, nets);
-                state
-                    .render
-                    .player_atlas
-                    .ensure_for(draw, &state.content_assets, &p.appearance);
-            }
-            state.render.npc_atlas.ensure(draw, &state.content_assets);
-            state
-                .render
-                .dust_atlas
-                .ensure(draw, &state.content_assets);
-            for p in state.play.projectiles.iter() {
-                state.render.projectile_atlas.ensure(
-                    draw,
-                    &state.content_assets,
-                    p.type_id,
-                );
-            }
-            state
-                .render
-                .grapple_atlas
-                .ensure(draw, &state.content_assets);
-            if state
-                .play
-                .player
-                .as_ref()
-                .is_some_and(|p| p.grapple.is_some())
-            {
-                state.render.projectile_atlas.ensure(
-                    draw,
-                    &state.content_assets,
-                    13,
-                );
-            }
-            if let Some(root) = state.content_assets.install_root.as_ref() {
-                state.audio.sfx.ensure(root);
-            }
-            state.prepare_viewport_tiles(draw);
-            draw.begin_world();
-            state.draw_world(draw);
-            state.paint_menu_screen(draw, &mut ui_batch);
             if state.ui.debug_hud {
                 state.paint_boot_frames(draw, &mut ui_batch);
             }

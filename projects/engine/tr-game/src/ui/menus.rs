@@ -9,7 +9,7 @@ use spark_widget::{
 use crate::resources::{Screen, TerrariaState};
 
 use super::components::{
-    ACT_BACK, ACT_NEW_CHARACTER, ACT_NEW_WORLD, ACT_PAUSE_QUIT, ACT_PAUSE_RESUME, ACT_TITLE_EXIT,
+    ACT_BACK, ACT_NEW_CHARACTER, ACT_NEW_WORLD, ACT_TITLE_EXIT,
     ACT_TITLE_SINGLE, ACT_TITLE_STUBS, character_row_from_state, chrome_btn_sized, logo_top_pad,
     menu_footer_btns, select_panel_with_badge, world_row_from_state,
 };
@@ -69,8 +69,7 @@ pub fn build_menu_scene(state: &TerrariaState) -> WidgetBuilder {
             "UI.CreateWorldStub",
             "Create world is not implemented. Use Terraria to create one.",
         ),
-        Screen::Pause => build_pause(state),
-        Screen::Playing => column().key("playing-empty"),
+                Screen::Playing => column().key("playing-empty"),
     }
 }
 
@@ -146,43 +145,6 @@ fn build_stub_page(state: &TerrariaState, msg_key: &str, msg_fallback: &str) -> 
         ))
 }
 
-fn build_pause(_state: &TerrariaState) -> WidgetBuilder {
-    column()
-        .key("pause")
-        .layout(LayoutSpec {
-            width: Size::Fill,
-            height: Size::Fill,
-            align: Align::Center,
-            justify: Justify::Center,
-            gap: 16.0,
-            ..LayoutSpec::vertical()
-        })
-        .style(Style {
-            background: Some(Color::rgba(0.0, 0.0, 0.0, 0.55)),
-            ..Style::default()
-        })
-        .child(
-            label_widget()
-                .text("暂停")
-                .style(Style {
-                    foreground: Some(Color::rgb(1.0, 1.0, 1.0)),
-                    font_size: Some(36.0),
-                    ..Style::default()
-                }),
-        )
-        .child(chrome_btn_sized(
-            "继续",
-            UiCommand::action(ACT_PAUSE_RESUME),
-            260.0,
-            48.0,
-        ))
-        .child(chrome_btn_sized(
-            "退出到标题",
-            UiCommand::action(ACT_PAUSE_QUIT),
-            260.0,
-            48.0,
-        ))
-}
 
 fn build_select_shell(
     state: &TerrariaState,
