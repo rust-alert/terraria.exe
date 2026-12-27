@@ -20,7 +20,13 @@ const TOP_STRIDE: u32 = 82;
 const TOP_CELL: u32 = 80;
 const TOP_SHEET_W: f32 = 246.0;
 const TOP_SHEET_H: f32 = 82.0;
-/// `Tree_Branches_0`：左右两列、三行，步长 42，可画 40。
+/// `Tree_Branches_0`：两列（左枝/右枝）、三行，步长 42，可画 40。
+const BRANCH_STRIDE: u32 = 42;
+const BRANCH_CELL: u32 = 40;
+const BRANCH_SHEET_W: f32 = 84.0;
+const BRANCH_SHEET_H: f32 = 126.0;
+/// 树冠/侧枝特殊帧的起始 `frameY`（原版 `GetTreeFrame` 的 198/220/242）。
+const FOLIAGE_FRAME_Y: i16 = 198;
 
 struct Sheet {
     tex: TextureId,
@@ -33,7 +39,10 @@ struct Sheet {
 pub struct TreeAtlas {
     /// `Tiles_5`：树干格。
     trunks: Option<Sheet>,
+    /// `Tree_Tops_0`：树冠。
     tops: Option<Sheet>,
+    /// `Tree_Branches_0`：侧枝。
+    branches: Option<Sheet>,
     ready: bool,
 }
 
@@ -57,14 +66,18 @@ impl TreeAtlas {
         let images = root.join("Content").join("Images");
         self.trunks = upload(draw, &images.join("Tiles_5.xnb"));
         self.tops = upload(draw, &images.join("Tree_Tops_0.xnb"));
+        self.branches = upload(draw, &images.join("Tree_Branches_0.xnb"));
         tracing::info!(
             trunks = self.trunks.is_some(),
             tops = self.tops.is_some(),
+            branches = self.branches.is_some(),
             "森林树贴图已上传"
         );
     }
 
-    /// 画在实心物块之前：按 `.wld` / 世界帧直读 `Tiles_5`（22px 格），仅在树顶放树冠。
+    /// 画在实心物块之前：按 `.wld` / 世界帧直读 `Tiles_5`（22px 格），
+    /// 并在原版特殊帧位置叠加 `Tree_Tops_0` / `Tree_Branches_0`。
+    #[allow(clippy::too_many_arguments)]
     pub fn paint_behind_solids<F>(
         &self,
         draw: &mut DrawList,
@@ -75,28 +88,33 @@ impl TreeAtlas {
         y0: i32,
         x1: i32,
         y1: i32,
-        wind_t: f32,
+        _wind_t: f32,
         tint_at: F,
     ) where
         F: Fn(i32, i32) -> Color,
     {
-        for tx in x0 - 4..=x1 + 4 {
+        for tx in x0 - 2..=x1 + 2 {
             if !world.x_in_bounds(tx) {
                 continue;
             }
-            let mut drawn_top = false;
             for ty in y0 - 2..=y1 + 2 {
                 if !world.get(tx, ty).is_tree() {
                     continue;
                 }
+                // 帧是权威数据：缺失或越界时跳过，不猜首格。
+                let Some((fx, fy)) = world.frame(tx, ty) else {
+                    continue;
+                };
+                if fx < 0 || fy < 0 {
+                    continue;
+                }
                 let tint = tint_at(tx, ty);
-                let (fx, fy) = world.frame(tx, ty).unwrap_or((0, 0));
                 if let Some(trunks) = &self.trunks {
                     paint_trunk_cell_22(
                         draw,
                         trunks,
-                        fx.max(0) as u32,
-                        fy.max(0) as u32,
+                        fx as u32,
+                        fy as u32,
                         tx,
                         ty,
                         cam_x,
@@ -104,13 +122,20 @@ impl TreeAtlas {
                         tint,
                     );
                 }
-                // 连续树干段的顶端：上方不再是同种树格时绘制树冠。
-                if !drawn_top && !world.get(tx, ty - 1).is_tree() {
-                    drawn_top = true;
-                    if let Some(tops) = &self.tops {
-                        let frame = ((world.seed as u32).wrapping_add(tx as u32)) % 3;
-                        let sway = wind_sway(wind_t, tx, ty);
-                        paint_top(draw, tops, frame, tx, ty, cam_x, cam_y, sway, tint);
+                if fy >= FOLIAGE_FRAME_Y && fy <= FOLIAGE_FRAME_Y + 44 {
+                    let frame = ((fy - FOLIAGE_FRAME_Y) / 22) as u32;
+                    if fx == 22 {
+                        if let Some(tops) = &self.tops {
+                            // 风场未接入前按原版公式风输入为 0，不做自造相位摆动。
+                            paint_top(draw, tops, frame, tx, ty, cam_x, cam_y, 0.0, tint);
+                        }
+                    } else if (fx == 44 || fx == 66) && frame < 3 {
+                        if let Some(branches) = &self.branches {
+                            paint_branch(
+                                draw, branches, fx == 44, frame, tx, ty, cam_x, cam_y, 0.0,
+                                tint,
+                            );
+                        }
                     }
                 }
             }
@@ -160,6 +185,10 @@ fn trunk_at(world: &World, tx: i32) -> Option<Trunk> {
             let mut soil = y;
             while soil < world.height() && world.get(tx, soil).is_tree() {
                 soil += 1;
+            }
+            // 孤立单格是侧枝，不是独立树干。
+            if soil - top < 2 {
+                continue;
             }
             return Some(Trunk { top, soil });
         }
@@ -224,6 +253,42 @@ fn paint_top(
         uv,
         tint,
     );
+}
+
+/// 原版 `TileDrawing.DrawTrees` 的特殊侧枝：`fx=44` 为左枝（锚在自身右缘），
+/// `fx=66` 为右枝（锚在自身左缘）；源格 40×40，行步长 42。
+#[allow(clippy::too_many_arguments)]
+fn paint_branch(
+    draw: &mut DrawList,
+    sheet: &Sheet,
+    is_left: bool,
+    frame: u32,
+    tx: i32,
+    ty: i32,
+    cam_x: f32,
+    cam_y: f32,
+    sway_x: f32,
+    tint: Color,
+) {
+    let src_x = if is_left { 0.0 } else { BRANCH_STRIDE as f32 };
+    let uv = Rect::new(
+        src_x / BRANCH_SHEET_W,
+        (frame * BRANCH_STRIDE) as f32 / BRANCH_SHEET_H,
+        BRANCH_CELL as f32 / BRANCH_SHEET_W,
+        BRANCH_CELL as f32 / BRANCH_SHEET_H,
+    );
+    let scale = screen_len(TILE) / 16.0;
+    let size = BRANCH_CELL as f32 * scale;
+    let (anchor_x, anchor_y, origin_x, origin_y) = if is_left {
+        // position = (x*16 + 16, y*16 + 12), origin = (40, 24)
+        (tx as f32 * TILE + TILE, ty as f32 * TILE + 12.0, 40.0, 24.0)
+    } else {
+        // position = (x*16, y*16 + 18), origin = (0, 30)
+        (tx as f32 * TILE, ty as f32 * TILE + 18.0, 0.0, 30.0)
+    };
+    let sx = screen_of(anchor_x, cam_x) + screen_len(sway_x) - origin_x * scale;
+    let sy = screen_of(anchor_y, cam_y) - origin_y * scale;
+    draw.tex_rect(sheet.tex, Rect::new(sx, sy, size, size), uv, tint);
 }
 
 /// 视野内树冠偶发落叶。`dt` 控制发射率。
@@ -291,22 +356,48 @@ mod tests {
         assert!(before > 0, "世界应有树");
         tr_world::stamp_terrain_all(&mut world);
         let mut after = 0;
-        let mut styles = [0u32; 3];
+        let mut tops = [0u32; 3];
         for x in 0..tr_world::WORLD_W {
             if let Some(t) = trunk_at(&world, x) {
                 for y in t.top..t.soil {
-                    let (fx, _) = world.frame(x, y).expect("地形 stamp 后树帧仍在");
-                    after += 1;
+                    let (fx, fy) = world.frame(x, y).expect("地形 stamp 后树帧仍在");
                     if y == t.top {
-                        styles[((fx.max(0) as u32) / TREE_STRIDE % 3) as usize] += 1;
+                        assert_eq!(
+                            fx, 22,
+                            "树干顶端应使用原版树冠特殊帧 frameX=22，位于 ({x},{y})"
+                        );
+                        assert!(
+                            (FOLIAGE_FRAME_Y..=FOLIAGE_FRAME_Y + 44).contains(&fy)
+                                && (fy - FOLIAGE_FRAME_Y) % 22 == 0,
+                            "树干顶端 frameY 应为原版 198/220/242，得到 {fy}"
+                        );
+                        tops[((fy - FOLIAGE_FRAME_Y) / 22) as usize] += 1;
                     }
                 }
             }
         }
+        for x in 0..tr_world::WORLD_W {
+            if let Some(t) = trunk_at(&world, x) {
+                for y in t.top..t.soil {
+                    let _ = world.frame(x, y).expect("地形 stamp 后树帧仍在");
+                    after += 1;
+                }
+            }
+        }
+        let branches = (0..tr_world::WORLD_W)
+            .flat_map(|x| (0..world.height()).map(move |y| (x, y)))
+            .filter(|&(x, y)| {
+                matches!(
+                    world.frame(x, y),
+                    Some((44 | 66, fy)) if fy >= FOLIAGE_FRAME_Y
+                )
+            })
+            .count();
         assert_eq!(before, after);
         assert!(
-            styles.iter().filter(|&&n| n > 0).count() >= 2,
-            "树冠样式应有多种，得到 {styles:?}"
+            tops.iter().filter(|&&n| n > 0).count() >= 2,
+            "树冠帧 198/220/242 应有多种，得到 {tops:?}"
         );
+        assert!(branches > 0, "世界应至少有一根原版特殊侧枝帧");
     }
 }

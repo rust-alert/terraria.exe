@@ -515,9 +515,10 @@ impl World {
         if !self.x_in_bounds(tx) {
             return;
         }
-        let trunk = trunk.clamp(3, 8);
+        let trunk = trunk.clamp(5, 17);
         // 清掉树苗
         self.grow_t.remove(&(tx, surface_y - 1));
+        let mut top = None;
         for i in 1..=trunk {
             let y = surface_y - i;
             if !self.y_in_bounds(y) {
@@ -532,6 +533,23 @@ impl World {
                 break;
             }
             self.set(tx, y, BlockId::TREE);
+            top = Some(y);
+        }
+        if let Some(top) = top {
+            let bottom = surface_y - 1;
+            if bottom - top + 1 >= 2 {
+                for (bx, by) in crate::tree_frame::branch_cells(self.seed, tx, top, bottom) {
+                    if self.x_in_bounds(bx)
+                        && self.y_in_bounds(by)
+                        && matches!(
+                            self.get(bx, by),
+                            BlockId::AIR | BlockId::LEAF | BlockId::SAPLING
+                        )
+                    {
+                        self.set(bx, by, BlockId::TREE);
+                    }
+                }
+            }
         }
         crate::tree_frame::stamp_column(self, tx);
     }
@@ -602,7 +620,7 @@ impl World {
             if soil == BlockId::DIRT {
                 self.set(tx, soil_y, BlockId::GRASS);
             }
-            let trunk = 4 + (hash2(self.seed, self.width, tx, ty.wrapping_add(3)) % 4) as i32;
+            let trunk = 5 + (hash2(self.seed, self.width, tx, ty.wrapping_add(3)) % 13) as i32;
             self.grow_tree_at(tx, soil_y, trunk);
         }
 
@@ -1665,8 +1683,13 @@ mod tests {
         let mut world = World::generate(11);
         let mut sample = None;
         'scan: for x in 0..WORLD_W {
-            for y in 1..WORLD_H - 1 {
-                if world.get(x, y) == BlockId::TREE {
+            for y in 2..WORLD_H - 2 {
+                // 只取样真正的树干段，跳过单格侧枝。
+                if world.get(x, y - 1) != BlockId::TREE
+                    && world.get(x, y) == BlockId::TREE
+                    && world.get(x, y + 1) == BlockId::TREE
+                    && world.get(x, y + 2) == BlockId::TREE
+                {
                     sample = Some((x, y));
                     break 'scan;
                 }
@@ -1765,9 +1788,14 @@ mod tests {
                     continue;
                 }
                 let (fx, fy) = world.frame(x, y).expect("树干必须带已写入的帧");
-                let row = fy & 255;
-                assert!(fx >= 0);
-                assert!(row == 0 || row == 22 || row == 44, "行 {row}");
+                assert!(
+                    matches!(fx, 0 | 22 | 44 | 66 | 88 | 110),
+                    "frameX 应为原版 22px 步长帧号，得到 {fx}"
+                );
+                assert!(
+                    matches!(fy, 0 | 22 | 44 | 66 | 88 | 110 | 132 | 154 | 176 | 198 | 220 | 242),
+                    "frameY 应为原版树干/枝/冠帧号，得到 {fy}"
+                );
                 sample = Some((x, y));
             }
         }
