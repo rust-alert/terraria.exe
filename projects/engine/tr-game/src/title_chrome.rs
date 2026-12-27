@@ -241,16 +241,27 @@ impl TitleChrome {
     }
 
     /// 在指针位置绘制 Cursor_0。
+    ///
+    /// 原版 `Main.DrawCursor` 默认分支按贴图原生尺寸、以鼠标坐标为左上角绘制；
+    /// 先画向右下偏移 1px、放大 1.1 倍、20% 亮度的阴影，再画白色主体。
     pub fn paint_cursor(&self, canvas: &mut impl HudCanvas, mx: f32, my: f32) {
-        let size = 28.0;
-        if let Some(cursor) = self.cursor {
-            canvas.tex_rect(
-                cursor.id,
-                Rect::new(mx, my, size, size),
-                Rect::new(0.0, 0.0, 1.0, 1.0),
-                Color::rgba(1.0, 1.0, 1.0, 1.0),
-            );
-        }
+        let Some(cursor) = self.cursor else {
+            return;
+        };
+        let w = cursor.w as f32;
+        let h = cursor.h as f32;
+        canvas.tex_rect(
+            cursor.id,
+            Rect::new(mx + 1.0, my + 1.0, w * 1.1, h * 1.1),
+            Rect::new(0.0, 0.0, 1.0, 1.0),
+            Color::rgba(0.2, 0.2, 0.2, 0.5),
+        );
+        canvas.tex_rect(
+            cursor.id,
+            Rect::new(mx, my, w, h),
+            Rect::new(0.0, 0.0, 1.0, 1.0),
+            Color::rgba(1.0, 1.0, 1.0, 1.0),
+        );
     }
 }
 
