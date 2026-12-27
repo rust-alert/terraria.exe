@@ -205,6 +205,9 @@ pub struct TerrariaState {
     pub view: ViewMetrics,
     pub camera: Camera,
     pub play: PlayBoard,
+    /// 标题屏前景世界：原版 `gameMenu` 也有一张生成好的世界，`DrawMenu` 前随菜单相机滚动绘制。
+    /// 只在标题/选单屏首次进入时生成一次，进入游戏后另用 `play.world`。
+    pub title_world: Option<World>,
     pub render: RenderKit,
     pub audio: AudioKit,
     pub session: GameSession,
@@ -222,6 +225,7 @@ impl TerrariaState {
             view: ViewMetrics::default(),
             camera: Camera::default(),
             play: PlayBoard::default(),
+            title_world: None,
             render: RenderKit::default(),
             audio: AudioKit::default(),
             session: GameSession::default(),

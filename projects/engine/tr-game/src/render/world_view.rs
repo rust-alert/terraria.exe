@@ -293,6 +293,88 @@ impl TerrariaState {
         );
     }
 
+    /// 标题屏前景世界：按原版 `Main.DrawMenu` 的 `screenPosition.X += MenuXMovement` 横向滚动，
+    /// 地表对齐屏幕底部并绘制真实瓦片与前景树（不使用任何程序化色块或假树）。
+    pub(crate) fn draw_title_world(&self, draw: &mut DrawList) {
+        let Some(world) = self.title_world.as_ref() else {
+            return;
+        };
+        let sw = self.view.screen_w;
+        let sh = self.view.screen_h;
+        let tile_px = screen_len(TILE);
+        let world_px = world.width() as f32 * TILE;
+        let span = (world_px - sw).max(TILE);
+        // 世界较窄时在 [0, span] 内往返，避免长时间停在屏幕外；等价于原版无限右移的稳态。
+        let step = (self.ui.title_t * 240.0).rem_euclid(span * 2.0);
+        let cam_x = if step <= span { step } else { span * 2.0 - step };
+        let ground_y = world.surface_at(world.width() / 2) as f32 * TILE;
+        // 地表顶边抬到屏幕底部上方 2 格，露出草皮与树根。
+        let cam_y = ground_y - sh + 2.0 * TILE;
+        let view_w = view_extent(sw);
+        let view_h = view_extent(sh);
+        let x0 = (cam_x / TILE).floor() as i32 - 1;
+        let y0 = (cam_y / TILE).floor() as i32 - 1;
+        let x1 = ((cam_x + view_w) / TILE).ceil() as i32 + 1;
+        let y1 = ((cam_y + view_h) / TILE).ceil() as i32 + 1;
+        // 白天满天空光，等价原版标题世界 dayTime=true、dayLight=1。
+        let sky_amb = sky_ambient(1.0);
+        let lmap = LightMap::build(world, x0, y0, x1, y1, sky_amb, 1.0);
+
+        self.render.tree_atlas.paint_behind_solids(
+            draw,
+            world,
+            cam_x,
+            cam_y,
+            x0,
+            y0,
+            x1,
+            y1,
+            self.ui.title_t * 0.25,
+            self.render.sky_atlas.wind_current(),
+            |tx, ty| shade(Color::rgb(1.0, 1.0, 1.0), lmap.sample(tx, ty)),
+        );
+
+        for ty in y0..=y1 {
+            for tx in x0..=x1 {
+                let id = world.get(tx, ty);
+                if id == BlockId::AIR {
+                    continue;
+                }
+                if id.is_tree()
+                    || id == BlockId::LEAF
+                    || id == BlockId::WATER
+                    || id == BlockId::LAVA
+                    || (self.render.tree_atlas.ready() && crate::render::trees::hides_block(world, tx, ty))
+                {
+                    continue;
+                }
+                let light = lmap.sample(tx, ty);
+                let sx = screen_of(tx as f32 * TILE, cam_x);
+                let sy = screen_of(ty as f32 * TILE, cam_y);
+                if let Some(view) = self.render.tile_atlas.block_framed(world, tx, ty) {
+                    let tint = shade(Color::rgb(1.0, 1.0, 1.0), light);
+                    let (_slope, half) = world.shape(tx, ty);
+                    if half {
+                        let quv = Rect::new(view.uv.x, view.uv.y, view.uv.w, view.uv.h * 0.5);
+                        draw.tex_rect(
+                            view.tex,
+                            Rect::new(sx, sy + tile_px * 0.5, tile_px, tile_px * 0.5),
+                            quv,
+                            tint,
+                        );
+                    } else {
+                        draw.tex_rect(
+                            view.tex,
+                            Rect::new(sx, sy, tile_px, tile_px),
+                            view.uv,
+                            tint,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     /// 液体帧推进：对应原版 `LiquidRenderer.Update`，16 帧循环。
     fn liquid_anim_frame(&self) -> u32 {
         ((self.play.day_t * 6.0).floor() as i64).rem_euclid(16) as u32

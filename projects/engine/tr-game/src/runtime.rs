@@ -158,6 +158,14 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
                 .title_chrome
                 .ensure(draw, &state.content_assets);
             state.render.sky_atlas.ensure(draw, &state.content_assets);
+            state.render.tile_atlas.ensure(draw, &state.content_assets);
+            state
+                .render
+                .tree_atlas
+                .ensure(draw, state.content_assets.install_root.as_deref());
+            if state.title_world.is_none() {
+                state.title_world = Some(tr_world::World::generate(7));
+            }
             crate::render::sky::paint_title_backdrop(
                 draw,
                 &state.render.sky_atlas,
@@ -165,6 +173,7 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
                 state.view.screen_h,
                 state.ui.title_t,
             );
+            state.draw_title_world(draw);
             state.paint_menu_screen(draw, &mut ui_batch);
             log_title_draw_once(&state, draw, &ui_batch);
         }
