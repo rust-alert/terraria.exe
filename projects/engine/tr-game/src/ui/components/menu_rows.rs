@@ -91,14 +91,17 @@ fn portrait_background(index: usize) -> WidgetBuilder {
         .image(
             UiImage::new(asset_player_avatar(index))
                 .with_uv(Rect::new(0.0, 0.0, 1.0 / 6.0, 1.0))
-                .with_preferred_size(Vec2::new(40.0, 56.0)),
+                // 原版 `UICharacter.DrawSelf` 以 `characterScale = 1.5f` 绘制 40×56 原生帧
+                // （调用处 `new UICharacter(..., hasBackPanel: false, 1.5f)`），
+                // `GetPlayerPosition` 以面板中心 29.5×29 对齐角色中心。
+                .with_preferred_size(Vec2::new(60.0, 84.0)),
         )
         .layout(LayoutSpec {
             kind: Layout::Absolute,
-            width: Size::Px(40.0),
-            height: Size::Px(56.0),
-            offset_x: 9.5,
-            offset_y: 1.0,
+            width: Size::Px(60.0),
+            height: Size::Px(84.0),
+            offset_x: -0.5,
+            offset_y: -13.0,
             ..LayoutSpec::default()
         });
     panel()
