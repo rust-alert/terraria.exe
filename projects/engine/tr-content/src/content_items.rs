@@ -26,6 +26,7 @@ impl ContentModule for BootstrapItems {
             knockback: 6.0,
             mana_cost: 0.0,
             ammo: None,
+            projectile: None,
         };
 
         registry
@@ -113,6 +114,7 @@ impl ContentModule for BootstrapItems {
                 knockback: 10.0,
                 mana_cost: 0.0,
                 ammo: None,
+                projectile: None,
             })
             .color([0.85, 0.75, 0.4])
             .register()?;
@@ -163,6 +165,7 @@ impl ContentModule for BootstrapItems {
                 knockback: 4.0,
                 mana_cost: 0.0,
                 ammo: Some(ItemId::WOOD_ARROW),
+                projectile: Some(1),
             })
             .color([0.6, 0.45, 0.3])
             .register()?;
@@ -317,6 +320,7 @@ impl ContentModule for BootstrapItems {
                 knockback: 3.0,
                 mana_cost: 12.0,
                 ammo: None,
+                projectile: None,
             })
             .color([0.45, 0.7, 1.0])
             .register()?;

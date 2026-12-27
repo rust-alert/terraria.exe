@@ -266,7 +266,14 @@ impl TerrariaState {
                 light,
             );
         }
-        crate::weapon::draw_projectiles(&self.play.projectiles, draw, self.camera.x, self.camera.y);
+        crate::weapon::draw_projectiles(
+            &self.play.projectiles,
+            draw,
+            self.camera.x,
+            self.camera.y,
+            &self.render.projectile_atlas,
+            &lmap,
+        );
         crate::fx::draw_floaters(&self.play.damage_fx, draw, self.camera.x, self.camera.y);
         self.render.dust_atlas.draw_dust(
             draw,

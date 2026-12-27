@@ -36,5 +36,7 @@ pub struct WeaponStats {
     pub mana_cost: f32,
     /// 远程弹药；无则为每次不耗弹。
     pub ammo: Option<ItemId>,
+    /// 原版 `Item.shoot` 投射物类型号；无投射物为 `None`。
+    pub projectile: Option<u16>,
 }
 

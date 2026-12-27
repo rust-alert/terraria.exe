@@ -9,7 +9,7 @@ use tr_types::{DamageHit, DamageType, ItemId, WeaponKind, WeaponStats};
 
 use crate::enemy::Enemy;
 use crate::player::Player;
-use tr_world::{TILE, World, screen_len, screen_of, wrap_delta_x};
+use tr_world::{LightMap, TILE, World, screen_len, screen_of, wrap_delta_x};
 
 #[derive(Debug, Clone)]
 pub struct Projectile {
@@ -21,23 +21,8 @@ pub struct Projectile {
     pub dtype: DamageType,
     pub knockback: f32,
     pub life: f32,
-    pub color: Color,
-}
-
-impl Projectile {
-    pub fn draw(&self, draw: &mut DrawList, cam_x: f32, cam_y: f32) {
-        let sx = screen_of(self.x, cam_x);
-        let sy = screen_of(self.y, cam_y);
-        let size = screen_len(if matches!(self.dtype, DamageType::Elemental) {
-            7.0
-        } else {
-            5.0
-        });
-        draw.fill_rect(
-            Rect::new(sx - size * 0.5, sy - size * 0.5, size, size),
-            self.color,
-        );
-    }
+    /// 原版 `ProjectileID` 类型号，对应 `Projectile_<id>.xnb`。
+    pub type_id: u16,
 }
 
 /// 朝世界坐标瞄准点开火；成功时推入 `out` 并扣弹药 / 魔力。
@@ -88,14 +73,8 @@ pub fn try_fire(
         let _ = player.inv.try_take(ammo, 1);
     }
 
-    let color = match wpn.dtype {
-        DamageType::Elemental => Color::rgb(0.55, 0.95, 1.0),
-        DamageType::Kinetic => Color::rgb(0.9, 0.78, 0.45),
-        DamageType::Thermal => Color::rgb(1.0, 0.45, 0.2),
-        DamageType::Energy => Color::rgb(0.6, 0.75, 1.0),
-        DamageType::Toxin => Color::rgb(0.45, 0.9, 0.35),
-        DamageType::Gravity => Color::rgb(0.7, 0.4, 0.95),
-        DamageType::True => Color::rgb(1.0, 1.0, 1.0),
+    let Some(type_id) = wpn.projectile else {
+        return Some("该武器未配置原版投射物".into());
     };
 
     out.push(Projectile {
@@ -107,7 +86,7 @@ pub fn try_fire(
         dtype: wpn.dtype,
         knockback: wpn.knockback,
         life: 1.8,
-        color,
+        type_id,
     });
     player.mark_swing_for(wpn.interval);
     let _ = world; // 预留：日后穿墙判定按武器
@@ -169,9 +148,42 @@ pub fn update_projectiles(
     kill_msg
 }
 
-pub fn draw_projectiles(projectiles: &[Projectile], draw: &mut DrawList, cam_x: f32, cam_y: f32) {
+pub fn draw_projectiles(
+    projectiles: &[Projectile],
+    draw: &mut DrawList,
+    cam_x: f32,
+    cam_y: f32,
+    atlas: &crate::render::projectile::ProjectileAtlas,
+    lmap: &LightMap,
+) {
     for p in projectiles {
-        p.draw(draw, cam_x, cam_y);
+        let Some((tex, w, h)) = atlas.sprite(p.type_id) else {
+            continue;
+        };
+        let sw = screen_len(w as f32);
+        let sh = screen_len(h as f32);
+        let sx = screen_of(p.x, cam_x) - sw * 0.5;
+        let sy = screen_of(p.y, cam_y) - sh * 0.5;
+        let l = lmap.sample(
+            (p.x / TILE).floor() as i32,
+            (p.y / TILE).floor() as i32,
+        );
+        let tint = Color::rgba(
+            l.r.clamp(0.0, 1.0),
+            l.g.clamp(0.0, 1.0),
+            l.b.clamp(0.0, 1.0),
+            1.0,
+        );
+        let rot = p.vy.atan2(p.vx) + std::f32::consts::FRAC_PI_2;
+        draw.tex_rect_rot(
+            tex,
+            Rect::new(sx, sy, sw, sh),
+            Rect::new(0.0, 0.0, 1.0, 1.0),
+            tint,
+            rot,
+            sw * 0.5,
+            sh * 0.5,
+        );
     }
 }
 

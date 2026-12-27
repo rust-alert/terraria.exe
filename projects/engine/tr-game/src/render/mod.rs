@@ -4,6 +4,8 @@
 
 /// 尘粒贴图。
 pub(crate) mod dust;
+/// 投射物贴图。
+pub(crate) mod projectile;
 /// 游戏内 HUD。
 pub(crate) mod hud;
 /// 标题与选单屏幕。

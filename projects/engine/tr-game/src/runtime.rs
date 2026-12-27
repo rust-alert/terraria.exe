@@ -197,6 +197,13 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
                 .render
                 .dust_atlas
                 .ensure(draw, &state.content_assets);
+            for p in state.play.projectiles.iter() {
+                state.render.projectile_atlas.ensure(
+                    draw,
+                    &state.content_assets,
+                    p.type_id,
+                );
+            }
             if let Some(root) = state.content_assets.install_root.as_ref() {
                 state.audio.sfx.ensure(root);
             }
@@ -253,6 +260,13 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
                 .render
                 .dust_atlas
                 .ensure(draw, &state.content_assets);
+            for p in state.play.projectiles.iter() {
+                state.render.projectile_atlas.ensure(
+                    draw,
+                    &state.content_assets,
+                    p.type_id,
+                );
+            }
             if let Some(root) = state.content_assets.install_root.as_ref() {
                 state.audio.sfx.ensure(root);
             }
