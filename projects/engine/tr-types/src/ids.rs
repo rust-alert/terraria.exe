@@ -164,10 +164,6 @@ impl ItemId {
     pub const IRON_ANVIL: Self = Self(35);
     /// 橡实。`ItemID.Acorn` = 27。
     pub const SAPLING: Self = Self(27);
-    /// 木镐。公开资料中没有对应物品，不占用公开编号。
-    pub const WOOD_PICK: Self = Self(10001);
-    /// 石镐。公开资料中没有对应物品。
-    pub const STONE_PICK: Self = Self(10002);
     /// 木剑。`ItemID.WoodenSword` = 24。
     pub const WOOD_SWORD: Self = Self(24);
     /// 铜短剑。`ItemID.CopperShortsword` = 3507（原版新角色初始武器）。
@@ -249,14 +245,12 @@ impl ItemId {
     /// 魔镜。`ItemID.MagicMirror` = 50。
     pub const MAGIC_MIRROR: Self = Self(50);
 
-    pub const ALL: [Self; 44] = [
+    pub const ALL: [Self; 42] = [
         Self::DIRT,
         Self::STONE,
         Self::WOOD,
         Self::WORKBENCH,
         Self::SAPLING,
-        Self::WOOD_PICK,
-        Self::STONE_PICK,
         Self::WOOD_SWORD,
         Self::TORCH,
         Self::GEL,
@@ -310,8 +304,8 @@ impl ItemId {
             6 => Self::WOOD,
             8 => Self::WORKBENCH,
             9 => Self::SAPLING,
-            10 => Self::WOOD_PICK,
-            11 => Self::STONE_PICK,
+            10 => Self::COPPER_PICK,
+            11 => Self::IRON_PICK,
             12 => Self::WOOD_SWORD,
             14 => Self::TORCH,
             15 => Self::GEL,

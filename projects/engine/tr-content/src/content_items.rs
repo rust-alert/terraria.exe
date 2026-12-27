@@ -458,24 +458,6 @@ impl ContentModule for BootstrapItems {
             .color([0.65, 0.42, 0.2])
             .register()?;
         registry
-            .item_entry(ItemId::WOOD_PICK.0)
-            .key("terraria:wood_pick")
-            .name("木镐")
-            .mine_power(25)
-            .durability(80)
-            .weapon(pick_weapon)
-            .color([0.65, 0.5, 0.35])
-            .register()?;
-        registry
-            .item_entry(ItemId::STONE_PICK.0)
-            .key("terraria:stone_pick")
-            .name("石镐")
-            .mine_power(40)
-            .durability(180)
-            .weapon(pick_weapon)
-            .color([0.7, 0.72, 0.78])
-            .register()?;
-        registry
             .item_entry(ItemId::GEL_STAFF.0)
             .key("terraria:gel_staff")
             .name("凝胶法杖")
