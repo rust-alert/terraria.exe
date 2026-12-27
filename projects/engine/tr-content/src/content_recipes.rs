@@ -221,24 +221,7 @@ impl ContentModule for BootstrapRecipes {
             .ingredient(ItemId::COPPER_BAR, 6)
             .ingredient(ItemId::WOOD, 4)
             .register()?;
-        registry
-            .recipe(ItemId::CLOTH_BAG, 1)
-            .key("terraria:cloth_bag")
-            .label("布袋 ×1")
-            .station(RecipeStation::Hand)
-            .ingredient(ItemId::WOOD, 4)
-            .ingredient(ItemId::GEL, 2)
-            .register()?;
-        registry
-            .recipe(ItemId::TRAVEL_PACK, 1)
-            .key("terraria:travel_pack")
-            .label("旅行包 ×1")
-            .station(RecipeStation::Workbench)
-            .ingredient(ItemId::WOOD, 10)
-            .ingredient(ItemId::GEL, 4)
-            .ingredient(ItemId::STONE, 2)
-            .register()?;
-        registry
+                registry
             .recipe(ItemId::GRAPPLE, 1)
             .key("terraria:grapple")
             .label("钩爪 ×1")

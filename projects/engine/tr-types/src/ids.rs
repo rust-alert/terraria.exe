@@ -222,11 +222,7 @@ impl ItemId {
     pub const MANA_CRYSTAL: Self = Self(109);
     /// 铜镐。`ItemID.CopperPickaxe` = 3509。
     pub const COPPER_PICK: Self = Self(3509);
-    /// 布袋。公开资料中没有对应物品。
-    pub const CLOTH_BAG: Self = Self(10006);
-    /// 旅行包。公开资料中没有对应物品。
-    pub const TRAVEL_PACK: Self = Self(10007);
-    /// 钩爪。`ItemID.GrapplingHook` = 84。
+        /// 钩爪。`ItemID.GrapplingHook` = 84。
     pub const GRAPPLE: Self = Self(84);
     /// 云瓶。`ItemID.CloudinaBottle` = 53。
     pub const CLOUD_BOTTLE: Self = Self(53);
@@ -243,7 +239,7 @@ impl ItemId {
     /// 魔镜。`ItemID.MagicMirror` = 50。
     pub const MAGIC_MIRROR: Self = Self(50);
 
-    pub const ALL: [Self; 41] = [
+    pub const ALL: [Self; 39] = [
         Self::DIRT,
         Self::STONE,
         Self::WOOD,
@@ -267,8 +263,6 @@ impl ItemId {
         Self::FURNACE,
         Self::BED,
         Self::COPPER_PICK,
-        Self::CLOTH_BAG,
-        Self::TRAVEL_PACK,
         Self::GRAPPLE,
         Self::CLOUD_BOTTLE,
         Self::ROPE,
@@ -322,8 +316,8 @@ impl ItemId {
             29 => Self::FURNACE,
             30 => Self::BED,
             31 => Self::COPPER_PICK,
-            32 => Self::CLOTH_BAG,
-            33 => Self::TRAVEL_PACK,
+            32 => Self::IRON_PICK,
+            33 => Self::COPPER_AXE,
             34 => Self::GRAPPLE,
             35 => Self::CLOUD_BOTTLE,
             36 => Self::ROPE,

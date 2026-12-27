@@ -457,21 +457,7 @@ impl ContentModule for BootstrapItems {
             .places(BlockId::LADDER)
             .color([0.65, 0.42, 0.2])
             .register()?;
-                registry
-            .item_entry(ItemId::CLOTH_BAG.0)
-            .key("terraria:cloth_bag")
-            .name("布袋")
-            .bag_slots(8)
-            .color([0.7, 0.6, 0.45])
-            .register()?;
-        registry
-            .item_entry(ItemId::TRAVEL_PACK.0)
-            .key("terraria:travel_pack")
-            .name("旅行包")
-            .bag_slots(16)
-            .color([0.45, 0.55, 0.4])
-            .register()?;
-        registry
+                        registry
             .item_entry(ItemId::WOOD_ARMOR.0)
             .key("terraria:wood_armor")
             .name("树脂甲")

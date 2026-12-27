@@ -1658,7 +1658,7 @@ mod tests {
         assert_eq!(ItemId::IRON_HAMMER.hammer_power(), Some(40));
         assert_eq!(ItemId::COPPER_AXE.axe_power(), Some(7));
         assert_eq!(ItemId::GEL.heal_amount(), Some(18.0));
-        assert_eq!(ItemId::CLOTH_BAG.bag_bonus_slots(), 8);
+        assert_eq!(ItemId::COPPER_COIN.bag_bonus_slots(), 0);
         assert!(ItemId::GRAPPLE.is_grapple());
         assert!(ItemId::WOOD_HAMMER.is_hammer());
         assert!(ItemId::CLOUD_BOTTLE.is_accessory());
