@@ -16,6 +16,12 @@ use tr_world::{
 /// 原版 `NPC.SetDefaults`：蓝史莱姆 24×18、僵尸 18×40、恶魔眼 30×32（像素）。
 const SLIME_W: f32 = TILE * 24.0 / 16.0;
 const SLIME_H: f32 = TILE * 18.0 / 16.0;
+/// 绿史莱姆：`NPC_1` 24×18 按 `sizeScaleOverride=0.9` 得 21×16，原版对 16 高 +1 → 21×17。
+const GREEN_SLIME_W: f32 = TILE * 21.0 / 16.0;
+const GREEN_SLIME_H: f32 = TILE * 17.0 / 16.0;
+/// 紫史莱姆：`sizeScaleOverride=1.2` → 28×21。
+const PURPLE_SLIME_W: f32 = TILE * 28.0 / 16.0;
+const PURPLE_SLIME_H: f32 = TILE * 21.0 / 16.0;
 const ZOMBIE_W: f32 = TILE * (18.0 / 16.0);
 const ZOMBIE_H: f32 = TILE * (40.0 / 16.0);
 const EYE_W: f32 = TILE * (30.0 / 16.0);
@@ -26,11 +32,15 @@ const TOUCH_CD: f32 = 0.7;
 /// 敌怪身份（AI / 视觉 / 抗性绑定）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EnemyKind {
-    /// 蓝史莱姆：`AI Style 1`。
+    /// 蓝史莱姆（netID 1）：`AI Style 1`。
     BlueSlime,
-    /// 僵尸：`AI Style 3` Fighter。
+    /// 绿史莱姆（netID -3，scale 0.9）：`AI Style 1`。
+    GreenSlime,
+    /// 紫史莱姆（netID -7，scale 1.2）：`AI Style 1`。
+    PurpleSlime,
+    /// 僵尸（netID 3）：`AI Style 3` Fighter。
     Zombie,
-    /// 恶魔眼：`AI Style 2`。
+    /// 恶魔眼（netID 2）：`AI Style 2`。
     DemonEye,
 }
 
@@ -38,6 +48,8 @@ impl EnemyKind {
     fn label(self) -> &'static str {
         match self {
             Self::BlueSlime => "蓝史莱姆",
+            Self::GreenSlime => "绿史莱姆",
+            Self::PurpleSlime => "紫史莱姆",
             Self::Zombie => "僵尸",
             Self::DemonEye => "恶魔眼",
         }
@@ -46,6 +58,8 @@ impl EnemyKind {
     fn body(self) -> Color {
         match self {
             Self::BlueSlime => Color::rgb(0.35, 0.55, 0.95),
+            Self::GreenSlime => Color::rgb(0.25, 0.85, 0.3),
+            Self::PurpleSlime => Color::rgb(0.7, 0.25, 0.95),
             Self::Zombie => Color::rgb(0.45, 0.55, 0.35),
             Self::DemonEye => Color::rgb(0.85, 0.25, 0.35),
         }
@@ -54,6 +68,8 @@ impl EnemyKind {
     fn rim(self) -> Color {
         match self {
             Self::BlueSlime => Color::rgb(0.55, 0.75, 1.0),
+            Self::GreenSlime => Color::rgb(0.55, 1.0, 0.55),
+            Self::PurpleSlime => Color::rgb(0.9, 0.55, 1.0),
             Self::Zombie => Color::rgb(0.65, 0.75, 0.45),
             Self::DemonEye => Color::rgb(0.95, 0.45, 0.4),
         }
@@ -62,23 +78,44 @@ impl EnemyKind {
     fn core(self) -> Color {
         match self {
             Self::BlueSlime => Color::rgb(0.85, 0.92, 1.0),
+            Self::GreenSlime => Color::rgb(0.85, 1.0, 0.85),
+            Self::PurpleSlime => Color::rgb(0.96, 0.85, 1.0),
             Self::Zombie => Color::rgb(0.9, 0.85, 0.7),
             Self::DemonEye => Color::rgb(1.0, 0.85, 0.4),
         }
     }
 
+    /// 原版 `NPC.color`（对共享 `NPC_1` 贴图做逐像素 RGB 染色）。
+    fn tint(self) -> Option<[f32; 3]> {
+        match self {
+            Self::BlueSlime => Some([0.0, 80.0 / 255.0, 1.0]),
+            Self::GreenSlime => Some([0.0, 220.0 / 255.0, 40.0 / 255.0]),
+            Self::PurpleSlime => Some([200.0 / 255.0, 0.0, 1.0]),
+            _ => None,
+        }
+    }
+
+    fn is_slime(self) -> bool {
+        matches!(self, Self::BlueSlime | Self::GreenSlime | Self::PurpleSlime)
+    }
+
     fn defense(self) -> f32 {
-        // `NPC.SetDefaults`：type 1 = 2、type 2 = 2、type 3 = 6。
+        // `NPC.SetDefaults` / `SetDefaultsFromNetId`：1=2、2=2、3=6、-3=0、-7=6。
         match self {
             Self::BlueSlime | Self::DemonEye => 2.0,
+            Self::GreenSlime => 0.0,
+            Self::PurpleSlime => 6.0,
             Self::Zombie => 6.0,
         }
     }
 
-    /// 原版 `knockBackResist`：未覆写默认 1.0；恶魔眼 0.8、僵尸 0.5。
+    /// 原版 `knockBackResist`：未覆写默认 1.0；恶魔眼 0.8、僵尸 0.5；
+    /// 绿史莱姆 `1.0 * 1.2 = 1.2`、紫史莱姆 `1.0 * 0.9 = 0.9`。
     fn knock_back_resist(self) -> f32 {
         match self {
             Self::BlueSlime => 1.0,
+            Self::GreenSlime => 1.2,
+            Self::PurpleSlime => 0.9,
             Self::DemonEye => 0.8,
             Self::Zombie => 0.5,
         }
@@ -88,6 +125,8 @@ impl EnemyKind {
     pub(crate) fn value(self) -> f32 {
         match self {
             Self::BlueSlime => 25.0,
+            Self::GreenSlime => 3.0,
+            Self::PurpleSlime => 10.0,
             Self::DemonEye => 75.0,
             Self::Zombie => 60.0,
         }
@@ -96,6 +135,8 @@ impl EnemyKind {
     pub(crate) fn width(self) -> f32 {
         match self {
             Self::BlueSlime => SLIME_W,
+            Self::GreenSlime => GREEN_SLIME_W,
+            Self::PurpleSlime => PURPLE_SLIME_W,
             Self::Zombie => ZOMBIE_W,
             Self::DemonEye => EYE_W,
         }
@@ -104,6 +145,8 @@ impl EnemyKind {
     pub(crate) fn height(self) -> f32 {
         match self {
             Self::BlueSlime => SLIME_H,
+            Self::GreenSlime => GREEN_SLIME_H,
+            Self::PurpleSlime => PURPLE_SLIME_H,
             Self::Zombie => ZOMBIE_H,
             Self::DemonEye => EYE_H,
         }
@@ -113,6 +156,8 @@ impl EnemyKind {
     pub(crate) fn touch_damage(self) -> f32 {
         match self {
             Self::BlueSlime => 7.0,
+            Self::GreenSlime => 6.0,
+            Self::PurpleSlime => 12.0,
             Self::Zombie => 14.0,
             Self::DemonEye => 18.0,
         }
@@ -125,6 +170,8 @@ impl EnemyKind {
     pub(crate) fn max_hp(self) -> f32 {
         match self {
             Self::BlueSlime => 25.0,
+            Self::GreenSlime => 14.0,
+            Self::PurpleSlime => 40.0,
             Self::Zombie => 45.0,
             Self::DemonEye => 60.0,
         }
@@ -205,6 +252,14 @@ impl Enemy {
         Self::fresh(EnemyKind::BlueSlime, x, y)
     }
 
+    pub fn green_slime(x: f32, y: f32) -> Self {
+        Self::fresh(EnemyKind::GreenSlime, x, y)
+    }
+
+    pub fn purple_slime(x: f32, y: f32) -> Self {
+        Self::fresh(EnemyKind::PurpleSlime, x, y)
+    }
+
     pub fn zombie(x: f32, y: f32) -> Self {
         Self::fresh(EnemyKind::Zombie, x, y)
     }
@@ -267,7 +322,9 @@ impl Enemy {
             world.spawn_drop_at_tile(tx, ty, drop.id, drop.count);
         }
         match self.kind {
-            EnemyKind::BlueSlime => crate::fx::burst_gel(dust, ecx, ecy),
+            EnemyKind::BlueSlime | EnemyKind::GreenSlime | EnemyKind::PurpleSlime => {
+                crate::fx::burst_gel(dust, ecx, ecy)
+            }
             EnemyKind::Zombie => crate::fx::burst_dust(dust, ecx, ecy, 0.7),
             EnemyKind::DemonEye => crate::fx::burst_dust(dust, ecx, ecy, 0.45),
         }
@@ -286,9 +343,10 @@ impl Enemy {
         match self.kind {
             EnemyKind::Zombie => self.draw_sheet(draw, cam_x, cam_y, zombie, Self::walk_frame, light),
             EnemyKind::DemonEye => self.draw_sheet(draw, cam_x, cam_y, eye, Self::eye_frame, light),
-            EnemyKind::BlueSlime => {
+            k if k.is_slime() => {
                 self.draw_sheet(draw, cam_x, cam_y, slime, Self::slime_frame, light)
             }
+            _ => {}
         }
     }
 
@@ -362,10 +420,11 @@ impl Enemy {
         } else {
             Color::rgb(1.0, 1.0, 1.0)
         };
+        let kt = self.kind.tint().unwrap_or([1.0, 1.0, 1.0]);
         let tint = Color::rgba(
-            base.r * light.r.clamp(0.0, 1.0),
-            base.g * light.g.clamp(0.0, 1.0),
-            base.b * light.b.clamp(0.0, 1.0),
+            base.r * kt[0] * light.r.clamp(0.0, 1.0),
+            base.g * kt[1] * light.g.clamp(0.0, 1.0),
+            base.b * kt[2] * light.b.clamp(0.0, 1.0),
             1.0,
         );
         draw.tex_rect(sheet.tex, dest, uv, tint);
@@ -513,15 +572,15 @@ fn natural_spawn_tick(
 fn roll_surface_npc(world: &World, tx: i32, ty: i32, day: bool, rng: &mut LootRng) -> Option<Enemy> {
     let kind = if day {
         let spawn_dist = (tx - world.wrap_tx(world.spawn_tx)).abs();
-        // Next(3)==0 || (spawnDist < 200 && !expert) → 绿史莱姆（未实现），否则
-        // Next(10)==0 && spawnDist>400 → 紫史莱姆（未实现），其余 return 1 蓝史莱姆。
+        // GetBasicSlimeToSpawn（NPC.cs:5637）：Next(3)==0 || (spawnDist<200 && !expert) → -3 绿；
+        // 否则 Next(10)==0 && spawnDist>400 → -7 紫；否则 1 蓝。
         if rng.next_range(0, 3) == 0 || spawn_dist < 200 {
-            return None;
+            EnemyKind::GreenSlime
+        } else if rng.next_range(0, 10) == 0 && spawn_dist > 400 {
+            EnemyKind::PurpleSlime
+        } else {
+            EnemyKind::BlueSlime
         }
-        if rng.next_range(0, 10) == 0 && spawn_dist > 400 {
-            return None;
-        }
-        EnemyKind::BlueSlime
     } else {
         let special = rng.next_range(0, 6) == 0;
         if special && rng.next_range(0, 2) == 0 {
@@ -535,6 +594,8 @@ fn roll_surface_npc(world: &World, tx: i32, ty: i32, day: bool, rng: &mut LootRn
     let (w, h) = (kind.width(), kind.height());
     Some(match kind {
         EnemyKind::BlueSlime => Enemy::slime(cx - w * 0.5, ground_y - h),
+        EnemyKind::GreenSlime => Enemy::green_slime(cx - w * 0.5, ground_y - h),
+        EnemyKind::PurpleSlime => Enemy::purple_slime(cx - w * 0.5, ground_y - h),
         EnemyKind::DemonEye => Enemy::demon_eye(cx - w * 0.5, ground_y - h),
         EnemyKind::Zombie => Enemy::zombie(cx - w * 0.5, ground_y - h),
     })
@@ -627,9 +688,10 @@ fn enemy_center(e: &Enemy) -> (f32, f32) {
 /// 一个 60 Hz 逻辑 tick：AI 读取 `velocity` 与地面状态 → 修正速度 → 统一加重力 → 碰撞移动。
 fn tick_enemy(world: &World, e: &mut Enemy, player: &PlayerTarget, night: f32) {
     match e.kind {
-        EnemyKind::BlueSlime => tick_slime(world, e, player, night),
+        k if k.is_slime() => tick_slime(world, e, player, night),
         EnemyKind::DemonEye => tick_demon_eye(world, e, player, night),
         EnemyKind::Zombie => tick_zombie(world, e, player, night),
+        _ => {}
     }
 }
 
@@ -1139,6 +1201,28 @@ mod tests {
     }
 
     #[test]
+    fn slime_variants_match_vanilla_netid_defaults() {
+        let green = Enemy::green_slime(0.0, 0.0);
+        assert_eq!((green.kind.width(), green.kind.height()), (21.0, 17.0));
+        assert_eq!(green.max_hp, 14.0);
+        assert_eq!(green.kind.touch_damage(), 6.0);
+        assert_eq!(green.kind.defense(), 0.0);
+        assert_eq!(green.kind.knock_back_resist(), 1.2);
+        assert_eq!(green.kind.value(), 3.0);
+        assert_eq!(green.kind.tint(), Some([0.0, 220.0 / 255.0, 40.0 / 255.0]));
+
+        let purple = Enemy::purple_slime(0.0, 0.0);
+        assert_eq!((purple.kind.width(), purple.kind.height()), (28.0, 21.0));
+        assert_eq!(purple.max_hp, 40.0);
+        assert_eq!(purple.kind.touch_damage(), 12.0);
+        assert_eq!(purple.kind.defense(), 6.0);
+        assert_eq!(purple.kind.knock_back_resist(), 0.9);
+        assert_eq!(purple.kind.value(), 10.0);
+        assert_eq!(purple.kind.tint(), Some([200.0 / 255.0, 0.0, 1.0]));
+        assert!(green.kind.is_slime() && purple.kind.is_slime());
+    }
+
+    #[test]
     fn classic_defense_mitigates_by_half_defense_with_floor_one() {
         let mut slime = Enemy::slime(0.0, 0.0);
         assert_eq!(slime.apply_hit(DamageHit::kinetic(7.0), 5.0), 6.0);
@@ -1241,5 +1325,25 @@ mod tests {
         assert!(enemies
             .iter()
             .all(|e| matches!(e.kind, EnemyKind::DemonEye | EnemyKind::Zombie)));
+    }
+
+    #[test]
+    fn natural_spawner_daytime_near_spawn_rolls_green_slimes() {
+        let world = World::generate(1);
+        let (px, py) = world.spawn_pos();
+        let player = Player::new(px, py);
+        let mut rng = LootRng::new(11);
+        let mut enemies = Vec::new();
+        let mut acc = 0.0;
+        for _ in 0..60 * 180 {
+            tick_natural_spawns(&world, &mut enemies, &mut rng, &player, 0.0, TICK_SEC, &mut acc);
+        }
+        assert!(!enemies.is_empty(), "白天出生点附近应刷出绿史莱姆");
+        assert!(enemies.len() <= 5, "day cap 5, got {}", enemies.len());
+        assert!(
+            enemies.iter().all(|e| e.kind == EnemyKind::GreenSlime),
+            "出生点 200 格内白天仅绿史莱姆: {:?}",
+            enemies.iter().map(|e| e.kind).collect::<Vec<_>>()
+        );
     }
 }

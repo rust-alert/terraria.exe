@@ -99,6 +99,19 @@ fn roll_item_rules(kind: EnemyKind, rng: &mut LootRng, out: &mut Vec<Drop>) {
                 push(out, ItemId::SLIME_STAFF, 1);
             }
         }
+        EnemyKind::GreenSlime => {
+            // `ItemDropDatabase.cs:1073-1085`：npcNetIds11/12 均不含 -3，原版不掉条目物品
+            // （钱币与心/星仍走通用 NPCLoot_DropMoney / NPCLoot_DropCommonLifeAndMana）。
+        }
+        EnemyKind::PurpleSlime => {
+            // npcNetIds12：`Gel(1, 2, 5)` + `NormalvsExpert(1309, 10000, 7000)`。
+            if rng.chance_one_in(1) {
+                push(out, ItemId::GEL, rng.next_range(2, 6));
+            }
+            if rng.chance_one_in(10_000) {
+                push(out, ItemId::SLIME_STAFF, 1);
+            }
+        }
         EnemyKind::Zombie => {
             // npcNetIds15：三条独立 Common(1)。
             if rng.chance_one_in(50) {
@@ -261,6 +274,27 @@ mod tests {
         }
         // 期望 10 次；固定种子下给出宽区间防止偶然漂移。
         assert!((2..=30).contains(&staffs), "1/10000 法杖样本数异常：{staffs}");
+    }
+
+    #[test]
+    fn green_and_purple_slime_drops_match_vanilla_database() {
+        let mut rng = LootRng::new(41);
+        let ctx = LootContext::default();
+        for _ in 0..20_000 {
+            let drops = roll_npc_drops(EnemyKind::GreenSlime, &mut rng, &ctx);
+            assert_eq!(count_of(&drops, ItemId::GEL), 0, "绿史莱姆原版无条目掉落");
+            assert_eq!(count_of(&drops, ItemId::SLIME_STAFF), 0);
+        }
+        let mut staffs = 0;
+        for _ in 0..100_000 {
+            let drops = roll_npc_drops(EnemyKind::PurpleSlime, &mut rng, &ctx);
+            let gel = count_of(&drops, ItemId::GEL);
+            assert!((2..=5).contains(&gel), "紫史莱姆凝胶应为 2..=5，实际 {gel}");
+            if drops.iter().any(|d| d.id == ItemId::SLIME_STAFF) {
+                staffs += 1;
+            }
+        }
+        assert!((2..=30).contains(&staffs), "紫史莱姆 1/10000 法杖样本异常：{staffs}");
     }
 
     #[test]
