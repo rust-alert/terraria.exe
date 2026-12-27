@@ -8,6 +8,7 @@ use spark_renderer::DrawList;
 use tr_types::{BlockId, ItemId};
 
 use crate::resources::TerrariaState;
+use crate::tiles::{liquid_dest_row_offset, liquid_source_rows};
 use tr_world::{LightMap, LightSample};
 use tr_world::{
     TILE, World, screen_len, screen_of, view_extent, wrap_delta_x,
@@ -292,21 +293,33 @@ impl TerrariaState {
         light: LightSample,
     ) {
         let lv = world.fluid_level(tx, ty);
-        let fill = lv.fill_ratio().clamp(0.05, 1.0);
+        let fill = lv.fill_ratio().clamp(0.0, 1.0);
+        if fill <= 0.0 {
+            return;
+        }
         let tile_px = screen_len(TILE);
-        let h = tile_px * fill;
-        let top = sy + tile_px - h;
+        let px = tile_px / 16.0;
+        let (src_row, src_h) = liquid_source_rows(fill);
+        let offset = liquid_dest_row_offset(fill);
+        let top = sy + offset as f32 * px;
         let surface = fill < 0.999 || world.get(tx, ty - 1) != BlockId::WATER;
-        let Some(view) = self
-            .render
-            .tile_atlas
-            .liquid_frame(false, surface, self.liquid_anim_frame())
-        else {
+        let Some(view) = self.render.tile_atlas.liquid_frame(
+            false,
+            surface,
+            self.liquid_anim_frame(),
+            src_row,
+            src_h,
+        ) else {
             return;
         };
         // 原版 LiquidRenderer.DEFAULT_OPACITY[0] = 0.6f
         let body = shade(Color::rgba(1.0, 1.0, 1.0, 0.6), light);
-        draw.tex_rect(view.tex, Rect::new(sx, top, tile_px, h), view.uv, body);
+        draw.tex_rect(
+            view.tex,
+            Rect::new(sx, top, tile_px, src_h as f32 * px),
+            view.uv,
+            body,
+        );
     }
 
     fn draw_lava_body(
@@ -321,21 +334,28 @@ impl TerrariaState {
     ) {
         // 原版 LiquidRenderer.DEFAULT_OPACITY[1] = 0.95f，岩浆自发光不乘环境暗光。
         let lv = world.fluid_level(tx, ty);
-        let fill = lv.fill_ratio().clamp(0.12, 1.0);
+        let fill = lv.fill_ratio().clamp(0.0, 1.0);
+        if fill <= 0.0 {
+            return;
+        }
         let tile_px = screen_len(TILE);
-        let h = tile_px * fill;
-        let top = sy + tile_px - h;
+        let px = tile_px / 16.0;
+        let (src_row, src_h) = liquid_source_rows(fill);
+        let offset = liquid_dest_row_offset(fill);
+        let top = sy + offset as f32 * px;
         let surface = fill < 0.999 || world.get(tx, ty - 1) != BlockId::LAVA;
-        let Some(view) = self
-            .render
-            .tile_atlas
-            .liquid_frame(true, surface, self.liquid_anim_frame())
-        else {
+        let Some(view) = self.render.tile_atlas.liquid_frame(
+            true,
+            surface,
+            self.liquid_anim_frame(),
+            src_row,
+            src_h,
+        ) else {
             return;
         };
         draw.tex_rect(
             view.tex,
-            Rect::new(sx, top, tile_px, h),
+            Rect::new(sx, top, tile_px, src_h as f32 * px),
             view.uv,
             Color::rgba(1.0, 1.0, 1.0, 0.95),
         );

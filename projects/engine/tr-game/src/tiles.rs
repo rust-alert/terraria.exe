@@ -148,15 +148,24 @@ impl TileAtlas {
         })
     }
 
-    /// 原版 `LiquidRenderer.DrawNormalLiquids` 的 16×16 源格：
+    /// 原版 `LiquidRenderer.DrawNormalLiquids` 的液体源格：
     /// 表面液体用 `y=1280`，普通液体用 `animationFrame * 80`（0..15 共 16 帧）。
-    pub fn liquid_frame(&self, lava: bool, surface: bool, anim: u32) -> Option<TileView> {
+    /// `src_row` / `src_h` 是 16×16 源格内的纵向裁剪（像素），对应 `SourceRectangle`。
+    pub fn liquid_frame(
+        &self,
+        lava: bool,
+        surface: bool,
+        anim: u32,
+        src_row: u32,
+        src_h: u32,
+    ) -> Option<TileView> {
         let meta = if lava {
             self.liquid_lava.as_ref()?
         } else {
             self.liquid_water.as_ref()?
         };
-        liquid_frame_uv(meta.w, meta.h, surface, anim).map(|uv| TileView { tex: meta.tex, uv })
+        liquid_frame_uv(meta.w, meta.h, surface, anim, src_row, src_h)
+            .map(|uv| TileView { tex: meta.tex, uv })
     }
 
     /// 视口内出现的方块 / 墙：缺图集则立刻 decode 一张，禁止一次挂全 Content。
@@ -373,23 +382,47 @@ impl TileAtlas {
     }
 }
 
-fn liquid_frame_uv(sheet_w: u32, sheet_h: u32, surface: bool, anim: u32) -> Option<Rect> {
-    if sheet_w < 16 || sheet_h < 16 {
+/// 原版 `LiquidRenderer` 的液体格纵向布局（16 像素源格）：
+/// `num23 = min(0.75, 1 - fill)` 是可见上壁，`LiquidOffset.y = floor(num23*16)`，
+/// `SourceRectangle.Height = ceil((1 - num23)*16)`，因此低位液体至少保留 4 像素高，
+/// 绘制时按源格像素裁剪并向下偏移，不把整格贴图纵向拉伸压扁。
+pub fn liquid_source_rows(fill: f32) -> (u32, u32) {
+    let visible_top = (1.0 - fill.clamp(0.0, 1.0)).min(0.75);
+    let offset = (visible_top * 16.0).floor() as u32;
+    (0, 16 - offset.min(15))
+}
+
+/// 底部部分填充时液体格在目标方块内的纵向像素偏移（未缩放 16px 像素）。
+pub fn liquid_dest_row_offset(fill: f32) -> u32 {
+    let visible_top = (1.0 - fill.clamp(0.0, 1.0)).min(0.75);
+    (visible_top * 16.0).floor() as u32
+}
+
+fn liquid_frame_uv(
+    sheet_w: u32,
+    sheet_h: u32,
+    surface: bool,
+    anim: u32,
+    src_row: u32,
+    src_h: u32,
+) -> Option<Rect> {
+    if sheet_w < 16 || sheet_h < 16 || src_h == 0 || src_h > 16 || src_row > 16 - src_h {
         return None;
     }
-    let y = if surface {
+    let frame_y = if surface {
         1280u32
     } else {
         (anim % 16) * 80
     };
-    if y + 16 > sheet_h {
+    let y = frame_y + src_row;
+    if y + src_h > sheet_h {
         return None;
     }
     Some(Rect::new(
         0.0,
         y as f32 / sheet_h as f32,
         16.0 / sheet_w as f32,
-        16.0 / sheet_h as f32,
+        src_h as f32 / sheet_h as f32,
     ))
 }
 
@@ -415,11 +448,11 @@ fn upload_rgba(draw: &mut DrawList, w: u32, h: u32, rgba: Vec<u8>) -> Option<Tex
 
 #[cfg(test)]
 mod liquid_frame_tests {
-    use super::liquid_frame_uv;
+    use super::{liquid_dest_row_offset, liquid_frame_uv, liquid_source_rows};
 
     #[test]
     fn body_frame_uses_vanilla_80px_animation_stride() {
-        let uv = liquid_frame_uv(48, 1360, false, 3).expect("body frame");
+        let uv = liquid_frame_uv(48, 1360, false, 3, 0, 16).expect("body frame");
         assert!((uv.x - 0.0).abs() < f32::EPSILON);
         assert!((uv.y - 240.0 / 1360.0).abs() < 1e-6);
         assert!((uv.w - 16.0 / 48.0).abs() < 1e-6);
@@ -428,15 +461,38 @@ mod liquid_frame_tests {
 
     #[test]
     fn surface_frame_uses_vanilla_1280_row() {
-        let uv = liquid_frame_uv(48, 1360, true, 9).expect("surface frame");
+        let uv = liquid_frame_uv(48, 1360, true, 9, 0, 16).expect("surface frame");
         assert!((uv.y - 1280.0 / 1360.0).abs() < 1e-6);
     }
 
     #[test]
     fn short_sheet_rejects_out_of_range_frames() {
-        assert!(liquid_frame_uv(48, 1024, true, 0).is_none());
-        assert!(liquid_frame_uv(16, 1200, false, 15).is_none());
-        assert!(liquid_frame_uv(8, 1360, false, 0).is_none());
+        assert!(liquid_frame_uv(48, 1024, true, 0, 0, 16).is_none());
+        assert!(liquid_frame_uv(16, 1200, false, 15, 0, 16).is_none());
+        assert!(liquid_frame_uv(8, 1360, false, 0, 0, 16).is_none());
+    }
+
+    #[test]
+    fn partial_fill_crops_source_and_offsets_instead_of_stretching() {
+        // 满格：不裁剪不偏移。
+        assert_eq!(liquid_source_rows(1.0), (0, 16));
+        assert_eq!(liquid_dest_row_offset(1.0), 0);
+        // 半格：源格裁 8px，目标向下偏移 8px。
+        assert_eq!(liquid_source_rows(0.5), (0, 8));
+        assert_eq!(liquid_dest_row_offset(0.5), 8);
+        // 原版 num23 = floor(min(0.75, 1-fill)*16)，低位至少保留 4px。
+        assert_eq!(liquid_source_rows(0.3), (0, 5));
+        assert_eq!(liquid_dest_row_offset(0.3), 11);
+        assert_eq!(liquid_source_rows(0.05), (0, 4));
+        assert_eq!(liquid_dest_row_offset(0.05), 12);
+    }
+
+    #[test]
+    fn cropped_frame_keeps_top_rows_of_the_animation_cell() {
+        let uv = liquid_frame_uv(48, 1360, false, 2, 0, 10).expect("cropped body frame");
+        assert!((uv.y - 160.0 / 1360.0).abs() < 1e-6);
+        assert!((uv.h - 10.0 / 1360.0).abs() < 1e-6);
+        assert!(liquid_frame_uv(48, 1360, false, 2, 0, 17).is_none());
     }
 }
 
