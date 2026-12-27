@@ -512,10 +512,7 @@ impl TerrariaState {
 
         // 迷你地形刻度条非原版默认 HUD，移除；坐标芯片已由 retained 层隐藏。
 
-        if self.ui.debug_hud {
-            self.paint_debug_overlay(canvas, player, world);
-        }
-
+        
         if self.play.shop_open {
             self.paint_shop(canvas);
         }
@@ -547,49 +544,7 @@ impl TerrariaState {
         }
     }
 
-    fn paint_debug_overlay(
-        &self,
-        canvas: &mut impl HudCanvas,
-        player: &crate::player::Player,
-        world: &tr_world::World,
-    ) {
-        let tx = world.wrap_tx(((player.x + crate::player::HIT_W * 0.5) / TILE).floor() as i32);
-        let ty = (player.y / TILE).floor() as i32;
-        let biome = world.biome_at_xy(tx, ty).name();
-        let home = if player.home_spawn.is_some() {
-            "有"
-        } else {
-            "无"
-        };
-        let hand = {
-            let sel = player.selected_item();
-            if let Some((c, m)) = player.inv.tool_dur_left(sel) {
-                format!("{} {}/{}", sel.label(), c, m)
-            } else {
-                sel.label().to_string()
-            }
-        };
-        canvas.fill_rect(Rect::new(72.0, 64.0, 520.0, 72.0), Color::rgba(0.02, 0.04, 0.08, 0.88));
-        canvas.text(84.0, 72.0, 12.0, Color::rgb(0.55, 1.0, 0.7), "F3 调试");
-        canvas.text(
-            84.0,
-            92.0,
-            12.0,
-            TEXT_DIM,
-            format!(
-                "群系:{biome}  家园:{home}  站:{}  怪:{}  甲:{:.0}%  手:{hand}",
-                match player.craft_station_now(world) {
-                    CraftStation::Hand => "徒手",
-                    CraftStation::Workbench => "工作台",
-                    CraftStation::Furnace => "熔炉",
-                },
-                self.play.enemies.len(),
-                player.defense() * 100.0,
-            ),
-        );
-        canvas.text(84.0, 110.0, 12.0, TEXT_DIM, "I 背包  Esc 暂停  M 地图  E 交互");
-    }
-
+    
     pub(crate) fn paint_shop(&self, canvas: &mut impl HudCanvas) {
         // 原版商店格（10×4，`(73, 258)`，scale 0.755，`Inventory_Back6`）由 retained 槽位绘制；
         // 这里只叠商品图标（原版 `ItemSlot.Draw`：中心 slot+26*scale，尺寸按 `sizeLimit=32`）。
