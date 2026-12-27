@@ -5,22 +5,24 @@ use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
 
 use spark_types::{Color, Rect};
 use spark_renderer::DrawList;
-use tr_types::{DamageHit, ItemId, ResistProfile, resolve_damage};
+use tr_types::{DamageHit, ItemId};
 
+use crate::loot::{LootContext, LootRng, roll_npc_drops};
 use crate::player::Player;
 use tr_world::{
     LightSample, TILE, World, screen_len, screen_of, wrap_delta_x,
 };
 
 const GRAVITY: f32 = TILE * 40.0;
-const SLIME_W: f32 = TILE * 0.9;
-const SLIME_H: f32 = TILE * 0.7;
+/// 原版 `NPC.SetDefaults`：蓝史莱姆 24×18、僵尸 18×40、恶魔眼 30×32（像素）。
+const SLIME_W: f32 = TILE * 24.0 / 16.0;
+const SLIME_H: f32 = TILE * 18.0 / 16.0;
 const ZOMBIE_W: f32 = TILE * (18.0 / 16.0);
 const ZOMBIE_H: f32 = TILE * (40.0 / 16.0);
-const EYE_W: f32 = TILE * 1.5;
-const EYE_H: f32 = TILE * 0.85;
-const TOUCH_CD: f32 = 0.85;
-const WINDUP_TIME: f32 = 0.32;
+const EYE_W: f32 = TILE * (30.0 / 16.0);
+const EYE_H: f32 = TILE * (32.0 / 16.0);
+/// 原版接触伤害受玩家无敌帧约束：`Player.immuneTime` 40 tick ≈ 0.7 s。
+const TOUCH_CD: f32 = 0.7;
 
 /// 敌怪身份（AI / 视觉 / 抗性绑定）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,10 +68,29 @@ impl EnemyKind {
         }
     }
 
-    fn resist(self) -> ResistProfile {
+    fn defense(self) -> f32 {
+        // `NPC.SetDefaults`：type 1 = 2、type 2 = 2、type 3 = 6。
         match self {
-            Self::BlueSlime => ResistProfile::slime(),
-            Self::Zombie | Self::DemonEye => ResistProfile::neutral(),
+            Self::BlueSlime | Self::DemonEye => 2.0,
+            Self::Zombie => 6.0,
+        }
+    }
+
+    /// 原版 `knockBackResist`：未覆写默认 1.0；恶魔眼 0.8、僵尸 0.5。
+    fn knock_back_resist(self) -> f32 {
+        match self {
+            Self::BlueSlime => 1.0,
+            Self::DemonEye => 0.8,
+            Self::Zombie => 0.5,
+        }
+    }
+
+    /// 原版 `NPC.value`（铜币计价）。
+    pub(crate) fn value(self) -> f32 {
+        match self {
+            Self::BlueSlime => 25.0,
+            Self::DemonEye => 75.0,
+            Self::Zombie => 60.0,
         }
     }
 
@@ -89,8 +110,8 @@ impl EnemyKind {
         }
     }
 
-    /// Classic 接触伤（待行为回放复核）。
-    fn touch_damage(self) -> f32 {
+    /// 接触伤害（原版 `NPC.damage`）。
+    pub(crate) fn touch_damage(self) -> f32 {
         match self {
             Self::BlueSlime => 7.0,
             Self::Zombie => 14.0,
@@ -102,7 +123,7 @@ impl EnemyKind {
         matches!(self, Self::DemonEye)
     }
 
-    fn max_hp(self) -> f32 {
+    pub(crate) fn max_hp(self) -> f32 {
         match self {
             Self::BlueSlime => 25.0,
             Self::Zombie => 45.0,
@@ -123,11 +144,8 @@ pub struct Enemy {
     pub hurt_cd: f32,
     pub touch_cd: f32,
     pub facing: f32,
-    pub resist: ResistProfile,
     /// 弹跳 / 飞行动画相位。
     pub bob: f32,
-    /// 接触攻击前摇剩余时间。
-    pub windup_t: f32,
     /// 史莱姆：受伤或入夜后才追玩家。
     pub aggro: bool,
 }
@@ -147,9 +165,7 @@ impl Enemy {
             hurt_cd: 0.0,
             touch_cd: 0.0,
             facing: 1.0,
-            resist: kind.resist(),
             bob: 0.0,
-            windup_t: 0.0,
             aggro: false,
         }
     }
@@ -168,9 +184,7 @@ impl Enemy {
             hurt_cd: 0.0,
             touch_cd: 0.0,
             facing: 1.0,
-            resist: kind.resist(),
             bob: 0.0,
-            windup_t: 0.0,
             aggro: true,
         }
     }
@@ -189,25 +203,42 @@ impl Enemy {
             hurt_cd: 0.0,
             touch_cd: 0.0,
             facing: 1.0,
-            resist: kind.resist(),
             bob: 0.0,
-            windup_t: 0.0,
             aggro: true,
         }
     }
 
-    /// 经抗性矩阵结算伤害；`knock_dir` 为水平击退符号（相对 TILE）。
-    pub fn apply_hit(&mut self, hit: DamageHit, knock_dir: f32) -> f32 {
-        let actual = resolve_damage(hit, self.resist);
-        if actual <= 0.0 {
+    /// 原版 `Main.CalculateDamageNPCsTake(Damage, defense)`（Classic）：
+    /// `max(1, Damage - Defense * 0.5)`；`knockback` 为带方向的原始击退值。
+    pub fn apply_hit(&mut self, hit: DamageHit, knockback: f32) -> f32 {
+        if hit.amount <= 0.0 {
             return 0.0;
         }
+        let actual = (hit.amount - self.kind.defense() * 0.5).max(1.0).floor();
         self.hp -= actual;
         self.hurt_cd = 0.35;
         self.aggro = true;
-        self.vx = knock_dir.signum() * TILE * hit.amount.max(1.0).min(14.0);
-        if knock_dir.abs() < 0.01 {
-            self.vx = self.facing * TILE * 8.0;
+        let kb = knockback.abs();
+        if kb > 0.0 {
+            let resist = self.kind.knock_back_resist();
+            let mut num = kb * resist;
+            // 原版 82214-82241 的击退上限折减。
+            if num > 8.0 {
+                num = 8.0 + (num - 8.0) * 0.9;
+            }
+            if num > 10.0 {
+                num = 10.0 + (num - 10.0) * 0.8;
+            }
+            if num > 12.0 {
+                num = 12.0 + (num - 12.0) * 0.7;
+            }
+            if num > 14.0 {
+                num = 14.0 + (num - 14.0) * 0.6;
+            }
+            let num = num.min(16.0);
+            // 原版速度为 px/tick，本引擎为 px/s。
+            self.vx = num * knockback.signum() * resist * 60.0;
+            self.vy = -num * 0.75 * resist * 60.0;
         }
         actual
     }
@@ -216,7 +247,7 @@ impl Enemy {
         (self.x, self.y, self.kind.width(), self.kind.height())
     }
 
-    /// 击杀掉落：史莱姆凝胶+铜币，僵尸铜币。
+    /// 击杀掉落：按原版条目表/钱币/心星顺序掷骰后逐堆落地。
     pub fn drop_loot(
         &self,
         world: &mut World,
@@ -225,24 +256,16 @@ impl Enemy {
         ecy: f32,
         tx: i32,
         ty: i32,
+        rng: &mut LootRng,
+        ctx: &LootContext,
     ) {
+        for drop in roll_npc_drops(self.kind, rng, ctx) {
+            world.spawn_drop_at_tile(tx, ty, drop.id, drop.count);
+        }
         match self.kind {
-            EnemyKind::BlueSlime => {
-                world.spawn_drop_at_tile(tx, ty, ItemId::GEL, 2);
-                let coins = 1 + ((world.seed ^ (tx as u64).wrapping_mul(17)) % 3) as u32;
-                world.spawn_drop_at_tile(tx, ty, ItemId::COPPER_COIN, coins);
-                crate::fx::burst_gel(dust, ecx, ecy);
-            }
-            EnemyKind::Zombie => {
-                let coins = 3 + ((world.seed ^ (tx as u64).wrapping_mul(31)) % 5) as u32;
-                world.spawn_drop_at_tile(tx, ty, ItemId::COPPER_COIN, coins);
-                crate::fx::burst_dust(dust, ecx, ecy, 0.7);
-            }
-            EnemyKind::DemonEye => {
-                let coins = 2 + ((world.seed ^ (tx as u64).wrapping_mul(23)) % 4) as u32;
-                world.spawn_drop_at_tile(tx, ty, ItemId::COPPER_COIN, coins);
-                crate::fx::burst_dust(dust, ecx, ecy, 0.45);
-            }
+            EnemyKind::BlueSlime => crate::fx::burst_gel(dust, ecx, ecy),
+            EnemyKind::Zombie => crate::fx::burst_dust(dust, ecx, ecy, 0.7),
+            EnemyKind::DemonEye => crate::fx::burst_dust(dust, ecx, ecy, 0.45),
         }
     }
 
@@ -318,7 +341,7 @@ impl Enemy {
             0.0
         };
         let sy = screen_of(self.y, cam_y) + bob;
-        let flash = self.hurt_cd > 0.0 || self.windup_t > 0.0;
+        let flash = self.hurt_cd > 0.0;
 
         // 缺真实贴图时放弃绘制，不用程序化色块伪装敌人。
         let Some(sheet) = sheet else {
@@ -384,8 +407,6 @@ pub fn update_enemies(
 ) {
     let (px, py, pw, ph) = player.hitbox();
     let pcx = px + pw * 0.5;
-    let aggro = 1.0 + night * 0.85;
-    let dmg_mul = 1.0 + night * 0.5;
     enemies.retain_mut(|e| {
         if e.hurt_cd > 0.0 {
             e.hurt_cd -= dt;
@@ -416,7 +437,7 @@ pub fn update_enemies(
                 let dy = pcy - ecy;
                 let engage = dx.abs() < TILE * 36.0;
                 let speed = if engage {
-                    TILE * 3.8 * aggro
+                    TILE * 3.8
                 } else {
                     TILE * 1.6
                 };
@@ -434,15 +455,11 @@ pub fn update_enemies(
                     e.hp -= dt * 40.0;
                 }
                 let chase = night > 0.35;
-                let mut speed = if chase {
+                e.vx = if chase {
                     TILE * (1.8 + night * 1.0) * e.facing
                 } else {
                     TILE * 0.6 * e.facing
                 };
-                if e.windup_t > 0.0 {
-                    speed *= 0.15;
-                }
-                e.vx = speed;
                 e.vy += GRAVITY * dt;
             }
             EnemyKind::BlueSlime => {
@@ -475,10 +492,6 @@ pub fn update_enemies(
                         }
                         e.vx = e.facing * TILE * 1.1;
                     }
-                    if e.windup_t > 0.0 {
-                        e.vx *= 0.2;
-                        e.vy *= 0.55;
-                    }
                 }
             }
         }
@@ -488,21 +501,12 @@ pub fn update_enemies(
 
         let (ex, ey, ew, eh) = e.hitbox();
         let touching = aabb(px, py, pw, ph, ex, ey, ew, eh);
-        if touching && e.touch_cd <= 0.0 {
-            if e.windup_t <= 0.0 {
-                e.windup_t = WINDUP_TIME;
-            } else {
-                e.windup_t -= dt;
-                if e.windup_t <= 0.0 {
-                    player.hurt_hit(DamageHit::kinetic(e.kind.touch_damage() * dmg_mul));
-                    crate::sfx::player_hurt(sfx, audio);
-                    e.touch_cd = (TOUCH_CD * (1.0 - night * 0.25)).max(0.45);
-                    e.windup_t = 0.0;
-                    player.vx = -e.facing * TILE * (8.0 + night * 4.0);
-                }
-            }
-        } else {
-            e.windup_t = 0.0;
+        // 原版接触伤害立即结算，由玩家无敌帧约束频率。
+        if touching && e.touch_cd <= 0.0 && player.iframes <= 0.0 {
+            player.hurt_hit(DamageHit::kinetic(e.kind.touch_damage()));
+            crate::sfx::player_hurt(sfx, audio);
+            e.touch_cd = TOUCH_CD;
+            player.vx = -e.facing * TILE * 8.0;
         }
 
         e.hp > 0.0
@@ -566,6 +570,7 @@ pub fn try_melee(
     world: &mut World,
     floaters: &mut Vec<crate::fx::DamageFloater>,
     dust: &mut Vec<crate::fx::DustParticle>,
+    rng: &mut LootRng,
 ) -> Option<String> {
     let wpn = player
         .selected_item()
@@ -602,7 +607,13 @@ pub fn try_melee(
         if e.hp <= 0.0 {
             let tx = world.wrap_tx((ecx / TILE).floor() as i32);
             let ty = (ecy / TILE).floor() as i32;
-            e.drop_loot(world, dust, ecx, ecy, tx, ty);
+            let ctx = LootContext {
+                hp: player.hp,
+                max_hp: player.max_hp,
+                mp: player.mp,
+                max_mp: player.max_mp,
+            };
+            e.drop_loot(world, dust, ecx, ecy, tx, ty, rng, &ctx);
             killed = Some(format!(
                 "{}碎裂（{} −{actual:.0}）",
                 e.kind.label(),
@@ -618,5 +629,60 @@ pub fn try_melee(
         Some(format!("{} −{last_actual:.0}", wpn.dtype.name()))
     } else {
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vanilla_npc_stats_and_hitboxes() {
+        let slime = Enemy::slime(0.0, 0.0);
+        let eye = Enemy::demon_eye(0.0, 0.0);
+        let zombie = Enemy::zombie(0.0, 0.0);
+        assert_eq!(
+            (slime.kind.width(), slime.kind.height()),
+            (TILE * 24.0 / 16.0, TILE * 18.0 / 16.0)
+        );
+        assert_eq!(
+            (eye.kind.width(), eye.kind.height()),
+            (TILE * 30.0 / 16.0, TILE * 32.0 / 16.0)
+        );
+        assert_eq!(
+            (zombie.kind.width(), zombie.kind.height()),
+            (TILE * 18.0 / 16.0, TILE * 40.0 / 16.0)
+        );
+        assert_eq!(slime.max_hp, 25.0);
+        assert_eq!(eye.max_hp, 60.0);
+        assert_eq!(zombie.max_hp, 45.0);
+        assert_eq!(slime.kind.touch_damage(), 7.0);
+        assert_eq!(eye.kind.touch_damage(), 18.0);
+        assert_eq!(zombie.kind.touch_damage(), 14.0);
+        assert_eq!(slime.kind.defense(), 2.0);
+        assert_eq!(eye.kind.defense(), 2.0);
+        assert_eq!(zombie.kind.defense(), 6.0);
+    }
+
+    #[test]
+    fn classic_defense_mitigates_by_half_defense_with_floor_one() {
+        let mut slime = Enemy::slime(0.0, 0.0);
+        assert_eq!(slime.apply_hit(DamageHit::kinetic(7.0), 5.0), 6.0);
+        let mut zombie = Enemy::zombie(0.0, 0.0);
+        assert_eq!(zombie.apply_hit(DamageHit::kinetic(7.0), 5.0), 4.0);
+        let mut eye = Enemy::demon_eye(0.0, 0.0);
+        assert_eq!(eye.apply_hit(DamageHit::kinetic(1.0), 0.0), 1.0);
+        assert_eq!(eye.hp, 59.0);
+    }
+
+    #[test]
+    fn knockback_uses_vanilla_resistance_and_tick_to_second_scale() {
+        let mut slime = Enemy::slime(0.0, 0.0);
+        slime.apply_hit(DamageHit::kinetic(5.0), 5.0);
+        assert!((slime.vx - 300.0).abs() < 0.01, "蓝史莱姆击退 {}", slime.vx);
+        let mut zombie = Enemy::zombie(0.0, 0.0);
+        zombie.apply_hit(DamageHit::kinetic(5.0), 5.0);
+        // 5 * 0.5 = 2.5 px/tick，第二次乘 0.5 → 1.25 px/tick → 75 px/s
+        assert!((zombie.vx - 75.0).abs() < 0.01, "僵尸击退 {}", zombie.vx);
     }
 }

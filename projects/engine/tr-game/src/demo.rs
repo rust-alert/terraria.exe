@@ -135,6 +135,7 @@ impl TerrariaState {
                 world,
                 &mut self.play.damage_fx,
                 &mut self.play.dust_fx,
+                &mut self.play.loot_rng,
             ) {
                 tracing::info!(msg, "demo melee");
             }

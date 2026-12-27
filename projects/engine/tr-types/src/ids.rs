@@ -234,6 +234,30 @@ impl ItemId {
     pub const STONE_WALL: Self = Self(26);
     /// 铜币。`ItemID.CopperCoin` = 71。
     pub const COPPER_COIN: Self = Self(71);
+    /// 银币。`ItemID.SilverCoin` = 72。
+    pub const SILVER_COIN: Self = Self(72);
+    /// 金币。`ItemID.GoldCoin` = 73。
+    pub const GOLD_COIN: Self = Self(73);
+    /// 铂金币。`ItemID.PlatinumCoin` = 74。
+    pub const PLATINUM_COIN: Self = Self(74);
+    /// 晶状体。`ItemID.Lens` = 38。
+    pub const LENS: Self = Self(38);
+    /// 黑晶状体。`ItemID.BlackLens` = 236。
+    pub const BLACK_LENS: Self = Self(236);
+    /// 可疑眼球。`ItemID.SuspiciousLookingEye` = 43。
+    pub const SUSPICIOUS_LOOKING_EYE: Self = Self(43);
+    /// 心。`ItemID.Heart` = 58。
+    pub const HEART: Self = Self(58);
+    /// 星星。`ItemID.Star` = 184。
+    pub const STAR: Self = Self(184);
+    /// 镣铐。`ItemID.Shackle` = 216。
+    pub const SHACKLE: Self = Self(216);
+    /// 僵尸臂。`ItemID.ZombieArm` = 1304。
+    pub const ZOMBIE_ARM: Self = Self(1304);
+    /// 史莱姆法杖。`ItemID.SlimeStaff` = 1309。
+    pub const SLIME_STAFF: Self = Self(1309);
+    /// 毛绒 Spiffo。`ItemID.SpiffoPlush` = 5332。
+    pub const SPIFFO_PLUSH: Self = Self(5332);
     /// 魔镜。`ItemID.MagicMirror` = 50。
     pub const MAGIC_MIRROR: Self = Self(50);
     /// 铜头盔。`ItemID.CopperHelmet` = 89，防御 1。
@@ -243,7 +267,7 @@ impl ItemId {
     /// 铜护胫。`ItemID.CopperGreaves` = 76，防御 1。
     pub const COPPER_GREAVES: Self = Self(76);
 
-    pub const ALL: [Self; 42] = [
+    pub const ALL: [Self; 54] = [
         Self::DIRT,
         Self::STONE,
         Self::WOOD,
@@ -274,6 +298,18 @@ impl ItemId {
         Self::WOOD_WALL,
         Self::STONE_WALL,
         Self::COPPER_COIN,
+        Self::SILVER_COIN,
+        Self::GOLD_COIN,
+        Self::PLATINUM_COIN,
+        Self::LENS,
+        Self::BLACK_LENS,
+        Self::SUSPICIOUS_LOOKING_EYE,
+        Self::HEART,
+        Self::STAR,
+        Self::SHACKLE,
+        Self::ZOMBIE_ARM,
+        Self::SLIME_STAFF,
+        Self::SPIFFO_PLUSH,
         Self::MAGIC_MIRROR,
         Self::COPPER_SWORD,
         Self::IRON_PICK,

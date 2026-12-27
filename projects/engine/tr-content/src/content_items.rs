@@ -482,6 +482,103 @@ impl ContentModule for BootstrapItems {
             .armor(ArmorSlot::Legs, 1)
             .color([0.85, 0.55, 0.28])
             .register()?;
+        // 原版掉落物：名称取自中文 `ItemName` 表，身份号与 `ItemID` 一致。
+        registry
+            .item_entry(ItemId::SILVER_COIN.0)
+            .key("terraria:silver_coin")
+            .name("银币")
+            .item_file(72)
+            .color([0.82, 0.86, 0.92])
+            .register()?;
+        registry
+            .item_entry(ItemId::GOLD_COIN.0)
+            .key("terraria:gold_coin")
+            .name("金币")
+            .item_file(73)
+            .color([1.0, 0.82, 0.25])
+            .register()?;
+        registry
+            .item_entry(ItemId::PLATINUM_COIN.0)
+            .key("terraria:platinum_coin")
+            .name("铂金币")
+            .item_file(74)
+            .color([0.86, 0.9, 0.96])
+            .register()?;
+        registry
+            .item_entry(ItemId::LENS.0)
+            .key("terraria:lens")
+            .name("晶状体")
+            .item_file(38)
+            .color([0.78, 0.84, 0.92])
+            .register()?;
+        registry
+            .item_entry(ItemId::BLACK_LENS.0)
+            .key("terraria:black_lens")
+            .name("黑晶状体")
+            .item_file(236)
+            .color([0.16, 0.12, 0.2])
+            .register()?;
+        registry
+            .item_entry(ItemId::SUSPICIOUS_LOOKING_EYE.0)
+            .key("terraria:suspicious_looking_eye")
+            .name("可疑眼球")
+            .item_file(43)
+            .color([0.82, 0.32, 0.34])
+            .register()?;
+        registry
+            .item_entry(ItemId::HEART.0)
+            .key("terraria:heart")
+            .name("心")
+            .item_file(58)
+            .color([0.9, 0.28, 0.34])
+            .register()?;
+        registry
+            .item_entry(ItemId::STAR.0)
+            .key("terraria:star")
+            .name("星星")
+            .item_file(184)
+            .color([0.92, 0.82, 0.3])
+            .register()?;
+        registry
+            .item_entry(ItemId::SHACKLE.0)
+            .key("terraria:shackle")
+            .name("镣铐")
+            .item_file(216)
+            .color([0.62, 0.62, 0.66])
+            .register()?;
+        // 原版 `Item.cs` case 1304：damage=15、useTime=22、knockBack=5.5、melee。
+        registry
+            .item_entry(ItemId::ZOMBIE_ARM.0)
+            .key("terraria:zombie_arm")
+            .name("僵尸臂")
+            .item_file(1304)
+            .weapon(WeaponStats {
+                kind: WeaponKind::Melee,
+                damage: 15.0,
+                dtype: DamageType::Kinetic,
+                interval: 22.0 / 60.0,
+                reach_or_speed: 2.0,
+                knockback: 5.5,
+                mana_cost: 0.0,
+                ammo: None,
+                projectile: None,
+            })
+            .color([0.52, 0.64, 0.42])
+            .register()?;
+        registry
+            .item_entry(ItemId::SLIME_STAFF.0)
+            .key("terraria:slime_staff")
+            .name("史莱姆法杖")
+            .item_file(1309)
+            .color([0.55, 0.72, 0.98])
+            .register()?;
+        registry
+            .item_entry(ItemId::SPIFFO_PLUSH.0)
+            .key("terraria:spiffo_plush")
+            .name("毛绒Spiffo")
+            .item_file(5332)
+            .color([0.72, 0.46, 0.3])
+            .register()?;
         Ok(())
     }
 }

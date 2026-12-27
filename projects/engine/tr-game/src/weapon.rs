@@ -185,6 +185,8 @@ fn hit_enemy(
     floaters: &mut Vec<crate::fx::DamageFloater>,
     dust: &mut Vec<crate::fx::DustParticle>,
     kill_msg: &mut Option<String>,
+    loot_rng: &mut crate::loot::LootRng,
+    loot_ctx: &crate::loot::LootContext,
 ) {
     let (ex, ey, ew, eh) = e.hitbox();
     let hit_d = DamageHit::new(damage, dtype);
@@ -195,7 +197,7 @@ fn hit_enemy(
         let ecy = ey + eh * 0.5;
         let etx = world.wrap_tx((ecx / TILE).floor() as i32);
         let ety = (ecy / TILE).floor() as i32;
-        e.drop_loot(world, dust, ecx, ecy, etx, ety);
+        e.drop_loot(world, dust, ecx, ecy, etx, ety, loot_rng, loot_ctx);
         *kill_msg = Some(format!("击杀（{} −{actual:.0}）", dtype.name()));
     } else {
         *kill_msg = Some(format!("{} −{actual:.0}", dtype.name()));
@@ -210,9 +212,16 @@ pub fn update_projectiles(
     enemies: &mut Vec<Enemy>,
     floaters: &mut Vec<crate::fx::DamageFloater>,
     dust: &mut Vec<crate::fx::DustParticle>,
+    loot_rng: &mut crate::loot::LootRng,
     dt: f32,
 ) -> Option<String> {
     let mut kill_msg = None;
+    let loot_ctx = crate::loot::LootContext {
+        hp: player.hp,
+        max_hp: player.max_hp,
+        mp: player.mp,
+        max_mp: player.max_mp,
+    };
     projectiles.retain_mut(|p| match &mut p.motion {
         ProjectileMotion::Ballistic => {
             p.life -= dt;
@@ -249,6 +258,8 @@ pub fn update_projectiles(
                         floaters,
                         dust,
                         &mut kill_msg,
+                        loot_rng,
+                        &loot_ctx,
                     );
                     return false;
                 }
@@ -297,6 +308,8 @@ pub fn update_projectiles(
                             floaters,
                             dust,
                             &mut kill_msg,
+                            loot_rng,
+                            &loot_ctx,
                         );
                     }
                 }
@@ -399,6 +412,7 @@ mod tests {
         let hp0 = enemies[0].hp;
         let mut floaters = Vec::new();
         let mut dust = Vec::new();
+        let mut rng = crate::loot::LootRng::new(1);
         for _ in 0..8 {
             update_projectiles(
                 &mut world,
@@ -407,6 +421,7 @@ mod tests {
                 &mut enemies,
                 &mut floaters,
                 &mut dust,
+                &mut rng,
                 1.0 / 60.0,
             );
         }

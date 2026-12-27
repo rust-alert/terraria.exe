@@ -232,6 +232,7 @@ impl TerrariaState {
                 &mut self.play.enemies,
                 &mut self.play.damage_fx,
                 &mut self.play.dust_fx,
+                &mut self.play.loot_rng,
                 frame.dt,
             ) {
                 toast = Some(msg);
@@ -406,6 +407,7 @@ impl TerrariaState {
                         &mut self.play.damage_fx,
                         &mut self.play.dust_fx,
                         &mut self.play.projectiles,
+                        &mut self.play.loot_rng,
                         tx,
                         ty,
                         aim_x,

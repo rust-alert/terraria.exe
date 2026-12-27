@@ -24,6 +24,7 @@ mod fx;
 mod grapple;
 mod hud_chrome;
 mod icons;
+mod loot;
 mod npc;
 mod palette;
 mod play;

@@ -172,6 +172,8 @@ pub struct PlayBoard {
     pub damage_fx: Vec<DamageFloater>,
     pub dust_fx: Vec<DustParticle>,
     pub cursor_stack: Option<ItemStack>,
+    /// 战斗掉落掷骰状态（随会话推进，原版 `Main.rand` 的本地对应物）。
+    pub loot_rng: crate::loot::LootRng,
 }
 
 impl Default for PlayBoard {
@@ -195,6 +197,7 @@ impl Default for PlayBoard {
             damage_fx: Vec::new(),
             dust_fx: Vec::new(),
             cursor_stack: None,
+            loot_rng: crate::loot::LootRng::new(0),
         }
     }
 }

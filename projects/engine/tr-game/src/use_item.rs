@@ -30,6 +30,7 @@ pub fn primary_use(
     damage_fx: &mut Vec<DamageFloater>,
     dust_fx: &mut Vec<DustParticle>,
     projectiles: &mut Vec<weapon::Projectile>,
+    loot_rng: &mut crate::loot::LootRng,
     tx: i32,
     ty: i32,
     aim_x: f32,
@@ -126,7 +127,7 @@ pub fn primary_use(
         if !held || !player.can_swing() {
             return None;
         }
-        if let Some(msg) = try_melee(player, enemies, world, damage_fx, dust_fx) {
+        if let Some(msg) = try_melee(player, enemies, world, damage_fx, dust_fx, loot_rng) {
             player.mark_swing();
             return Some(PrimaryOutcome::Melee(msg));
         }
