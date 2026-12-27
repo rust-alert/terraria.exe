@@ -1673,7 +1673,7 @@ mod tests {
         assert_eq!(ItemId::WOOD_SWORD.weapon().map(|w| w.damage), Some(18.0));
         assert_eq!(ItemId::WOOD_BOW.weapon().map(|w| w.ammo), Some(Some(ItemId::WOOD_ARROW)));
         assert_eq!(ItemId::WOOD.label(), "木材");
-        assert_eq!(ItemId::WOOD_ARMOR.label(), "树脂甲");
+        assert_eq!(ItemId::IRON_ANVIL.label(), "铁砧");
     }
 
     #[test]

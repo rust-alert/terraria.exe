@@ -104,18 +104,7 @@ impl ResistProfile {
         }
     }
 
-    /// 木甲携带者：略抗动能。
-    pub const fn wood_armor() -> Self {
-        Self {
-            kinetic: 0.85,
-            elemental: 1.0,
-            thermal: 1.05,
-            energy: 1.0,
-            toxin: 1.0,
-            gravity: 1.0,
-        }
-    }
-
+    
     pub fn multiplier(self, dtype: DamageType) -> f32 {
         match dtype {
             DamageType::True => 1.0,

@@ -190,9 +190,7 @@ impl ItemId {
     pub const CHEST: Self = Self(48);
     /// 木梯。公开资料中没有对应物品。
     pub const LADDER: Self = Self(10003);
-    /// 木甲。公开资料中没有对应物品。
-    pub const WOOD_ARMOR: Self = Self(10004);
-    /// 木弓。`ItemID.WoodenBow` = 39。
+        /// 木弓。`ItemID.WoodenBow` = 39。
     pub const WOOD_BOW: Self = Self(39);
     /// 木箭。`ItemID.WoodenArrow` = 40。
     pub const WOOD_ARROW: Self = Self(40);
@@ -239,7 +237,7 @@ impl ItemId {
     /// 魔镜。`ItemID.MagicMirror` = 50。
     pub const MAGIC_MIRROR: Self = Self(50);
 
-    pub const ALL: [Self; 39] = [
+    pub const ALL: [Self; 38] = [
         Self::DIRT,
         Self::STONE,
         Self::WOOD,
@@ -251,7 +249,6 @@ impl ItemId {
         Self::PLATFORM,
         Self::CHEST,
         Self::LADDER,
-        Self::WOOD_ARMOR,
         Self::WOOD_BOW,
         Self::WOOD_ARROW,
         Self::SAND,
@@ -303,7 +300,7 @@ impl ItemId {
             16 => Self::PLATFORM,
             17 => Self::CHEST,
             18 => Self::LADDER,
-            19 => Self::WOOD_ARMOR,
+            19 => Self::COPPER_HAMMER,
             20 => Self::WOOD_BOW,
             21 => Self::WOOD_ARROW,
             22 => Self::COPPER_SWORD,

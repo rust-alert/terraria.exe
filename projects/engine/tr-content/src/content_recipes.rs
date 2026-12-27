@@ -161,15 +161,7 @@ impl ContentModule for BootstrapRecipes {
             .station(RecipeStation::Hand)
             .ingredient(ItemId::WOOD, 1)
             .register()?;
-        registry
-            .recipe(ItemId::WOOD_ARMOR, 1)
-            .key("terraria:wood_armor")
-            .label("木甲 ×1")
-            .station(RecipeStation::Workbench)
-            .ingredient(ItemId::WOOD, 12)
-            .ingredient(ItemId::GEL, 4)
-            .register()?;
-        registry
+                registry
             .recipe(ItemId::WOOD_BOW, 1)
             .key("terraria:wood_bow")
             .label("木弓 ×1")

@@ -205,7 +205,7 @@ impl TerrariaState {
             player.inv.add(ItemId::GEL, 8);
             let armor_idx = crate::craft::recipes()
                 .iter()
-                .position(|r| r.key == "terraria:wood_armor")
+                .position(|r| r.key == "terraria:wood_bow")
                 .unwrap_or(0);
             // 回工作台搓甲
             if let Some((wbx, wby)) = (0..WORLD_W).find_map(|x| {

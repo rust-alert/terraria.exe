@@ -357,10 +357,7 @@ impl TerrariaState {
                     if let Some(p) = self.play.player.as_mut() {
                         let bag_id = p.inv.bag.get(i).and_then(|s| s.as_ref()).map(|s| s.id);
                         if self.play.cursor_stack.is_none() {
-                            if bag_id == Some(ItemId::WOOD_ARMOR) {
-                                return (true, p.inv.equip_armor(ItemId::WOOD_ARMOR));
-                            }
-                            if bag_id.is_some_and(|id| id.is_accessory()) {
+                                                        if bag_id.is_some_and(|id| id.is_accessory()) {
                                 return (true, p.inv.equip_accessory(bag_id.unwrap()));
                             }
                         }

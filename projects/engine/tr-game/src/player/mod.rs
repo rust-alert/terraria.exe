@@ -122,16 +122,12 @@ impl Player {
     }
 
     pub fn resist(&self) -> ResistProfile {
-        if self.inv.has_armor() {
-            ResistProfile::wood_armor()
-        } else {
-            ResistProfile::neutral()
-        }
+        ResistProfile::neutral()
     }
 
-    /// 已装备木甲则减伤（比例 0..=1，叠在矩阵之后）。
+    /// 尚未登记原版护甲防御值，不做额外减伤。
     pub fn defense(&self) -> f32 {
-        if self.inv.has_armor() { 0.35 } else { 0.0 }
+        0.0
     }
 
     pub fn try_spend_mana(&mut self, cost: f32) -> bool {
@@ -853,9 +849,6 @@ impl Player {
             return Some("材料不足".into());
         }
         self.inv.add(recipe.output, recipe.output_count);
-        if recipe.output == ItemId::WOOD_ARMOR && self.inv.armor.is_none() {
-            let _ = self.inv.equip_armor(ItemId::WOOD_ARMOR);
-        }
         Some(format!("制成 {}", recipe.label))
     }
 

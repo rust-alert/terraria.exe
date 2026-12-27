@@ -457,13 +457,7 @@ impl ContentModule for BootstrapItems {
             .places(BlockId::LADDER)
             .color([0.65, 0.42, 0.2])
             .register()?;
-                        registry
-            .item_entry(ItemId::WOOD_ARMOR.0)
-            .key("terraria:wood_armor")
-            .name("树脂甲")
-            .color([0.55, 0.4, 0.25])
-            .register()?;
-        Ok(())
+                                Ok(())
     }
 }
 

@@ -395,9 +395,7 @@ impl Inventory {
     }
 
     pub fn has_armor(&self) -> bool {
-        self.armor
-            .as_ref()
-            .is_some_and(|a| a.id == ItemId::WOOD_ARMOR)
+        self.armor.is_some()
     }
 
     /// 装备饰品到饰品槽。
