@@ -475,39 +475,16 @@ impl TitleChrome {
 
     /// 居中绘制 Logo，带绿色外发光。
     pub fn paint_logo(&self, canvas: &mut impl HudCanvas, sw: f32, sh: f32) {
+        let Some(logo) = self.logo else {
+            return;
+        };
         let r = self.logo_rect(sw, sh);
-        if let Some(logo) = self.logo {
-            let glow = Color::rgba(0.20, 0.95, 0.32, 0.45);
-            for (ox, oy) in [
-                (-4.0, 0.0),
-                (4.0, 0.0),
-                (0.0, -4.0),
-                (0.0, 4.0),
-                (-3.0, -3.0),
-                (3.0, 3.0),
-            ] {
-                canvas.tex_rect(
-                    logo.id,
-                    Rect::new(r.x + ox, r.y + oy, r.w, r.h),
-                    Rect::new(0.0, 0.0, 1.0, 1.0),
-                    glow,
-                );
-            }
-            canvas.tex_rect(
-                logo.id,
-                r,
-                Rect::new(0.0, 0.0, 1.0, 1.0),
-                Color::rgba(1.0, 1.0, 1.0, 1.0),
-            );
-        } else {
-            let label = "Terraria";
-            let size = 56.0;
-            let tw = estimate_text_w(label, size);
-            let tx = (sw - tw) * 0.5;
-            let ty = r.y + r.h * 0.25;
-            canvas.text(tx + 2.0, ty + 2.0, size, Color::rgba(0.2, 0.85, 0.3, 0.8), label);
-            canvas.text(tx, ty, size, Color::rgb(0.85, 0.9, 0.75), label);
-        }
+        canvas.tex_rect(
+            logo.id,
+            r,
+            Rect::new(0.0, 0.0, 1.0, 1.0),
+            Color::rgba(1.0, 1.0, 1.0, 1.0),
+        );
     }
 
     /// 标题 Footer：左下角安装版本（原版同位置语义）。
