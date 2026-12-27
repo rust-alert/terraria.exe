@@ -56,6 +56,13 @@ struct CloudField {
     initialized: bool,
     last_phase: f32,
     last_cam_x: Option<f32>,
+    /// 原版 `Main.windSpeedCurrent` / `windSpeedTarget` / `windCounter` / `extremeWindCounter`。
+    wind_current: f32,
+    wind_target: f32,
+    wind_counter: i32,
+    extreme_wind_counter: i32,
+    wind_initialized: bool,
+    wind_tick_acc: f32,
 }
 
 impl Default for CloudField {
@@ -67,6 +74,12 @@ impl Default for CloudField {
             initialized: false,
             last_phase: 0.0,
             last_cam_x: None,
+            wind_current: 0.0,
+            wind_target: 0.0,
+            wind_counter: 0,
+            extreme_wind_counter: 0,
+            wind_initialized: false,
+            wind_tick_acc: 0.0,
         }
     }
 }
@@ -85,12 +98,107 @@ fn cloud_parallax(scale: f32) -> f32 {
 }
 
 impl CloudField {
+    /// 原版 `Main.ResetWindCounter`。
+    fn reset_wind_counter(&mut self, reset_extreme: bool) {
+        self.wind_counter = self.rng.range(900, 2701);
+        if reset_extreme {
+            self.extreme_wind_counter = self.rng.range(10, 31);
+        }
+    }
+
+    /// 单个原版 60Hz tick 的 `Main.UpdateWeather` 风场更新。
+    fn step_wind(&mut self) {
+        if !self.wind_initialized {
+            self.wind_initialized = true;
+            self.wind_current = self.rng.range(-800, 801) as f32 * 0.001;
+            self.wind_target = self.wind_current;
+            self.reset_wind_counter(true);
+        }
+        let max_target = 0.8f32;
+        let step = 0.0003f32 + (self.wind_target - self.wind_current).abs() * 0.0015;
+        if self.wind_current < self.wind_target {
+            self.wind_current = (self.wind_current + step).min(self.wind_target);
+        } else if self.wind_current > self.wind_target {
+            self.wind_current = (self.wind_current - step).max(self.wind_target);
+        }
+        self.wind_counter -= 1;
+        if self.wind_counter <= 0 {
+            // 本机游玩默认有 120+ 生命的玩家，不触发无玩家时的 0.35 上限。
+            let strong_player = true;
+            let old_sign = if self.wind_target < 0.0 { -1.0 } else { 1.0 };
+            let r = self.rng.next(4);
+            if r == 0 {
+                self.wind_target += self.rng.range(-25, 26) as f32 * 0.001;
+            } else if self.rng.next(2) == 0 {
+                self.wind_target += self.rng.range(-50, 51) as f32 * 0.001;
+            } else {
+                self.wind_target += self.rng.range(-100, 101) as f32 * 0.001;
+            }
+            if !strong_player && self.wind_target.abs() > 0.35 {
+                self.wind_target = 0.35 * self.wind_target.signum();
+            }
+            self.extreme_wind_counter -= 1;
+            if self.extreme_wind_counter <= 0 {
+                self.reset_wind_counter(true);
+                if self.rng.next(30) < 13 {
+                    if self.rng.next(2) == 0 {
+                        self.wind_target = 0.0;
+                        self.wind_counter = self.rng.range(7200, 28801);
+                    } else {
+                        self.wind_target = self.rng.range(-200, 201) as f32 * 0.001;
+                    }
+                } else if self.rng.next(20) < 13 {
+                    self.wind_target = self.rng.range(-400, 401) as f32 * 0.001;
+                } else {
+                    self.wind_target = self.rng.range(-850, 851) as f32 * 0.001;
+                }
+                if !strong_player && self.wind_target.abs() > 0.35 {
+                    self.wind_target = 0.35 * self.wind_target.signum();
+                }
+                if self.wind_target.abs() > 0.3 {
+                    self.extreme_wind_counter += self.rng.range(5, 11);
+                }
+                if self.wind_target.abs() > 0.5 {
+                    self.extreme_wind_counter += self.rng.range(10, 21);
+                }
+                if self.wind_target.abs() > 0.7 {
+                    self.extreme_wind_counter += self.rng.range(15, 31);
+                }
+            } else {
+                self.reset_wind_counter(false);
+            }
+            if self.rng.next(3) != 0
+                && ((old_sign < 0.0 && self.wind_target > 0.0)
+                    || (old_sign > 0.0 && self.wind_target < 0.0))
+            {
+                self.wind_target *= -1.0;
+            }
+        }
+        self.wind_target = self.wind_target.clamp(-max_target, max_target);
+    }
+
+    fn advance_wind(&mut self, ticks: f32) {
+        self.wind_tick_acc += ticks.max(0.0);
+        let mut steps = self.wind_tick_acc.floor() as i32;
+        self.wind_tick_acc -= steps as f32;
+        steps = steps.min(64);
+        for _ in 0..steps {
+            self.step_wind();
+        }
+    }
+
     fn spawn_cloud(&mut self, sw: f32, sh: f32, layers: &[SkyLayer]) -> bool {
         if self.clouds.len() >= 200 || layers.is_empty() {
             return false;
         }
         // 原版 `Cloud.addCloud`：scale Next(70,131)*0.01，再限制到 0.7..1.3。
         let scale = ((70 + self.rng.next(61)) as f32 * 0.01).clamp(0.7, 1.3);
+        // 原版 `Cloud.Update` 将恰好 1.0 / 1.15 的缩放挪开 0.0001，避免取整伪影。
+        let scale = if scale == 1.0 || scale == 1.15 {
+            scale - 0.0001
+        } else {
+            scale
+        };
         let mut y = self
             .rng
             .range(((-sh * 0.25) as i32), ((sh * 0.15) as i32) + 1) as f32;
@@ -120,8 +228,8 @@ impl CloudField {
                 ty = idx;
             }
         }
-        // 风场尚未模拟，取原版轻风量级；位置按屏幕坐标生成。
-        let wind = 0.2f32;
+        // 原版 `Cloud.addCloud` 按 `Main.windSpeedCurrent` 决定生成侧留白。
+        let wind = self.wind_current;
         let x_lo = if wind > 0.0 { -500 } else { -300 };
         let x_hi = sw as i32 + if wind < 0.0 { 500 } else { 300 };
         let x = self.rng.range(x_lo, x_hi + 1) as f32;
@@ -177,9 +285,10 @@ impl CloudField {
         self.last_phase = phase;
         let cam_dx = self.last_cam_x.map_or(0.0, |p| cam_x - p);
         self.last_cam_x = Some(cam_x);
+        self.advance_wind(ticks);
         for c in &mut self.clouds {
             let sp = cloud_parallax(c.scale);
-            c.x += 0.2 * 9.0 * sp * ticks;
+            c.x += self.wind_current * 9.0 * sp * ticks;
             c.x -= cam_dx * sp;
             if c.alpha < 1.0 {
                 c.alpha = (c.alpha + 0.001 * ticks).min(1.0);
@@ -648,8 +757,33 @@ pub fn paint_sky_parallax(
 #[cfg(test)]
 mod star_field_tests {
     use super::{
-        celestial_time_ticks, cloud_parallax, day_time_for_phase, spawn_star_field,
+        celestial_time_ticks, cloud_parallax, day_time_for_phase, spawn_star_field, CloudField,
     };
+
+    #[test]
+    fn cloud_wind_follows_vanilla_target_smoothing_and_bounds() {
+        let mut field = CloudField::default();
+        field.wind_initialized = true;
+        field.wind_current = 0.0;
+        field.wind_target = 0.8;
+        field.wind_counter = 1000;
+        field.extreme_wind_counter = 50;
+        field.step_wind();
+        // 按 0.0003+差值*0.0015 逼近目标。
+        assert!(field.wind_target <= 0.8);
+        let target = field.wind_target;
+        let expected = 0.0003 + (target - 0.0).abs() * 0.0015;
+        assert!((field.wind_current - expected).abs() < 1e-6);
+
+        let mut field = CloudField::default();
+        field.wind_initialized = true;
+        field.wind_current = -0.2;
+        field.wind_target = -0.2;
+        field.wind_counter = 1_000_000;
+        field.advance_wind(120.0);
+        assert!((field.wind_current + 0.2).abs() < 1e-6);
+        assert!(field.wind_current.abs() <= 0.8);
+    }
 
     #[test]
     fn celestial_time_matches_vanilla_day_night_ticks() {
