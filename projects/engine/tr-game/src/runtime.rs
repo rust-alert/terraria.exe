@@ -204,6 +204,22 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
                     p.type_id,
                 );
             }
+            state
+                .render
+                .grapple_atlas
+                .ensure(draw, &state.content_assets);
+            if state
+                .play
+                .player
+                .as_ref()
+                .is_some_and(|p| p.grapple.is_some())
+            {
+                state.render.projectile_atlas.ensure(
+                    draw,
+                    &state.content_assets,
+                    13,
+                );
+            }
             if let Some(root) = state.content_assets.install_root.as_ref() {
                 state.audio.sfx.ensure(root);
             }
@@ -265,6 +281,22 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
                     draw,
                     &state.content_assets,
                     p.type_id,
+                );
+            }
+            state
+                .render
+                .grapple_atlas
+                .ensure(draw, &state.content_assets);
+            if state
+                .play
+                .player
+                .as_ref()
+                .is_some_and(|p| p.grapple.is_some())
+            {
+                state.render.projectile_atlas.ensure(
+                    draw,
+                    &state.content_assets,
+                    13,
                 );
             }
             if let Some(root) = state.content_assets.install_root.as_ref() {

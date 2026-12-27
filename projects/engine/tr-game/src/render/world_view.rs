@@ -243,7 +243,15 @@ impl TerrariaState {
             &self.render.player_atlas,
             player_light,
         );
-        crate::grapple::draw(player, draw, self.camera.x, self.camera.y);
+        crate::grapple::draw(
+            player,
+            draw,
+            self.camera.x,
+            self.camera.y,
+            &self.render.grapple_atlas,
+            &self.render.projectile_atlas,
+            &lmap,
+        );
         for npc in &self.play.town_npcs {
             let light = entity_light(&lmap, npc.x, npc.y + 21.0);
             npc.draw(

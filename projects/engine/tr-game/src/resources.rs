@@ -156,6 +156,7 @@ pub struct RenderKit {
     pub npc_atlas: NpcAtlas,
     pub dust_atlas: crate::render::dust::DustAtlas,
     pub projectile_atlas: crate::render::projectile::ProjectileAtlas,
+    pub grapple_atlas: crate::render::grapple::GrappleAtlas,
     pub proof_gpu: ProofGpu,
 }
 
@@ -172,6 +173,7 @@ impl Default for RenderKit {
             npc_atlas: NpcAtlas::new(),
             dust_atlas: crate::render::dust::DustAtlas::default(),
             projectile_atlas: crate::render::projectile::ProjectileAtlas::default(),
+            grapple_atlas: crate::render::grapple::GrappleAtlas::default(),
             proof_gpu: ProofGpu::new(),
         }
     }

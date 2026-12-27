@@ -8,7 +8,9 @@ use spark_renderer::DrawList;
 use tr_types::ItemId;
 
 use crate::player::Player;
-use tr_world::{TILE, World, screen_of, wrap_delta_x};
+use tr_world::{
+    LightMap, TILE, World, screen_len, screen_of, wrap_delta_x,
+};
 
 const HOOK_SPEED: f32 = TILE * 38.0;
 const MAX_LEN: f32 = TILE * 18.0;
@@ -174,8 +176,18 @@ pub fn advance_hook(player: &mut Player, world: &World, dt: f32) {
     }
 }
 
-/// 画绳索与钩头。
-pub fn draw(player: &Player, draw: &mut DrawList, cam_x: f32, cam_y: f32) {
+/// 画原版抓钩：`Main.DrawProjDirect` 的 `aiStyle == 7` 分支每 12px 铺一段
+/// `Chain.xnb`，钩头为 `Projectile_13.xnb`，均按 `atan2(player - hook) - PI/2`
+/// 旋转并逐段乘所在格光照。
+pub fn draw(
+    player: &Player,
+    draw: &mut DrawList,
+    cam_x: f32,
+    cam_y: f32,
+    grapple_atlas: &crate::render::grapple::GrappleAtlas,
+    projectile_atlas: &crate::render::projectile::ProjectileAtlas,
+    lmap: &LightMap,
+) {
     let Some(g) = player.grapple.as_ref() else {
         return;
     };
@@ -183,24 +195,72 @@ pub fn draw(player: &Player, draw: &mut DrawList, cam_x: f32, cam_y: f32) {
     let (px, py, pw, ph) = player.hitbox();
     let ox = px + pw * 0.5;
     let oy = py + ph * 0.35;
-
-    let sx0 = screen_of(ox, cam_x);
-    let sy0 = screen_of(oy, cam_y);
-    let sx1 = screen_of(tx, cam_x);
-    let sy1 = screen_of(ty, cam_y);
-
-    let segs = 18;
-    let rope = Color::rgb(0.72, 0.55, 0.32);
-    for i in 0..=segs {
-        let t = i as f32 / segs as f32;
-        let x = sx0 + (sx1 - sx0) * t;
-        let y = sy0 + (sy1 - sy0) * t;
-        draw.fill_rect(Rect::new(x - 1.0, y - 1.0, 2.0, 2.0), rope);
+    let mut vx = tx;
+    let mut vy = ty;
+    if let Some((tex, w, h)) = grapple_atlas.chain() {
+        let sw = screen_len(w as f32);
+        let sh = screen_len(h as f32);
+        let rotation = (oy - ty).atan2(wrap_delta_x(tx, ox)) - std::f32::consts::FRAC_PI_2;
+        loop {
+            let mut dx = wrap_delta_x(vx, ox);
+            let mut dy = oy - vy;
+            let dist = (dx * dx + dy * dy).sqrt();
+            if dist < 25.0 || !dist.is_finite() {
+                break;
+            }
+            let step = 12.0 / dist;
+            dx *= step;
+            dy *= step;
+            vx += dx;
+            vy += dy;
+            let l = lmap.sample(
+                (vx / TILE).floor() as i32,
+                (vy / TILE).floor() as i32,
+            );
+            let tint = Color::rgba(
+                l.r.clamp(0.0, 1.0),
+                l.g.clamp(0.0, 1.0),
+                l.b.clamp(0.0, 1.0),
+                1.0,
+            );
+            let sx = screen_of(vx, cam_x) - sw * 0.5;
+            let sy = screen_of(vy, cam_y) - sh * 0.5;
+            draw.tex_rect_rot(
+                tex,
+                Rect::new(sx, sy, sw, sh),
+                Rect::new(0.0, 0.0, 1.0, 1.0),
+                tint,
+                rotation,
+                sw * 0.5,
+                sh * 0.5,
+            );
+        }
     }
-    let hook = if g.is_latched() {
-        Color::rgb(0.95, 0.85, 0.35)
-    } else {
-        Color::rgb(0.85, 0.88, 0.95)
-    };
-    draw.fill_rect(Rect::new(sx1 - 3.0, sy1 - 3.0, 6.0, 6.0), hook);
+
+    if let Some((tex, w, h)) = projectile_atlas.sprite(13) {
+        let sw = screen_len(w as f32);
+        let sh = screen_len(h as f32);
+        let rotation = (oy - ty).atan2(wrap_delta_x(tx, ox)) - std::f32::consts::FRAC_PI_2;
+        let l = lmap.sample(
+            (tx / TILE).floor() as i32,
+            (ty / TILE).floor() as i32,
+        );
+        let tint = Color::rgba(
+            l.r.clamp(0.0, 1.0),
+            l.g.clamp(0.0, 1.0),
+            l.b.clamp(0.0, 1.0),
+            1.0,
+        );
+        let sx = screen_of(tx, cam_x) - sw * 0.5;
+        let sy = screen_of(ty, cam_y) - sh * 0.5;
+        draw.tex_rect_rot(
+            tex,
+            Rect::new(sx, sy, sw, sh),
+            Rect::new(0.0, 0.0, 1.0, 1.0),
+            tint,
+            rotation,
+            sw * 0.5,
+            sh * 0.5,
+        );
+    }
 }
