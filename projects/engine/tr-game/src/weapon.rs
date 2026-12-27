@@ -46,6 +46,10 @@ pub fn try_fire(
     if player.inv.get(item) == 0 {
         return Some(format!("没有{}", item.label()));
     }
+    // 先确认武器有原版投射物，再扣除弹药与魔力，避免失败时白扣资源。
+    let Some(type_id) = wpn.projectile else {
+        return Some("该武器未配置原版投射物".into());
+    };
     if let Some(ammo) = wpn.ammo {
         if player.inv.get(ammo) == 0 {
             return Some(format!("缺少{}", ammo.label()));
@@ -72,10 +76,6 @@ pub fn try_fire(
     if let Some(ammo) = wpn.ammo {
         let _ = player.inv.try_take(ammo, 1);
     }
-
-    let Some(type_id) = wpn.projectile else {
-        return Some("该武器未配置原版投射物".into());
-    };
 
     out.push(Projectile {
         x: ox,
