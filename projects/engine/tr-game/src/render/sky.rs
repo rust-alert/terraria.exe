@@ -390,6 +390,43 @@ fn draw_cloud_sprite(
     );
 }
 
+fn day_time_for_phase(phase: f32) -> bool {
+    (0.1875..0.8125).contains(&phase.rem_euclid(1.0))
+}
+
+fn celestial_time_ticks(phase: f32, day_time: bool) -> f32 {
+    let phase = phase.rem_euclid(1.0);
+    if day_time {
+        (phase - 0.1875) * 86400.0
+    } else {
+        (phase - 0.8125).rem_euclid(1.0) * 86400.0
+    }
+}
+
+/// 原版 `Main.ComputeScAdj` + `DrawSurfaceBG` 的 `bgTopY`。
+fn surface_bg_top(sh: f32, cam_y: f32, surface_tile: i32, world_height: i32) -> f32 {
+    let surface_px = surface_tile.max(1) as f32 * 16.0;
+    let sc_adj = {
+        let num = surface_px / (cam_y + sh).max(1.0);
+        let mut n2 = world_height.max(1) as f32 * 16.0 * 0.15 - cam_y;
+        if n2 < 0.0 {
+            n2 = 0.0;
+        }
+        n2 *= 0.00025;
+        let sq = n2 * n2;
+        let num = num * (0.45 - sq);
+        if world_height <= 1200 {
+            num * -500.0
+        } else if world_height <= 1800 {
+            num * -300.0
+        } else {
+            num * -150.0
+        }
+    };
+    let num3 = (-(cam_y - 300.0) / surface_px.max(1.0)).clamp(-2.0, 2.0);
+    num3 * 1200.0 + 1190.0 + sc_adj
+}
+
 /// 用安装真实 XNB 绘制天空、星/日月、云与远中近山视差。`day_phase` 为 `day_t / 180` 的循环相位（0=00:00）。
 #[allow(clippy::too_many_arguments)]
 pub fn paint_sky_parallax(
@@ -418,8 +455,6 @@ pub fn paint_sky_parallax(
             Rect::new(0.0, 0.0, 1.0, 1.0),
             sky_tint,
         );
-    } else {
-        draw.fill_rect(Rect::new(0.0, 0.0, sw, sh), sky_tint);
     }
 
     // 星星：按原版 `Star.SpawnStars` / `DrawStarsInBackground` 的坐标与缩放绘制。
@@ -445,33 +480,43 @@ pub fn paint_sky_parallax(
         }
     }
 
+    let bg_top = surface_bg_top(sh, cam_y, surface_tile, world_height);
     let phase = day_phase.rem_euclid(1.0);
-    // 白天 04:30..19:30 对应相位 0.1875..0.8125；夜晚 19:30..次日04:30 对应 0.8125..1.1875。
+    // 原版 `Main.dayTime/time`：白天 04:30..19:30 用 54000 tick，夜晚 19:30..04:30 用 32400 tick。
+    let day_time = day_time_for_phase(phase);
+    let time = celestial_time_ticks(phase, day_time);
+    // 原版 `Main.DrawSunAndMoon`：日月按线性 x 与平方纵向偏移，不使用正弦弧。
     if let Some(sun) = atlas.sun {
-        if phase >= 0.17 && phase <= 0.83 {
-            let u = ((phase - 0.1875) / 0.625).clamp(0.0, 1.0);
-            let sx = sw * (0.12 + 0.76 * u);
-            let sy = sh * (0.60 - 0.46 * (std::f32::consts::PI * u).sin());
-            let sz = (sh * 0.11).clamp(36.0, 84.0);
+        if day_time {
+            let u = (time / 54000.0).clamp(0.0, 1.0) as f32;
+            let sx = u * (sw + sun.w as f32 * 2.0) - sun.w as f32;
+            let k = (u * 2.0 - 1.0).abs();
+            let sy = bg_top + k * k * 250.0 + 180.0;
+            let scale = (1.2 - k * k * 0.4) * 1.1;
+            let dw = sun.w as f32 * scale;
+            let dh = sun.h as f32 * scale;
             draw.tex_rect(
                 sun.tex,
-                Rect::new(sx - sz * 0.5, sy - sz * 0.5, sz, sz),
+                Rect::new(sx - dw * 0.5, sy - dh * 0.5, dw, dh),
                 Rect::new(0.0, 0.0, 1.0, 1.0),
-                Color::rgba(1.0, 1.0, 1.0, (1.0 - (1.0 - d) * 0.3).clamp(0.5, 1.0)),
+                Color::rgba(1.0, 1.0, 1.0, 1.0),
             );
         }
     }
     if let Some(moon) = atlas.moon {
-        let nu = ((phase - 0.8125).rem_euclid(1.0)) / 0.375;
-        if (0.0..=1.0).contains(&nu) {
-            let mx = sw * (0.12 + 0.76 * nu);
-            let my = sh * (0.58 - 0.44 * (std::f32::consts::PI * nu).sin());
-            let sz = (sh * 0.08).clamp(28.0, 58.0);
-            let frames = (moon.h / moon.w.max(1)).max(1);
+        if !day_time {
+            let u = (time / 32400.0).clamp(0.0, 1.0) as f32;
+            let mx = u * (sw + moon.w as f32 * 2.0) - moon.w as f32;
+            let k = (u * 2.0 - 1.0).abs();
+            let my = bg_top + k * k * 250.0 + 180.0;
+            let scale = 1.2 - k * k * 0.4;
+            let dw = moon.w as f32 * scale;
+            let dh = moon.h as f32 * scale;
+            let frames = (moon.h / moon.w.max(1)).max(1) as f32;
             draw.tex_rect(
                 moon.tex,
-                Rect::new(mx - sz * 0.5, my - sz * 0.5, sz, sz),
-                Rect::new(0.0, 0.0, 1.0, 1.0 / frames as f32),
+                Rect::new(mx - dw * 0.5, my - dh * 0.5, dw, dh),
+                Rect::new(0.0, 0.0, 1.0, 1.0 / frames),
                 Color::rgba(0.92, 0.95, 1.0, 1.0),
             );
         }
@@ -492,17 +537,16 @@ pub fn paint_sky_parallax(
                 }
                 n2 *= 0.00025;
                 let sq = n2 * n2;
-                let num = num * (0.45 - sq);
-                if world_height <= 1200 {
-                    num * -500.0
-                } else if world_height <= 1800 {
-                    num * -300.0
-                } else {
-                    num * -150.0
-                }
+                (num * (0.45 - sq)
+                    * if world_height <= 1200 {
+                        -500.0
+                    } else if world_height <= 1800 {
+                        -300.0
+                    } else {
+                        -150.0
+                    })
             };
             let num3 = (-(cam_y - 300.0) / surface_px.max(1.0)).clamp(-2.0, 2.0);
-            let bg_top = num3 * 1200.0 + 1190.0 + sc_adj;
             let layers = &atlas.cloud_layers;
             // 1) 远云：scale < 1
             for c in &field.clouds {
@@ -541,7 +585,19 @@ pub fn paint_sky_parallax(
 
 #[cfg(test)]
 mod star_field_tests {
-    use super::{cloud_parallax, spawn_star_field};
+    use super::{
+        celestial_time_ticks, cloud_parallax, day_time_for_phase, spawn_star_field,
+    };
+
+    #[test]
+    fn celestial_time_matches_vanilla_day_night_ticks() {
+        assert!(day_time_for_phase(0.25));
+        assert!(!day_time_for_phase(0.0));
+        assert!((celestial_time_ticks(0.1875, true) - 0.0).abs() < 1e-3);
+        assert!((celestial_time_ticks(0.25, true) - 5400.0).abs() < 1e-3);
+        assert!((celestial_time_ticks(0.8125, false) - 0.0).abs() < 1e-3);
+        assert!((celestial_time_ticks(0.0, false) - 16200.0).abs() < 1e-3);
+    }
 
     #[test]
     fn cloud_parallax_matches_vanilla_three_scale_bands() {
