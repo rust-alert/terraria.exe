@@ -179,14 +179,8 @@ impl TerrariaState {
             if let Some(msg) = player.try_place(world, ptx, pty - 1) {
                 tracing::info!(msg, "demo place platform");
             }
-            // 绳索
-            let rope_idx = crate::craft::recipes()
-                .iter()
-                .position(|r| r.key == "terraria:rope")
-                .unwrap_or(0);
-            if let Some(msg) = player.try_craft(world, rope_idx) {
-                tracing::info!(msg, "demo rope craft");
-            }
+            // 绳索（原版由商人出售，演示直接发放）。
+            player.inv.add(ItemId::ROPE, 8);
             player.select_item(ItemId::ROPE);
             let ltx = wrap_tx(ptx + 1);
             let lty = world.surface_at(ltx) - 1;
@@ -228,6 +222,7 @@ impl TerrariaState {
             player.inv.add(ItemId::IRON_ORE, 3);
             player.inv.add(ItemId::STONE, 20);
             player.inv.add(ItemId::WOOD, 20);
+            player.inv.add(ItemId::TORCH, 3);
             let furnace_idx = crate::craft::recipes()
                 .iter()
                 .position(|r| r.key == "terraria:furnace")
@@ -253,25 +248,8 @@ impl TerrariaState {
             if let Some(msg) = player.try_craft(world, smelt_idx) {
                 tracing::info!(msg, "demo smelt copper");
             }
-            let bed_idx = crate::craft::recipes()
-                .iter()
-                .position(|r| r.key == "terraria:bed")
-                .unwrap_or(0);
-            // 床需工作台
-            if let Some((wbx, wby)) = (0..WORLD_W).find_map(|x| {
-                let x = wrap_tx(x);
-                (0..WORLD_H)
-                    .find(|&y| world.get(x, y) == tr_types::BlockId::WORKBENCH)
-                    .map(|y| (x, y))
-            }) {
-                player.x = wbx as f32 * TILE + 2.0;
-                player.y = (wby + 1) as f32 * TILE - crate::player::HIT_H;
-            }
-            player.inv.add(ItemId::WOOD, 12);
-            player.inv.add(ItemId::GEL, 4);
-            if let Some(msg) = player.try_craft(world, bed_idx) {
-                tracing::info!(msg, "demo bed craft");
-            }
+            // 床的原版配方需要锯木机与丝绸，当前未登记该站与材料；演示直接发放。
+            player.inv.add(ItemId::BED, 1);
             if player.inv.get(ItemId::BED) > 0 {
                 let btx = wrap_tx(((player.x) / TILE).floor() as i32 + 3);
                 let bty = world.surface_at(btx) - 1;
@@ -306,6 +284,7 @@ impl TerrariaState {
                 .iter()
                 .position(|r| r.key == "terraria:chest")
                 .unwrap_or(0);
+            player.inv.add(ItemId::IRON_BAR, 2);
             // 回到工作台旁搓箱
             if let Some((wbx, wby)) = (0..WORLD_W).find_map(|x| {
                 let x = wrap_tx(x);

@@ -1687,6 +1687,32 @@ mod tests {
         assert_eq!(wood_bow.knockback, 2.0);
         assert_eq!(wood_bow.ammo, Some(ItemId::WOOD_ARROW));
         assert_eq!(ItemId::CLOUD_BOTTLE.label(), "云朵瓶");
+        let reg = tr_content::try_content().expect("内容注册表已安装");
+        let recipe = |key: &str| {
+            reg.recipes()
+                .iter()
+                .find(|r| r.key == key)
+                .unwrap_or_else(|| panic!("缺少原版配方 {key}"))
+        };
+        let arrow = recipe("terraria:wood_arrow");
+        assert_eq!(arrow.output_count, 25);
+        assert_eq!(arrow.station, tr_content::RecipeStation::Workbench);
+        assert_eq!(
+            arrow.inputs,
+            vec![(ItemId::WOOD, 1), (ItemId::STONE, 1)]
+        );
+        let bow = recipe("terraria:wood_bow");
+        assert_eq!(bow.inputs, vec![(ItemId::WOOD, 10)]);
+        let pick = recipe("terraria:copper_pickaxe");
+        assert_eq!(
+            pick.inputs,
+            vec![(ItemId::COPPER_BAR, 8), (ItemId::WOOD, 4)]
+        );
+        assert!(reg.recipes().iter().all(|r| r.key != "terraria:cloud_bottle"
+            && r.key != "terraria:grapple"
+            && r.key != "terraria:bed"
+            && r.key != "terraria:rope"
+            && r.key != "terraria:copper_pick"));
         assert_eq!(ItemId::WOOD.label(), "木材");
         assert_eq!(ItemId::IRON_ANVIL.label(), "铁砧");
     }
