@@ -1,5 +1,7 @@
 //! 视差天空：全部取自安装 `Content/Images` 的真实 XNB（天空色带、日/月、星、云、远山与林带）。
 
+use std::sync::Mutex;
+
 use spark_types::{Color, Rect};
 use spark_renderer::{DrawList, TextureId};
 use tr_world::BiomeId;
@@ -15,7 +17,8 @@ struct StarSprite {
     twinkle_speed: f32,
 }
 
-/// 与 `FastRandom` 同范围的小型确定性发生器，仅用于生成星点表。
+/// 与 `FastRandom` 同范围的小型确定性发生器，用于星点与云生成。
+#[derive(Debug)]
 struct StarRng(u64);
 
 impl StarRng {
@@ -24,6 +27,180 @@ impl StarRng {
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
         ((self.0 >> 16) as u32) % max.max(1)
+    }
+
+    fn range(&mut self, lo: i32, hi: i32) -> i32 {
+        if hi <= lo {
+            return lo;
+        }
+        lo + self.next((hi - lo) as u32) as i32
+    }
+}
+
+/// 原版 `Terraria.Cloud` 的背景云字段。
+#[derive(Debug, Clone, Copy)]
+struct CloudSprite {
+    x: f32,
+    y: f32,
+    scale: f32,
+    ty: usize,
+    alpha: f32,
+}
+
+/// 原版 `Cloud.resetClouds` / `UpdateClouds` / `DrawClouds_*` 的背景云场。
+#[derive(Debug)]
+struct CloudField {
+    rng: StarRng,
+    num_clouds: usize,
+    clouds: Vec<CloudSprite>,
+    initialized: bool,
+    last_phase: f32,
+    last_cam_x: Option<f32>,
+}
+
+impl Default for CloudField {
+    fn default() -> Self {
+        Self {
+            rng: StarRng(0xC10D_5EED_2026_1227),
+            num_clouds: 0,
+            clouds: Vec::new(),
+            initialized: false,
+            last_phase: 0.0,
+            last_cam_x: None,
+        }
+    }
+}
+
+/// 原版 `Cloud.GetParallax()`。
+fn cloud_parallax(scale: f32) -> f32 {
+    let (num, mut num2) = if scale < 1.0 {
+        (0.07, (scale + 0.15 + 1.0) / 2.0)
+    } else if scale <= 1.15 {
+        (0.19, scale - 0.075)
+    } else {
+        (0.23, scale - 0.15 - 0.075)
+    };
+    num2 *= num2;
+    num * num2
+}
+
+impl CloudField {
+    fn spawn_cloud(&mut self, sw: f32, sh: f32, layers: &[SkyLayer]) -> bool {
+        if self.clouds.len() >= 200 || layers.is_empty() {
+            return false;
+        }
+        // 原版 `Cloud.addCloud`：scale Next(70,131)*0.01，再限制到 0.7..1.3。
+        let scale = ((70 + self.rng.next(61)) as f32 * 0.01).clamp(0.7, 1.3);
+        let mut y = self
+            .rng
+            .range(((-sh * 0.25) as i32), ((sh * 0.15) as i32) + 1) as f32;
+        if self.rng.next(3) == 0 {
+            y -= self.rng.next((sh * 0.1).max(1.0) as u32) as f32;
+        }
+        let mut ty = self.rng.next(4) as usize;
+        if scale < 1.0
+            && y < -sh * 0.15
+            && self.num_clouds <= 80
+        {
+            let idx = 9 + self.rng.next(5) as usize;
+            if idx < layers.len() {
+                ty = idx;
+            }
+        } else if ((scale < 1.15 && y < -sh * 0.3)
+            || (scale < 0.85 && y < sh * 0.15))
+            && self.num_clouds > 70
+        {
+            let idx = 4 + self.rng.next(5) as usize;
+            if idx < layers.len() {
+                ty = idx;
+            }
+        } else if y > -sh * 0.15 && self.rng.next(2) == 0 && self.num_clouds > 20 {
+            let idx = 14 + self.rng.next(4) as usize;
+            if idx < layers.len() {
+                ty = idx;
+            }
+        }
+        // 风场尚未模拟，取原版轻风量级；位置按屏幕坐标生成。
+        let wind = 0.2f32;
+        let x_lo = if wind > 0.0 { -500 } else { -300 };
+        let x_hi = sw as i32 + if wind < 0.0 { 500 } else { 300 };
+        let x = self.rng.range(x_lo, x_hi + 1) as f32;
+        let layer = layers[ty.min(layers.len() - 1)];
+        let w = layer.w as f32 * scale;
+        let h = layer.h as f32 * scale;
+        for c in &self.clouds {
+            let lw = layers[c.ty.min(layers.len() - 1)].w as f32 * c.scale;
+            let lh = layers[c.ty.min(layers.len() - 1)].h as f32 * c.scale;
+            if x < c.x + lw && x + w > c.x && y < c.y + lh && y + h > c.y {
+                return false;
+            }
+        }
+        self.clouds.push(CloudSprite {
+            x,
+            y,
+            scale,
+            ty,
+            alpha: 1.0,
+        });
+        true
+    }
+
+    fn ensure_init(&mut self, sw: f32, sh: f32, layers: &[SkyLayer]) {
+        if self.initialized {
+            return;
+        }
+        self.initialized = true;
+        // 原版世界生成 `Main.numClouds = genRand.Next(10, 200)`。
+        self.num_clouds = 10 + self.rng.next(190) as usize;
+        let mut attempts = 0;
+        while self.clouds.len() < self.num_clouds && attempts < 4000 {
+            attempts += 1;
+            self.spawn_cloud(sw, sh, layers);
+        }
+    }
+
+    fn update(
+        &mut self,
+        phase: f32,
+        cam_x: f32,
+        sw: f32,
+        sh: f32,
+        layers: &[SkyLayer],
+    ) {
+        self.ensure_init(sw, sh, layers);
+        let mut dp = phase - self.last_phase;
+        if dp < 0.0 {
+            dp += 1.0;
+        }
+        // 本重写一天 180 秒，原版一天 86400 tick，换算成原版 dayRate 尺度。
+        let ticks = (dp * 86400.0).clamp(0.0, 8640.0);
+        self.last_phase = phase;
+        let cam_dx = self.last_cam_x.map_or(0.0, |p| cam_x - p);
+        self.last_cam_x = Some(cam_x);
+        for c in &mut self.clouds {
+            let sp = cloud_parallax(c.scale);
+            c.x += 0.2 * 9.0 * sp * ticks;
+            c.x -= cam_dx * sp;
+            if c.alpha < 1.0 {
+                c.alpha = (c.alpha + 0.001 * ticks).min(1.0);
+            }
+        }
+        let swi = sw as i32;
+        self.clouds.retain(|c| {
+            let lw = layers
+                .get(c.ty.min(layers.len().saturating_sub(1)))
+                .map(|l| l.w as f32 * c.scale)
+                .unwrap_or(0.0);
+            c.x + lw >= -600.0 && c.x <= swi as f32 + 600.0
+        });
+        self.clouds.sort_by(|a, b| a.scale.total_cmp(&b.scale));
+        let mut attempts = 0;
+        while self.clouds.len() < self.num_clouds && attempts < 8 {
+            attempts += 1;
+            if !self.spawn_cloud(sw, sh, layers) {
+                break;
+            }
+        }
     }
 }
 
@@ -72,7 +249,8 @@ pub struct SkyAtlas {
     moon: Option<SkyLayer>,
     stars: Vec<SkyLayer>,
     star_sprites: Vec<StarSprite>,
-    clouds: Vec<SkyLayer>,
+    cloud_layers: Vec<SkyLayer>,
+    cloud_field: Mutex<CloudField>,
     bg_far: Option<SkyLayer>,
     bg_mid: Option<SkyLayer>,
     bg_near: Option<SkyLayer>,
@@ -104,9 +282,14 @@ impl SkyAtlas {
             }
         }
         }
-        for p in &assets.title_clouds {
-            if let Some(c) = upload_path(draw, Some(p.as_path())) {
-                self.clouds.push(c);
+        if let Some(root) = root {
+            let images = root.join("Content").join("Images");
+            // 原版 `TextureAssets.Cloud[0..21]`：普通云 0..3、中距 4..8、远云 9..13、近云 14..17、风雨云 18..21。
+            for i in 0..22 {
+                let p = images.join(format!("Cloud_{i}.xnb"));
+                if let Some(c) = upload_path(draw, Some(p.as_path())) {
+                    self.cloud_layers.push(c);
+                }
             }
         }
         if let Some(root) = root {
@@ -123,7 +306,7 @@ impl SkyAtlas {
             sun = self.sun.is_some(),
             moon = self.moon.is_some(),
             stars = self.stars.len(),
-            clouds = self.clouds.len(),
+            clouds = self.cloud_layers.len(),
             mountains = self.bg_far.is_some(),
             "天空真实 XNB 图层已上传"
         );
@@ -176,7 +359,39 @@ fn paint_wrapped_layer(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn draw_cloud_sprite(
+    draw: &mut DrawList,
+    layer: SkyLayer,
+    c: &CloudSprite,
+    final_y: f32,
+    sky_tint: Color,
+    pass: u8,
+) {
+    let w = layer.w as f32 * c.scale;
+    let h = layer.h as f32 * c.scale;
+    let off_x = layer.w as f32 * (1.0 - c.scale) * 0.5;
+    let off_y = layer.h as f32 * (1.0 - c.scale) * 0.5;
+    // 原版 `Cloud.cloudColor(ColorOfTheSkies)`。
+    let k = (c.scale * c.alpha).min(1.0);
+    let mut r = sky_tint.r * k;
+    let mut g = sky_tint.g * k;
+    let b = sky_tint.b * k;
+    // 原版 `NextHorizonRenderer.OriginalColorsForCloud` pass 1。
+    if pass == 1 {
+        r *= c.scale * 0.8;
+        g *= (c.scale + 1.0) / 2.0 * 0.9;
+    }
+    draw.tex_rect(
+        layer.tex,
+        Rect::new(c.x + off_x, final_y + off_y, w, h),
+        Rect::new(0.0, 0.0, 1.0, 1.0),
+        Color::rgba(r.min(1.0), g.min(1.0), b.min(1.0), (sky_tint.a * k).min(1.0)),
+    );
+}
+
 /// 用安装真实 XNB 绘制天空、星/日月、云与远中近山视差。`day_phase` 为 `day_t / 180` 的循环相位（0=00:00）。
+#[allow(clippy::too_many_arguments)]
 pub fn paint_sky_parallax(
     draw: &mut DrawList,
     atlas: &SkyAtlas,
@@ -184,6 +399,8 @@ pub fn paint_sky_parallax(
     sh: f32,
     cam_x: f32,
     cam_y: f32,
+    surface_tile: i32,
+    world_height: i32,
     dayness: f32,
     biome: BiomeId,
     day_phase: f32,
@@ -260,27 +477,55 @@ pub fn paint_sky_parallax(
         }
     }
 
-    // 云：多层小尺寸视差，白昼原色、入夜压暗。
-    if !atlas.clouds.is_empty() {
-        let ct = 0.25 + 0.75 * d;
-        let tint = Color::rgba(ct, ct, (ct * 1.05).min(1.0), 0.72);
-        let slots = [
-            (0.08f32, 0.07f32, 0.045f32, 0.10f32),
-            (0.32, 0.13, 0.03, 0.08),
-            (0.55, 0.05, 0.05, 0.11),
-            (0.78, 0.16, 0.035, 0.09),
-            (0.18, 0.22, 0.028, 0.075),
-            (0.68, 0.25, 0.04, 0.095),
-            (0.90, 0.19, 0.032, 0.08),
-        ];
-        for (i, (cx, cy, speed, size_frac)) in slots.iter().enumerate() {
-            let c = atlas.clouds[i % atlas.clouds.len()];
-            let dw = (sw * size_frac).max(c.w as f32);
-            let scale = dw / c.w.max(1) as f32;
-            let dh = c.h as f32 * scale;
-            let x = (sw * cx + cam_x * 0.0 - cam_x * speed).rem_euclid(sw + dw) - dw * 0.5;
-            let y = sh * cy - cam_y * 0.01;
-            draw.tex_rect(c.tex, Rect::new(x, y, dw, dh), Rect::new(0.0, 0.0, 1.0, 1.0), tint);
+    // 云：按原版 `Cloud.resetClouds/UpdateClouds` 与 `DrawClouds_Distant/Closer/Closest` 三通道绘制。
+    if !atlas.cloud_layers.is_empty() {
+        let surface_px = surface_tile.max(1) as f32 * 16.0;
+        if cam_y < surface_px + 16.0 {
+            if let Ok(mut field) = atlas.cloud_field.lock() {
+                field.update(day_phase, cam_x, sw, sh, &atlas.cloud_layers);
+                let h_px = world_height.max(1) as f32 * 16.0;
+            let sc_adj = {
+                let num = surface_px / (cam_y + sh).max(1.0);
+                let mut n2 = h_px * 0.15 - cam_y;
+                if n2 < 0.0 {
+                    n2 = 0.0;
+                }
+                n2 *= 0.00025;
+                let sq = n2 * n2;
+                let num = num * (0.45 - sq);
+                if world_height <= 1200 {
+                    num * -500.0
+                } else if world_height <= 1800 {
+                    num * -300.0
+                } else {
+                    num * -150.0
+                }
+            };
+            let num3 = (-(cam_y - 300.0) / surface_px.max(1.0)).clamp(-2.0, 2.0);
+            let bg_top = num3 * 1200.0 + 1190.0 + sc_adj;
+            let layers = &atlas.cloud_layers;
+            // 1) 远云：scale < 1
+            for c in &field.clouds {
+                if c.scale < 1.0 {
+                    let cy = c.y + num3 * 750.0 + 830.0 + sc_adj;
+                    draw_cloud_sprite(draw, layers[c.ty.min(layers.len() - 1)], c, cy, sky_tint, 1);
+                }
+            }
+            // 2) 中距云：1 <= scale < 1.15
+            for c in &field.clouds {
+                if c.scale >= 1.0 && c.scale < 1.15 {
+                    let cy = c.y * (sh / 600.0) + (bg_top - 50.0) + 200.0;
+                    draw_cloud_sprite(draw, layers[c.ty.min(layers.len() - 1)], c, cy, sky_tint, 2);
+                }
+            }
+            // 3) 近云：scale >= 1.15
+            for c in &field.clouds {
+                if c.scale >= 1.15 {
+                    let cy = c.y * (sh / 600.0) - 100.0 + bg_top * 1.01 - 150.0;
+                    draw_cloud_sprite(draw, layers[c.ty.min(layers.len() - 1)], c, cy, sky_tint, 3);
+                }
+            }
+        }
         }
     }
 
@@ -296,7 +541,18 @@ pub fn paint_sky_parallax(
 
 #[cfg(test)]
 mod star_field_tests {
-    use super::spawn_star_field;
+    use super::{cloud_parallax, spawn_star_field};
+
+    #[test]
+    fn cloud_parallax_matches_vanilla_three_scale_bands() {
+        let far = cloud_parallax(0.7);
+        let mid = cloud_parallax(1.0);
+        let near = cloud_parallax(1.2);
+        assert!((far - 0.07 * 0.925 * 0.925).abs() < 1e-5);
+        assert!((mid - 0.19 * 0.925 * 0.925).abs() < 1e-5);
+        assert!((near - 0.23 * 0.975 * 0.975).abs() < 1e-5);
+        assert!(far < mid && mid < near);
+    }
 
     #[test]
     fn star_field_matches_vanilla_spawn_ranges() {

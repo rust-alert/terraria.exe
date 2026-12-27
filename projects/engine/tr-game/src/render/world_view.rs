@@ -75,6 +75,8 @@ impl TerrariaState {
             sh,
             self.camera.x,
             self.camera.y,
+            world.surface_at(ptx),
+            world.height(),
             dayness,
             biome,
             phase,
