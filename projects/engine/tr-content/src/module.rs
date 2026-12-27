@@ -519,6 +519,7 @@ mod tests {
     use crate::registry::ContentRegistry;
     use crate::compiled::try_tile_sets;
     use crate::try_content;
+    use tr_types::BlockId;
 
     struct ExampleMod;
 
@@ -555,7 +556,7 @@ mod tests {
         }
         boot_content_modules(&[&ExampleMod]).unwrap();
         let c = try_content().expect("content");
-        assert!(c.block(crate::BlockId(400)).is_some());
+        assert!(c.block(BlockId(400)).is_some());
         assert_ne!(c.content_hash(), 0);
         assert!(c.modules().iter().any(|m| m == "example"));
         let sets = try_tile_sets().expect("tile sets");
@@ -653,7 +654,7 @@ mod tests {
             .max_hp(80)
             .apply()
             .unwrap();
-        let stone = reg.block(crate::BlockId(1)).unwrap();
+        let stone = reg.block(BlockId(1)).unwrap();
         assert_eq!(stone.max_hp, 80);
         assert!(stone.solid);
         assert_eq!(stone.name, "石头");
