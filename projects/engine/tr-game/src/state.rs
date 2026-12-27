@@ -1,12 +1,11 @@
 //! 会话级状态方法（资源上的行为，不是引擎宿主）。
 
-use tr_content::queries::{BlockQueries, ItemQueries};
+use tr_content::queries::BlockQueries;
 
 use spark_renderer::DrawList;
 use tr_types::ItemId;
 
-use crate::enemy::spawn_surface_slimes;
-use crate::npc::{TownNpc, spawn_guide};
+use crate::npc::TownNpc;
 use crate::player::Player;
 use crate::resources::{Screen, TerrariaState};
 use tr_world::view_extent;
@@ -70,8 +69,8 @@ impl TerrariaState {
         };
         let char_name = character.name.clone();
         let (sx, sy) = world.spawn_pos();
-        let mut enemies = Vec::new();
-        spawn_surface_slimes(&world, &mut enemies);
+        let enemies = Vec::new();
+        self.play.spawn_acc = 0.0;
         self.play.player = Some(Player::new(sx, sy));
         let mut loaded_inventory = false;
         if let Some(p) = self.play.player.as_mut() {

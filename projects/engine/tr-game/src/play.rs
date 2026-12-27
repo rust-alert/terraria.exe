@@ -7,13 +7,11 @@ use spark_types::{Rect, Vec2};
 use spark_input::{Key, MouseBtn};
 use spark_renderer::FrameCtx;
 
-use crate::enemy::{Enemy, update_enemies};
+use crate::enemy::{tick_natural_spawns, update_enemies};
 use crate::player::Player;
 use crate::save::{SessionExtra, load_session, save_session};
 use crate::sfx;
-use tr_world::{
-    TILE, World, view_extent, world_of_screen, wrap_delta_x,
-};
+use tr_world::{TILE, World, view_extent, world_of_screen, wrap_delta_x};
 
 use crate::resources::{Screen, TerrariaState};
 
@@ -196,10 +194,15 @@ impl TerrariaState {
             world.tick_drops(frame.dt);
             world.tick_growth(frame.dt);
             // 流体步进已冻结：当前为未经验证的水位模型，待后续 0..=255 液量替换。
-            let night_cap = if night > 0.85 { 16 } else { 12 };
-            if night > 0.55 && self.play.enemies.len() < night_cap {
-                maybe_spawn_night_enemy(world, &mut self.play.enemies, player, night);
-            }
+            tick_natural_spawns(
+                world,
+                &mut self.play.enemies,
+                &mut self.play.loot_rng,
+                player,
+                night,
+                frame.dt,
+                &mut self.play.spawn_acc,
+            );
             update_enemies(
                 world,
                 &mut self.play.enemies,
@@ -577,34 +580,4 @@ fn cue_dig_fx(
     }
 }
 
-fn maybe_spawn_night_enemy(world: &World, enemies: &mut Vec<Enemy>, player: &Player, night: f32) {
-    let (px, _, _, _) = player.hitbox();
-    let side = if ((px * 0.01) as i32).rem_euclid(2) == 0 {
-        10
-    } else {
-        -10
-    };
-    let dist = 8 + ((night * 6.0) as i32);
-    let tx = world.wrap_tx(((px / TILE).floor() as i32) + side * dist / 10);
-    let already = enemies
-        .iter()
-        .any(|e| wrap_delta_x(e.x, tx as f32 * TILE).abs() < TILE * 3.0);
-    if already {
-        return;
-    }
-    let sh = world.surface_at(tx);
-    let roll = (world.seed ^ (tx as u64).wrapping_mul(19)) % 5;
-    // 夜间池：恶魔眼（空中）与僵尸（地面）；白天地表史莱姆另由 `spawn_surface_slimes` 负责。
-    if night > 0.55 && roll < 3 {
-        let air = 4 + (roll as i32 % 3);
-        enemies.push(Enemy::demon_eye(
-            tx as f32 * TILE + 2.0,
-            sh as f32 * TILE - TILE * air as f32,
-        ));
-    } else if night > 0.55 {
-        enemies.push(Enemy::zombie(
-            tx as f32 * TILE + 2.0,
-            sh as f32 * TILE - TILE * (40.0 / 16.0),
-        ));
-    }
-}
+// 自然刷怪已由 `enemy::tick_natural_spawns` 按原版 NPC.Spawner 规则接管。

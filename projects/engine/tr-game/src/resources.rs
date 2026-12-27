@@ -174,6 +174,8 @@ pub struct PlayBoard {
     pub cursor_stack: Option<ItemStack>,
     /// 战斗掉落掷骰状态（随会话推进，原版 `Main.rand` 的本地对应物）。
     pub loot_rng: crate::loot::LootRng,
+    /// 自然刷怪 60 Hz tick 累加器。
+    pub spawn_acc: f32,
 }
 
 impl Default for PlayBoard {
@@ -198,6 +200,7 @@ impl Default for PlayBoard {
             dust_fx: Vec::new(),
             cursor_stack: None,
             loot_rng: crate::loot::LootRng::new(0),
+            spawn_acc: 0.0,
         }
     }
 }

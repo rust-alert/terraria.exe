@@ -3,7 +3,7 @@
 
 use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
 
-use spark_types::{Color, Rect};
+use spark_types::Color;
 use spark_renderer::DrawList;
 use tr_types::{DamageHit, ItemId};
 
@@ -13,7 +13,6 @@ use tr_world::{
     LightSample, TILE, World, screen_len, screen_of, wrap_delta_x,
 };
 
-const GRAVITY: f32 = TILE * 40.0;
 /// 原版 `NPC.SetDefaults`：蓝史莱姆 24×18、僵尸 18×40、恶魔眼 30×32（像素）。
 const SLIME_W: f32 = TILE * 24.0 / 16.0;
 const SLIME_H: f32 = TILE * 18.0 / 16.0;
@@ -132,11 +131,17 @@ impl EnemyKind {
     }
 }
 
+/// 原版逻辑固定 60 tick/s；速度与加速度均以 px/tick 存储。
+const TICK_SEC: f32 = 1.0 / 60.0;
+/// 原版 `NPC.gravity` 默认值 0.1 px/tick²。
+const NPC_GRAVITY: f32 = 0.1;
+
 #[derive(Debug, Clone)]
 pub struct Enemy {
     pub kind: EnemyKind,
     pub x: f32,
     pub y: f32,
+    /// 像素 / tick（原版 `NPC.velocity`）。
     pub vx: f32,
     pub vy: f32,
     pub hp: f32,
@@ -146,13 +151,29 @@ pub struct Enemy {
     pub facing: f32,
     /// 弹跳 / 飞行动画相位。
     pub bob: f32,
-    /// 史莱姆：受伤或入夜后才追玩家。
-    pub aggro: bool,
+    /// 尚未消化的帧时间，达到 1/60 s 推进一个原版逻辑 tick。
+    pub tick_acc: f32,
+    /// 原版 `ai[0]`：史莱姆跳频累计。
+    pub ai0: f32,
+    /// 原版 `ai[2]`：史莱姆卡墙冷却 / 战士攻门计数。
+    pub ai2: f32,
+    /// 原版 `ai[3]`：战士卡死计数。
+    pub ai3: f32,
+    /// 战士游荡计时。
+    pub wander_state: i32,
+    /// 上一 tick 移动前 X（`fighterPrevX`）。
+    pub prev_x: f32,
+    /// `SetTargetTrackingValues` 的 directionY。
+    pub dir_y: f32,
+    pub on_ground: bool,
+    pub hit_wall: bool,
+    pub hit_head: bool,
+    /// 史莱姆大跳起点 Center.X（原版 `ai[3]`）。
+    pub jump_start_x: f32,
 }
 
 impl Enemy {
-    pub fn slime(x: f32, y: f32) -> Self {
-        let kind = EnemyKind::BlueSlime;
+    fn fresh(kind: EnemyKind, x: f32, y: f32) -> Self {
         let hp = kind.max_hp();
         Self {
             kind,
@@ -166,46 +187,30 @@ impl Enemy {
             touch_cd: 0.0,
             facing: 1.0,
             bob: 0.0,
-            aggro: false,
+            tick_acc: 0.0,
+            ai0: 0.0,
+            ai2: 0.0,
+            ai3: 0.0,
+            wander_state: 0,
+            prev_x: x,
+            dir_y: -1.0,
+            on_ground: false,
+            hit_wall: false,
+            hit_head: false,
+            jump_start_x: 0.0,
         }
+    }
+
+    pub fn slime(x: f32, y: f32) -> Self {
+        Self::fresh(EnemyKind::BlueSlime, x, y)
     }
 
     pub fn zombie(x: f32, y: f32) -> Self {
-        let kind = EnemyKind::Zombie;
-        let hp = kind.max_hp();
-        Self {
-            kind,
-            x,
-            y,
-            vx: 0.0,
-            vy: 0.0,
-            hp,
-            max_hp: hp,
-            hurt_cd: 0.0,
-            touch_cd: 0.0,
-            facing: 1.0,
-            bob: 0.0,
-            aggro: true,
-        }
+        Self::fresh(EnemyKind::Zombie, x, y)
     }
 
     pub fn demon_eye(x: f32, y: f32) -> Self {
-        let kind = EnemyKind::DemonEye;
-        let hp = kind.max_hp();
-        Self {
-            kind,
-            x,
-            y,
-            vx: 0.0,
-            vy: 0.0,
-            hp,
-            max_hp: hp,
-            hurt_cd: 0.0,
-            touch_cd: 0.0,
-            facing: 1.0,
-            bob: 0.0,
-            aggro: true,
-        }
+        Self::fresh(EnemyKind::DemonEye, x, y)
     }
 
     /// 原版 `Main.CalculateDamageNPCsTake(Damage, defense)`（Classic）：
@@ -217,7 +222,6 @@ impl Enemy {
         let actual = (hit.amount - self.kind.defense() * 0.5).max(1.0).floor();
         self.hp -= actual;
         self.hurt_cd = 0.35;
-        self.aggro = true;
         let kb = knockback.abs();
         if kb > 0.0 {
             let resist = self.kind.knock_back_resist();
@@ -236,9 +240,9 @@ impl Enemy {
                 num = 14.0 + (num - 14.0) * 0.6;
             }
             let num = num.min(16.0);
-            // 原版速度为 px/tick，本引擎为 px/s。
-            self.vx = num * knockback.signum() * resist * 60.0;
-            self.vy = -num * 0.75 * resist * 60.0;
+            // 原版速度为 px/tick，AI 与物理也统一使用 tick 单位。
+            self.vx = num * knockback.signum() * resist;
+            self.vy = -num * 0.75 * resist;
         }
         actual
     }
@@ -290,7 +294,7 @@ impl Enemy {
 
     fn walk_frame(&self, frames: u32) -> u32 {
         let frames = frames.max(1);
-        if frames <= 1 || self.vx.abs() <= 1.0 {
+        if frames <= 1 || self.vx.abs() < 0.05 {
             0
         } else {
             (((self.bob * 3.0).floor() as i32).rem_euclid(frames as i32)) as u32
@@ -368,32 +372,172 @@ impl Enemy {
     }
 }
 
-/// 地表远离出生点刷凝胶。
-pub fn spawn_surface_slimes(world: &World, out: &mut Vec<Enemy>) {
-    out.clear();
-    let spawn_tx = world.spawn_tx;
-    let mut x = 20;
-    while x < world.width() - 4 {
-        let tx = world.wrap_tx(x);
-        let near_spawn = (tx - spawn_tx).abs() < 24;
-        if !near_spawn && (tx as u64 * 17 + world.seed) % 11 == 0 {
-            let sh = world.surface_at(tx);
-            let px = tx as f32 * TILE + 2.0;
-            let py = sh as f32 * TILE - SLIME_H;
-            out.push(Enemy::slime(px, py));
-            x += 14;
-        } else {
-            x += 3;
+/// 原版 `NPC.Spawner` 自然刷怪（Classic、普通森林地表、无事件）：
+/// 每 tick 每名玩家按 `GetSpawnRate` 掷 `Next(spawnRate)==0`，再进行
+/// `FindSpawnTile`（50 次随机落点尝试）+ 离屏/逃生空间/两格高空间检查，
+/// 最后按昼夜怪池选择。未实现的地下/天空/事件池直接拒绝，不生成替代品。
+#[allow(clippy::too_many_arguments)]
+pub fn tick_natural_spawns(
+    world: &World,
+    enemies: &mut Vec<Enemy>,
+    rng: &mut LootRng,
+    player: &Player,
+    night: f32,
+    dt: f32,
+    acc: &mut f32,
+) {
+    if player.hp <= 0.0 {
+        return;
+    }
+    *acc = (*acc + dt).min(0.1);
+    while *acc >= TICK_SEC {
+        *acc -= TICK_SEC;
+        natural_spawn_tick(world, enemies, rng, player, night);
+    }
+}
+
+fn natural_spawn_tick(
+    world: &World,
+    enemies: &mut Vec<Enemy>,
+    rng: &mut LootRng,
+    player: &Player,
+    night: f32,
+) {
+    let day = is_day(night);
+    // NPC.GetSpawnRate：地表经典 白天 600/5；夜晚 ×0.6 / ×1.3 → 360/6。
+    let (spawn_rate, max_spawns) = if day {
+        (600, 5)
+    } else {
+        ((600.0f32 * 0.6) as i32, (5.0f32 * 1.3) as i32)
+    };
+    if enemies.len() >= max_spawns as usize {
+        return;
+    }
+    if rng.next_range(0, spawn_rate) != 0 {
+        return;
+    }
+    let ptx = (player.x / TILE).floor() as i32;
+    let pty = (player.y / TILE).floor() as i32;
+    // 只承诺地表实现：玩家在地表以下时拒绝刷地表怪（原版此处走地下池）。
+    let surface = pty <= world.surface_at(world.wrap_tx(ptx)) + 2;
+    if !surface {
+        return;
+    }
+
+    let width = world.width();
+    let height = world.height();
+    let area_left = (ptx - 84).max(0);
+    let area_right = (ptx + 84).min(width);
+    let area_top = (pty - 52).max(0);
+    let area_bottom = (pty + 52).min(height);
+    if area_left >= area_right || area_top >= area_bottom {
+        return;
+    }
+    let screen_w = 1920.0f32;
+    let screen_h = 1200.0f32;
+    let safe_range_x = ((screen_w / 16.0) * 0.52) as i32; // 62
+    let safe_range_y = ((screen_h / 16.0) * 0.52) as i32; // 39
+    let (px, py, pw, ph) = player.hitbox();
+    let pcx = px + pw * 0.5;
+    let pcy = py + ph * 0.5;
+
+    let mut chosen = None;
+    for _ in 0..50 {
+        let mut tx = rng.next_range(area_left, area_right);
+        let mut ty = rng.next_range(area_top, area_bottom);
+        if solid(world, tx, ty) {
+            continue;
         }
+        // 天空怪：未实现哈比等天空池，直接放弃本次尝试。
+        let world_surface_tiles = world.surface_at(world.wrap_tx(world.width() / 2)) as f32;
+        if (ty as f32) < world_surface_tiles * 0.35
+            && ((tx as f32) < width as f32 * 0.45 || (tx as f32) > width as f32 * 0.55)
+        {
+            continue;
+        }
+        while ty < area_bottom && !solid(world, tx, ty) {
+            ty += 1;
+        }
+        if ty >= area_bottom {
+            continue;
+        }
+        // safeArea.Contains
+        if tx >= ptx - safe_range_x
+            && tx < ptx + safe_range_x
+            && ty >= pty - safe_range_y
+            && ty < pty + safe_range_y
+        {
+            continue;
+        }
+        // HasTileSpawnSpace：x∈[tx-1,tx+1) 两列、y∈[ty-3,ty) 三格均不可实心。
+        if tx - 1 < 0 || tx + 1 > width || ty - 3 < 0 || ty > height {
+            continue;
+        }
+        let mut clear = true;
+        'space: for sy in (ty - 3)..ty {
+            for sx in (tx - 1)..(tx + 1) {
+                if solid(world, sx, sy) {
+                    clear = false;
+                    break 'space;
+                }
+            }
+        }
+        if !clear {
+            continue;
+        }
+        // CheckNotSpawningOnScreen：屏幕矩形按 sWidth/sHeight + safeRange 像素外扩。
+        let sx = tx as f32 * TILE;
+        let sy = ty as f32 * TILE;
+        let view_x = pcx - screen_w * 0.5 - safe_range_x as f32;
+        let view_y = pcy - screen_h * 0.5 - safe_range_y as f32;
+        let view_w = screen_w + safe_range_x as f32 * 2.0;
+        let view_h = screen_h + safe_range_y as f32 * 2.0;
+        if aabb(sx, sy, TILE, TILE, view_x, view_y, view_w, view_h) {
+            continue;
+        }
+        chosen = Some((tx, ty));
+        break;
     }
-    if out.is_empty() {
-        let a = world.wrap_tx(spawn_tx + 40);
-        let b = world.wrap_tx(spawn_tx - 40);
-        let sh = world.surface_at(a);
-        out.push(Enemy::slime(a as f32 * TILE, sh as f32 * TILE - SLIME_H));
-        let sh2 = world.surface_at(b);
-        out.push(Enemy::slime(b as f32 * TILE, sh2 as f32 * TILE - SLIME_H));
-    }
+    let Some((tx, ty)) = chosen else {
+        return;
+    };
+    let Some(enemy) = roll_surface_npc(world, tx, ty, day, rng) else {
+        return;
+    };
+    enemies.push(enemy);
+}
+
+/// 原版 `SpawnAnNPC` 普通森林地表分支的裁剪实现（Classic 难度、无事件）：
+/// - 白天：`GetBasicSlimeToSpawn`；当前仅支持蓝史莱姆（id 1），绿/紫变体跳过。
+/// - 夜晚：`Next(6)==0` 时 1/2 恶魔眼、1/2 僵尸；否则兜底僵尸（僵尸风格 0 → type 3）。
+fn roll_surface_npc(world: &World, tx: i32, ty: i32, day: bool, rng: &mut LootRng) -> Option<Enemy> {
+    let kind = if day {
+        let spawn_dist = (tx - world.wrap_tx(world.spawn_tx)).abs();
+        // Next(3)==0 || (spawnDist < 200 && !expert) → 绿史莱姆（未实现），否则
+        // Next(10)==0 && spawnDist>400 → 紫史莱姆（未实现），其余 return 1 蓝史莱姆。
+        if rng.next_range(0, 3) == 0 || spawn_dist < 200 {
+            return None;
+        }
+        if rng.next_range(0, 10) == 0 && spawn_dist > 400 {
+            return None;
+        }
+        EnemyKind::BlueSlime
+    } else {
+        let special = rng.next_range(0, 6) == 0;
+        if special && rng.next_range(0, 2) == 0 {
+            EnemyKind::DemonEye
+        } else {
+            EnemyKind::Zombie
+        }
+    };
+    let cx = tx as f32 * TILE + TILE * 0.5;
+    let ground_y = ty as f32 * TILE;
+    let (w, h) = (kind.width(), kind.height());
+    Some(match kind {
+        EnemyKind::BlueSlime => Enemy::slime(cx - w * 0.5, ground_y - h),
+        EnemyKind::DemonEye => Enemy::demon_eye(cx - w * 0.5, ground_y - h),
+        EnemyKind::Zombie => Enemy::zombie(cx - w * 0.5, ground_y - h),
+    })
 }
 
 pub fn update_enemies(
@@ -406,7 +550,12 @@ pub fn update_enemies(
     audio: &spark_audio::AudioBus,
 ) {
     let (px, py, pw, ph) = player.hitbox();
-    let pcx = px + pw * 0.5;
+    let target = PlayerTarget {
+        x: px,
+        y: py,
+        w: pw,
+        h: ph,
+    };
     enemies.retain_mut(|e| {
         if e.hurt_cd > 0.0 {
             e.hurt_cd -= dt;
@@ -415,89 +564,13 @@ pub fn update_enemies(
             e.touch_cd -= dt;
         }
         e.bob += dt * (6.0 + night * 2.0);
-        if e.kind.flies() && night < 0.28 {
-            // 日出灼烧：恶魔眼不会在白天停留。
-            e.hp -= dt * 24.0;
-        }
 
-        let ew = e.kind.width();
-        let eh = e.kind.height();
-        let ecx = e.x + ew * 0.5;
-        let dx = wrap_delta_x(ecx, pcx);
-        e.facing = if dx.abs() > 4.0 {
-            dx.signum()
-        } else {
-            e.facing
-        };
-        match e.kind {
-            EnemyKind::DemonEye => {
-                // AI Style 2：夜间飞向玩家，白天灼烧已在上方处理。
-                let ecy = e.y + eh * 0.5;
-                let pcy = py + ph * 0.5;
-                let dy = pcy - ecy;
-                let engage = dx.abs() < TILE * 36.0;
-                let speed = if engage {
-                    TILE * 3.8
-                } else {
-                    TILE * 1.6
-                };
-                e.vx = speed * e.facing;
-                e.vy = if engage {
-                    (dy.signum() * TILE * 2.2 + (e.bob * 2.1).sin() * TILE * 0.25)
-                        .clamp(-TILE * 4.0, TILE * 4.0)
-                } else {
-                    e.bob.sin() * TILE * 0.4
-                };
-            }
-            EnemyKind::Zombie => {
-                // AI Style 3 Fighter：只在夜间追玩家，白天灼烧消亡。
-                if night < 0.35 {
-                    e.hp -= dt * 40.0;
-                }
-                let chase = night > 0.35;
-                e.vx = if chase {
-                    TILE * (1.8 + night * 1.0) * e.facing
-                } else {
-                    TILE * 0.6 * e.facing
-                };
-                e.vy += GRAVITY * dt;
-            }
-            EnemyKind::BlueSlime => {
-                // AI Style 1：无 aggro 时原地小跳；受伤或入夜后朝玩家跳。
-                if night > 0.55 {
-                    e.aggro = true;
-                }
-                e.vy += GRAVITY * dt;
-                let on_ground = e.vy == 0.0
-                    || world
-                        .get(
-                            world.wrap_tx(((e.x + ew * 0.5) / TILE).floor() as i32),
-                            ((e.y + eh + 1.0) / TILE).floor() as i32,
-                        )
-                        .blocks_motion();
-                if on_ground && e.vy >= 0.0 {
-                    if e.aggro {
-                        let hop = if dx.abs() < TILE * 18.0 {
-                            TILE * 7.2
-                        } else {
-                            TILE * 5.2
-                        };
-                        e.vy = -hop;
-                        e.vx = e.facing * TILE * 2.6;
-                    } else {
-                        // 闲逛：低跳 + 偶发换向。
-                        e.vy = -TILE * 3.2;
-                        if (e.bob * 0.37).sin().abs() < 0.08 {
-                            e.facing = -e.facing;
-                        }
-                        e.vx = e.facing * TILE * 1.1;
-                    }
-                }
-            }
+        // 固定 60 Hz 逻辑 tick：速度、加速度与重力均为原版 px/tick 量纲。
+        e.tick_acc = (e.tick_acc + dt).min(0.1);
+        while e.tick_acc >= TICK_SEC {
+            e.tick_acc -= TICK_SEC;
+            tick_enemy(world, e, &target, night);
         }
-
-        move_enemy(world, e, e.vx * dt, 0.0);
-        move_enemy(world, e, 0.0, e.vy * dt);
 
         let (ex, ey, ew, eh) = e.hitbox();
         let touching = aabb(px, py, pw, ph, ex, ey, ew, eh);
@@ -509,54 +582,455 @@ pub fn update_enemies(
             player.vx = -e.facing * TILE * 8.0;
         }
 
-        e.hp > 0.0
+        // 白天地表恶魔眼会向上飞离；飞离画面上方足够远后由原版 despawn 逻辑回收。
+        e.hp > 0.0 && !(e.kind.flies() && is_day(night) && e.y < -TILE * 16.0)
     });
 }
 
-fn move_enemy(world: &World, e: &mut Enemy, dx: f32, dy: f32) {
+#[derive(Debug, Clone, Copy)]
+struct PlayerTarget {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+}
+
+impl PlayerTarget {
+    fn cx(&self) -> f32 {
+        self.x + self.w * 0.5
+    }
+    fn cy(&self) -> f32 {
+        self.y + self.h * 0.5
+    }
+    fn bottom(&self) -> f32 {
+        self.y + self.h
+    }
+}
+
+/// `Main.dayTime` 对应的深夜指数：0 为白昼正午，1 为午夜。
+fn is_day(night: f32) -> bool {
+    night < 0.28
+}
+
+fn solid(world: &World, tx: i32, ty: i32) -> bool {
+    if ty < 0 || ty >= world.height() {
+        return false;
+    }
+    world.get(tx, ty).blocks_motion()
+}
+
+fn enemy_center(e: &Enemy) -> (f32, f32) {
+    let (_, _, w, h) = e.hitbox();
+    (e.x + w * 0.5, e.y + h * 0.5)
+}
+
+/// 一个 60 Hz 逻辑 tick：AI 读取 `velocity` 与地面状态 → 修正速度 → 统一加重力 → 碰撞移动。
+fn tick_enemy(world: &World, e: &mut Enemy, player: &PlayerTarget, night: f32) {
+    match e.kind {
+        EnemyKind::BlueSlime => tick_slime(world, e, player, night),
+        EnemyKind::DemonEye => tick_demon_eye(world, e, player, night),
+        EnemyKind::Zombie => tick_zombie(world, e, player, night),
+    }
+}
+
+/// 原版 `AI_001_Slimes`（type 1）/ 第三方 `slimeAI`。
+fn tick_slime(world: &World, e: &mut Enemy, player: &PlayerTarget, night: f32) {
+    let (_, _, ew, _) = e.hitbox();
+    let (ecx, _) = enemy_center(e);
+    let pcx = enemy_cx_wrapped(e, player);
+    let aggrieved = !is_day(night) || e.hp < e.max_hp;
+
+    // ai[2] 首帧初始化：立即索敌并进入跳频计时。
+    if e.ai2 > 1.0 {
+        e.ai2 -= 1.0;
+    } else if e.ai2 == 0.0 {
+        e.ai0 = -100.0;
+        e.ai2 = 1.0;
+        if (pcx - ecx).abs() > 0.5 {
+            e.facing = (pcx - ecx).signum();
+        }
+    }
+
+    let dir = e.facing;
+    if e.vy == 0.0 {
+        e.vx *= 0.8;
+        if e.vx.abs() < 0.1 {
+            e.vx = 0.0;
+        }
+        // 原版 ai[0] 每 tick +1；受激（夜间 / 受伤）时 +2，跳频加倍。
+        e.ai0 += if aggrieved { 2.0 } else { 1.0 };
+        let num54 = -1000.0f32;
+        let stage = if e.ai0 >= 0.0 {
+            1
+        } else if (num54..=num54 * 0.5).contains(&e.ai0) {
+            2
+        } else if (num54 * 2.0..=num54 * 1.5).contains(&e.ai0) {
+            3
+        } else {
+            0
+        };
+        if stage > 0 {
+            if aggrieved && e.ai2 == 1.0 && (pcx - ecx).abs() > 0.5 {
+                e.facing = (pcx - ecx).signum();
+            }
+            match stage {
+                3 => {
+                    e.vy = -8.0;
+                    e.vx += 3.0 * dir;
+                    e.ai0 = -200.0;
+                    e.jump_start_x = ecx;
+                }
+                2 => {
+                    e.vy = -6.0;
+                    e.vx += 2.0 * dir;
+                    e.ai0 = -120.0 + num54 * 2.0;
+                }
+                _ => {
+                    e.vy = -6.0;
+                    e.vx += 2.0 * dir;
+                    e.ai0 = -120.0 + num54;
+                }
+            }
+        }
+    } else if (dir == 1.0 && e.vx < 3.0) || (dir == -1.0 && e.vx > -3.0) {
+        // 空中朝向加速：正向推进到 3 px/tick，反向则轻微刹车。
+        if (dir < 0.0 && e.vx < 0.01) || (dir > 0.0 && e.vx > -0.01) {
+            e.vx += 0.2 * dir;
+        } else {
+            e.vx *= 0.93;
+        }
+    }
+
+    // 卡墙：大跳起点与落地时中心相同，则反向并进入 ai[2]=200 冷却。
+    // 落地由上一 tick 的碰撞结果体现（本 tick 开始时 vy==0 且刚发生过下落）。
+    if e.on_ground && e.jump_start_x != 0.0 && ecx == e.jump_start_x {
+        e.facing = -e.facing;
+        e.ai2 = 200.0;
+        e.jump_start_x = 0.0;
+    }
+
+    e.vy += NPC_GRAVITY;
+    let dx = e.vx;
+    let dy = e.vy;
+    move_enemy_tick(world, e, dx, dy);
+    // 落地后清空大跳标记（只有未移动视为撞墙，需在碰撞前判断）。
+    if e.on_ground && e.jump_start_x != 0.0 {
+        let landed_cx = e.x + ew * 0.5;
+        if landed_cx != e.jump_start_x {
+            e.jump_start_x = 0.0;
+        }
+    }
+}
+
+fn enemy_cx_wrapped(e: &Enemy, player: &PlayerTarget) -> f32 {
+    let (ecx, _) = enemy_center(e);
+    ecx + wrap_delta_x(ecx, player.cx())
+}
+
+/// 原版 `AI_002_FloatingEye` / 第三方 `floatEyeAI` 默认分支。
+fn tick_demon_eye(world: &World, e: &mut Enemy, player: &PlayerTarget, night: f32) {
+    let (ecx, ecy) = enemy_center(e);
+    let old_vx = e.vx;
+    let old_vy = e.vy;
+    let tx = world.wrap_tx((ecx / TILE).floor() as i32);
+    let surface_y = world.surface_at(tx) as f32 * TILE;
+    let discouraged = is_day(night) && e.y <= surface_y;
+
+    let dir_x = if discouraged {
+        if old_vx > 0.0 {
+            1.0
+        } else {
+            -1.0
+        }
+    } else {
+        let dx = wrap_delta_x(ecx, player.cx());
+        if dx > 0.0 {
+            1.0
+        } else {
+            -1.0
+        }
+    };
+    let dir_y = if discouraged {
+        -1.0
+    } else if player.cy() > ecy {
+        1.0
+    } else {
+        -1.0
+    };
+    e.facing = dir_x;
+
+    let cx = 4.0f32;
+    let cy = 1.5f32;
+    if dir_x == -1.0 && e.vx > -cx {
+        e.vx -= 0.1;
+        if e.vx > cx {
+            e.vx -= 0.1;
+        } else if e.vx > 0.0 {
+            e.vx += 0.05;
+        }
+        if e.vx < -cx {
+            e.vx = -cx;
+        }
+    } else if dir_x == 1.0 && e.vx < cx {
+        e.vx += 0.1;
+        if e.vx < -cx {
+            e.vx += 0.1;
+        } else if e.vx < 0.0 {
+            e.vx -= 0.05;
+        }
+        if e.vx > cx {
+            e.vx = cx;
+        }
+    }
+
+    if dir_y == -1.0 && e.vy > -cy {
+        e.vy -= 0.04;
+        if e.vy > cy {
+            e.vy -= 0.05;
+        } else if e.vy > 0.0 {
+            e.vy += 0.03;
+        }
+        if e.vy < -cy {
+            e.vy = -cy;
+        }
+    } else if dir_y == 1.0 && e.vy < cy {
+        e.vy += 0.04;
+        if e.vy < -cy {
+            e.vy += 0.05;
+        } else if e.vy < 0.0 {
+            e.vy -= 0.03;
+        }
+        if e.vy > cy {
+            e.vy = cy;
+        }
+    }
+
+    let dx = e.vx;
+    let dy = e.vy;
+    move_enemy_tick(world, e, dx, dy);
+
+    // 撞墙/撞顶与落地反弹（原版 floatEyeAI 的 half-reverse + 最小速度钳制）。
+    if e.hit_wall {
+        e.vx = -old_vx * 0.5;
+        if e.facing == -1.0 && e.vx > 0.0 && e.vx < 2.0 {
+            e.vx = 2.0;
+        } else if e.facing == 1.0 && e.vx < 0.0 && e.vx > -2.0 {
+            e.vx = -2.0;
+        }
+    }
+    if e.hit_head || e.on_ground {
+        e.vy = -old_vy * 0.5;
+        if e.vy > 0.0 && e.vy < 1.0 {
+            e.vy = 1.0;
+        } else if e.vy < 0.0 && e.vy > -1.0 {
+            e.vy = -1.0;
+        }
+    }
+}
+
+/// 原版 `AI_003_Fighters`（僵尸 type 3）+ `fighterMoveStep`。
+fn tick_zombie(world: &World, e: &mut Enemy, player: &PlayerTarget, night: f32) {
+    let (_, _, ew, eh) = e.hitbox();
+    let (ecx, ecy) = enemy_center(e);
+
+    // 卡死计数 ai[3]：X 未移动 / 反向 / 计数满则累加，高速且未满则递减，>600 归零。
+    let opposite = e.vy == 0.0
+        && ((e.vx > 0.0 && e.facing < 0.0) || (e.vx < 0.0 && e.facing > 0.0));
+    if e.x == e.prev_x || e.ai3 >= 60.0 || opposite {
+        e.ai3 += 1.0;
+    } else if e.vx.abs() > 0.9 && e.ai3 > 0.0 {
+        e.ai3 -= 1.0;
+    }
+    if e.ai3 > 600.0 {
+        e.ai3 = 0.0;
+    }
+    e.prev_x = e.x;
+    if aabb(player.x, player.y, player.w, player.h, e.x, e.y, ew, eh) {
+        e.ai3 = 0.0;
+    }
+
+    let flag6_stuck = e.vx == 0.0;
+    // 白天地表：不再索敌，改为原地游荡并等待原版 despawn，而不是灼烧扣血。
+    let surface_y = world.surface_at(world.wrap_tx((ecx / TILE).floor() as i32)) as f32 * TILE;
+    let day_surface = is_day(night) && ecy < surface_y;
+    let targeting = e.ai3 < 60.0 && !day_surface;
+
+    if targeting {
+        let dx = wrap_delta_x(ecx, player.cx());
+        if dx.abs() > 0.5 {
+            e.facing = dx.signum();
+        } else if e.facing == 0.0 {
+            e.facing = 1.0;
+        }
+        e.dir_y = if player.bottom() <= e.y + eh { -1.0 } else { 1.0 };
+    } else {
+        if e.vx == 0.0 {
+            if e.vy == 0.0 || e.on_ground {
+                e.wander_state += 1;
+                if e.wander_state >= 2 {
+                    e.facing = -e.facing;
+                    e.wander_state = 0;
+                }
+            }
+        } else {
+            e.wander_state = 0;
+        }
+        if e.facing == 0.0 {
+            e.facing = 1.0;
+        }
+    }
+
+    // 僵尸 type 3：max=1.0, accel=0.07, damp=0.8（px/tick）。
+    let dir = e.facing;
+    let max = 1.0f32;
+    let accel = 0.07f32;
+    if e.vx < -max || e.vx > max {
+        if e.vy == 0.0 {
+            e.vx *= 0.8;
+        }
+    } else if e.vx < max && dir == 1.0 {
+        e.vx += accel;
+        if e.vx > max {
+            e.vx = max;
+        }
+    } else if e.vx > -max && dir == -1.0 {
+        e.vx -= accel;
+        if e.vx < -max {
+            e.vx = -max;
+        }
+    }
+
+    // 跳跃探测前先按当前速度取方向符号。
+    let vx_sign = if e.vx > 0.0 {
+        1.0
+    } else if e.vx < 0.0 {
+        -1.0
+    } else {
+        0.0
+    };
+
+    if e.vy == 0.0 {
+        // flag5：脚下一行有实心、头顶行无实心（不把天花板当落脚面）。
+        let head_ty = ((e.y - 9.0) / TILE).floor() as i32;
+        let feet_ty = ((e.y + eh + 7.0) / TILE).floor() as i32;
+        let col_l = ((e.x + 8.0) / TILE).floor() as i32;
+        let col_r = ((e.x + ew - 8.0) / TILE).floor() as i32;
+        let mut flag5 = false;
+        let mut ceiling = false;
+        for tx in col_l..=col_r {
+            if solid(world, tx, feet_ty) {
+                flag5 = true;
+            }
+            if solid(world, tx, head_ty) {
+                ceiling = true;
+            }
+        }
+        if ceiling {
+            flag5 = false;
+        }
+
+        if flag5 && vx_sign == dir && vx_sign != 0.0 {
+            let probe_dist = 15.0f32;
+            let fx = ((ecx + probe_dist * dir) / TILE).floor() as i32;
+            let fy = ((e.y + eh - 15.0) / TILE).floor() as i32;
+            let foot_y = e.y + eh;
+            if eh >= 32.0 && solid(world, fx, fy - 2) {
+                e.vy = if solid(world, fx, fy - 3) { -8.0 } else { -7.0 };
+            } else if solid(world, fx, fy - 1) {
+                e.vy = -6.0;
+            } else if foot_y - fy as f32 * TILE > 20.0 && solid(world, fx, fy) {
+                e.vy = -5.0;
+            } else if e.dir_y < 0.0
+                && !solid(world, fx, fy + 1)
+                && !solid(world, fx + dir as i32, fy + 1)
+            {
+                e.vy = -8.0;
+                e.vx *= 1.5;
+            }
+        }
+        if flag5 && e.vy == 0.0 && flag6_stuck && e.ai3 == 1.0 {
+            e.vy = -5.0;
+        }
+    }
+
+    e.vy += NPC_GRAVITY;
+    let dx = e.vx;
+    let dy = e.vy;
+    move_enemy_tick(world, e, dx, dy);
+}
+
+/// 单个 tick 的碰撞移动：先水平后垂直，移动前清零命中标记。
+fn move_enemy_tick(world: &World, e: &mut Enemy, dx: f32, dy: f32) {
     let ew = e.kind.width();
     let eh = e.kind.height();
-    e.x += dx;
-    e.y += dy;
+    e.on_ground = false;
+    e.hit_wall = false;
+    e.hit_head = false;
+
     if dx != 0.0 {
-        e.x = e.x.clamp(0.0, world.pixel_w() - ew);
-    }
-    let min_tx = (e.x / TILE).floor() as i32 - 1;
-    let max_tx = ((e.x + ew) / TILE).floor() as i32 + 1;
-    let min_ty = (e.y / TILE).floor() as i32;
-    let max_ty = ((e.y + eh) / TILE).floor() as i32;
-    for ty in min_ty..=max_ty {
-        if ty < 0 || ty >= world.height() {
-            continue;
-        }
-        for tx in min_tx..=max_tx {
-            if !world.get(tx, ty).blocks_motion() {
+        e.x = (e.x + dx).clamp(0.0, world.pixel_w() - ew);
+        let min_tx = (e.x / TILE).floor() as i32 - 1;
+        let max_tx = ((e.x + ew) / TILE).floor() as i32 + 1;
+        let min_ty = (e.y / TILE).floor() as i32;
+        let max_ty = ((e.y + eh) / TILE).floor() as i32;
+        'x: for ty in min_ty..=max_ty {
+            if ty < 0 || ty >= world.height() {
                 continue;
             }
-            let bx = world.wrap_tx(tx) as f32 * TILE;
-            let by = ty as f32 * TILE;
-            if !aabb(e.x, e.y, ew, eh, bx, by, TILE, TILE) {
-                continue;
-            }
-            if dx > 0.0 {
-                e.x = (bx - ew).clamp(0.0, world.pixel_w() - ew);
+            for tx in min_tx..=max_tx {
+                if !world.get(tx, ty).blocks_motion() {
+                    continue;
+                }
+                let bx = world.wrap_tx(tx) as f32 * TILE;
+                let by = ty as f32 * TILE;
+                if !aabb(e.x, e.y, ew, eh, bx, by, TILE, TILE) {
+                    continue;
+                }
+                if dx > 0.0 {
+                    e.x = (bx - ew).clamp(0.0, world.pixel_w() - ew);
+                } else {
+                    e.x = (bx + TILE).clamp(0.0, world.pixel_w() - ew);
+                }
                 e.vx = 0.0;
-                e.facing = -1.0;
-            } else if dx < 0.0 {
-                e.x = (bx + TILE).clamp(0.0, world.pixel_w() - ew);
-                e.vx = 0.0;
-                e.facing = 1.0;
-            }
-            if dy > 0.0 {
-                e.y = by - eh;
-                e.vy = 0.0;
-            } else if dy < 0.0 {
-                e.y = by + TILE;
-                e.vy = 0.0;
+                e.hit_wall = true;
+                break 'x;
             }
         }
     }
-    e.y = e.y.clamp(0.0, world.height() as f32 * TILE - eh);
+
+    if dy != 0.0 {
+        e.y += dy;
+        let min_tx = (e.x / TILE).floor() as i32;
+        let max_tx = ((e.x + ew) / TILE).floor() as i32;
+        let min_ty = (e.y / TILE).floor() as i32 - 1;
+        let max_ty = ((e.y + eh) / TILE).floor() as i32 + 1;
+        'y: for ty in min_ty..=max_ty {
+            if ty < 0 || ty >= world.height() {
+                continue;
+            }
+            for tx in min_tx..=max_tx {
+                if !world.get(tx, ty).blocks_motion() {
+                    continue;
+                }
+                let bx = world.wrap_tx(tx) as f32 * TILE;
+                let by = ty as f32 * TILE;
+                if !aabb(e.x, e.y, ew, eh, bx, by, TILE, TILE) {
+                    continue;
+                }
+                if dy > 0.0 {
+                    e.y = by - eh;
+                    e.vy = 0.0;
+                    e.on_ground = true;
+                } else {
+                    e.y = by + TILE;
+                    e.vy = 0.0;
+                    e.hit_head = true;
+                }
+                break 'y;
+            }
+        }
+    }
+    e.y = e.y.clamp(-TILE * 64.0, world.height() as f32 * TILE - eh);
 }
 
 fn aabb(ax: f32, ay: f32, aw: f32, ah: f32, bx: f32, by: f32, bw: f32, bh: f32) -> bool {
@@ -676,13 +1150,96 @@ mod tests {
     }
 
     #[test]
-    fn knockback_uses_vanilla_resistance_and_tick_to_second_scale() {
+    fn knockback_uses_vanilla_resistance_and_tick_units() {
         let mut slime = Enemy::slime(0.0, 0.0);
         slime.apply_hit(DamageHit::kinetic(5.0), 5.0);
-        assert!((slime.vx - 300.0).abs() < 0.01, "蓝史莱姆击退 {}", slime.vx);
+        assert!((slime.vx - 5.0).abs() < 0.01, "蓝史莱姆击退 {}", slime.vx);
         let mut zombie = Enemy::zombie(0.0, 0.0);
         zombie.apply_hit(DamageHit::kinetic(5.0), 5.0);
-        // 5 * 0.5 = 2.5 px/tick，第二次乘 0.5 → 1.25 px/tick → 75 px/s
-        assert!((zombie.vx - 75.0).abs() < 0.01, "僵尸击退 {}", zombie.vx);
+        // 5 * 0.5 = 2.5 px/tick，第二次乘 0.5 → 1.25 px/tick
+        assert!((zombie.vx - 1.25).abs() < 0.01, "僵尸击退 {}", zombie.vx);
+    }
+
+    fn surface_enemy(world: &World, build: impl FnOnce(f32, f32) -> Enemy) -> Enemy {
+        let tx = world.wrap_tx(world.spawn_tx);
+        let sh = world.surface_at(tx);
+        let cx = tx as f32 * TILE + TILE * 0.5;
+        // 用目标类型宽度修正左边界：先以中心构造再按真实宽度对齐。
+        let mut probe = build(0.0, 0.0);
+        let (w, h) = (probe.kind.width(), probe.kind.height());
+        probe.x = cx - w * 0.5;
+        probe.y = sh as f32 * TILE - h;
+        probe.prev_x = probe.x;
+        probe
+    }
+
+    #[test]
+    fn slime_waits_full_idle_cycle_then_hops_tick_physics() {
+        let world = World::generate(1);
+        let mut slime = surface_enemy(&world, Enemy::slime);
+        let (px, py) = world.spawn_pos();
+        let target = PlayerTarget { x: px, y: py, w: 20.0, h: 42.0 };
+        let y0 = slime.y;
+        // 白天未受伤：ai[0] 每 tick +1；前 99 tick 落地静止（碰撞后 vy 归零）。
+        for _ in 0..99 {
+            tick_enemy(&world, &mut slime, &target, 0.0);
+            assert_eq!(slime.vy, 0.0, "落地 tick 后 vy 应为 0");
+            assert_eq!(slime.y, y0);
+        }
+        assert!((slime.ai0 + 1.0).abs() < 0.001, "ai0={}", slime.ai0);
+        // 第 100 tick：小跳 vy=-6，随后统一重力 +0.1 → -5.9 px/tick。
+        tick_enemy(&world, &mut slime, &target, 0.0);
+        assert!((slime.vy + 5.9).abs() < 0.01, "跳起 vy={}", slime.vy);
+        assert!((slime.vx - 2.0).abs() < 0.01, "跳起 vx={}", slime.vx);
+        assert!(slime.y < y0);
+    }
+
+    #[test]
+    fn demon_eye_accelerates_to_vanilla_tick_caps() {
+        let world = World::generate(1);
+        let (px, py) = world.spawn_pos();
+        let mut eye = Enemy::demon_eye(px + 200.0, 40.0);
+        let target = PlayerTarget { x: px + 800.0, y: py + 600.0, w: 20.0, h: 42.0 };
+        for _ in 0..80 {
+            tick_enemy(&world, &mut eye, &target, 0.9);
+        }
+        assert!((eye.vx - 4.0).abs() < 0.001, "vx={}", eye.vx);
+        assert!((eye.vy - 1.5).abs() < 0.001, "vy={}", eye.vy);
+        assert_eq!(eye.facing, 1.0);
+    }
+
+    #[test]
+    fn zombie_daytime_does_not_burn_and_walks_at_one_px_per_tick() {
+        let world = World::generate(1);
+        let mut zombie = surface_enemy(&world, Enemy::zombie);
+        let (px, py) = world.spawn_pos();
+        let target = PlayerTarget { x: px + 600.0, y: py, w: 20.0, h: 42.0 };
+        let hp0 = zombie.hp;
+        let mut peak = 0.0f32;
+        for _ in 0..120 {
+            tick_enemy(&world, &mut zombie, &target, 0.0);
+            peak = peak.max(zombie.vx.abs());
+            assert!(zombie.vx.abs() <= 1.0 + 1e-4, "vx={}", zombie.vx);
+        }
+        assert_eq!(zombie.hp, hp0, "白天地表不应灼烧扣血");
+        assert!((peak - 1.0).abs() < 0.001, "应加速到 1 px/tick 上限，peak={peak}");
+    }
+
+    #[test]
+    fn natural_spawner_emits_vanilla_night_pool_only() {
+        let world = World::generate(1);
+        let (px, py) = world.spawn_pos();
+        let player = Player::new(px, py);
+        let mut rng = LootRng::new(7);
+        let mut enemies = Vec::new();
+        let mut acc = 0.0;
+        for _ in 0..60 * 180 {
+            tick_natural_spawns(&world, &mut enemies, &mut rng, &player, 0.9, TICK_SEC, &mut acc);
+        }
+        assert!(!enemies.is_empty(), "180 秒夜间应至少刷出一只敌怪");
+        assert!(enemies.len() <= 6, "nights cap 6, got {}", enemies.len());
+        assert!(enemies
+            .iter()
+            .all(|e| matches!(e.kind, EnemyKind::DemonEye | EnemyKind::Zombie)));
     }
 }
