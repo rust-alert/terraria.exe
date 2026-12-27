@@ -8,9 +8,15 @@ pub struct DamageFloater {
     pub x: f32,
     pub y: f32,
     pub amount: f32,
-    pub ttl: f32,
-    pub max_ttl: f32,
+    /// 原版 `CombatText.lifeTime`，以 60Hz tick 计（敌对伤害 60 tick）。
+    pub life_ticks: f32,
+    pub vx: f32,
     pub vy: f32,
+    /// 原版 `CombatText.scale`：从 0 每 tick +0.1 到 1，结束后每 tick -0.1。
+    pub scale: f32,
+    /// 原版 `CombatText.alpha`：在 1.0 与 0.6 之间往返。
+    pub alpha: f32,
+    pub alpha_dir: f32,
 }
 
 impl DamageFloater {
@@ -19,9 +25,12 @@ impl DamageFloater {
             x,
             y,
             amount: amount.max(1.0),
-            ttl: 0.85,
-            max_ttl: 0.85,
-            vy: -48.0,
+            life_ticks: 60.0,
+            vx: 0.0,
+            vy: -7.0,
+            scale: 0.0,
+            alpha: 1.0,
+            alpha_dir: -1.0,
         }
     }
 }
@@ -30,32 +39,50 @@ pub fn push_hit(out: &mut Vec<DamageFloater>, x: f32, y: f32, amount: f32) {
     if amount <= 0.0 {
         return;
     }
-    // 轻微错开，避免同帧叠死。
-    let nudge = (out.len() as f32) * 6.0;
-    out.push(DamageFloater::hit(x + nudge, y, amount));
+    out.push(DamageFloater::hit(x, y, amount));
 }
 
 pub fn tick_floaters(list: &mut Vec<DamageFloater>, dt: f32) {
+    let ticks = (dt * 60.0).max(0.0);
     for f in list.iter_mut() {
-        f.ttl -= dt;
-        f.y += f.vy * dt;
-        f.vy *= 0.92;
+        // 原版 `CombatText.Update` 的逐 tick 行为按 dt 折算。
+        f.alpha += f.alpha_dir * 0.05 * ticks;
+        if f.alpha <= 0.6 {
+            f.alpha_dir = 1.0;
+        }
+        if f.alpha >= 1.0 {
+            f.alpha = 1.0;
+            f.alpha_dir = -1.0;
+        }
+        let damp_y = 0.92_f32.powf(ticks);
+        let damp_x = 0.93_f32.powf(ticks);
+        f.vy *= damp_y;
+        f.vx *= damp_x;
+        f.x += f.vx * ticks;
+        f.y += f.vy * ticks;
+        if f.life_ticks > 0.0 {
+            f.life_ticks -= ticks;
+            if f.scale < 1.0 {
+                f.scale = (f.scale + 0.1 * ticks).min(1.0);
+            }
+        } else {
+            f.scale -= 0.1 * ticks;
+        }
     }
-    list.retain(|f| f.ttl > 0.0);
+    list.retain(|f| !(f.life_ticks <= 0.0 && f.scale < 0.1));
 }
 
 pub fn draw_floaters(list: &[DamageFloater], draw: &mut DrawList, cam_x: f32, cam_y: f32) {
     for f in list {
-        let t = (f.ttl / f.max_ttl).clamp(0.0, 1.0);
-        let a = (t * 1.15).min(1.0);
         let sx = f.x - cam_x;
         let sy = f.y - cam_y;
         let text = format!("{:.0}", f.amount);
+        // 原版 `CombatText.DamagedHostile = (255, 160, 80)`。
         draw.text(
             sx,
             sy,
-            16.0 + (1.0 - t) * 4.0,
-            Color::rgba(1.0, 0.92, 0.35, a),
+            16.0 * f.scale.max(0.0),
+            Color::rgba(1.0, 160.0 / 255.0, 80.0 / 255.0, f.alpha.clamp(0.0, 1.0)),
             &text,
         );
     }
@@ -147,5 +174,27 @@ pub fn tick_dust(list: &mut Vec<DustParticle>, dt: f32) {
         }
     }
     list.retain(|p| p.ttl > 0.0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn damage_floater_follows_vanilla_combat_text_ticks() {
+        let mut list = vec![DamageFloater::hit(0.0, 0.0, 5.0)];
+        tick_floaters(&mut list, 1.0 / 60.0);
+        assert!((list[0].scale - 0.1).abs() < 1e-5);
+        assert!((list[0].life_ticks - 59.0).abs() < 1e-4);
+        assert!((list[0].vy - -7.0 * 0.92).abs() < 1e-4);
+        for _ in 0..59 {
+            tick_floaters(&mut list, 1.0 / 60.0);
+        }
+        assert!((list[0].scale - 1.0).abs() < 1e-5);
+        for _ in 0..10 {
+            tick_floaters(&mut list, 1.0 / 60.0);
+        }
+        assert!(list.is_empty());
+    }
 }
 
