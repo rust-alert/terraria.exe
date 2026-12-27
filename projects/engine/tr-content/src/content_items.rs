@@ -457,26 +457,7 @@ impl ContentModule for BootstrapItems {
             .places(BlockId::LADDER)
             .color([0.65, 0.42, 0.2])
             .register()?;
-        registry
-            .item_entry(ItemId::GEL_STAFF.0)
-            .key("terraria:gel_staff")
-            .name("凝胶法杖")
-            .durability(90)
-            .weapon(WeaponStats {
-                kind: WeaponKind::Magic,
-                damage: 22.0,
-                dtype: DamageType::Elemental,
-                interval: 0.42,
-                reach_or_speed: 16.0,
-                knockback: 3.0,
-                mana_cost: 12.0,
-                ammo: None,
-                // 本作自定义起手法杖沿用原版蓝宝石弹 `Projectile_123` 贴图，避免自造投射物。
-                projectile: Some(123),
-            })
-            .color([0.45, 0.7, 1.0])
-            .register()?;
-        registry
+                registry
             .item_entry(ItemId::CLOTH_BAG.0)
             .key("terraria:cloth_bag")
             .name("布袋")

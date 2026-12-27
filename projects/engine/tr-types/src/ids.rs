@@ -196,9 +196,7 @@ impl ItemId {
     pub const WOOD_BOW: Self = Self(39);
     /// 木箭。`ItemID.WoodenArrow` = 40。
     pub const WOOD_ARROW: Self = Self(40);
-    /// 凝胶法杖。公开资料中没有对应物品。
-    pub const GEL_STAFF: Self = Self(10005);
-    /// 沙。`ItemID.SandBlock` = 169。
+        /// 沙。`ItemID.SandBlock` = 169。
     pub const SAND: Self = Self(169);
     /// 雪块。`ItemID.SnowBlock` = 593。
     pub const SNOW: Self = Self(593);
@@ -245,7 +243,7 @@ impl ItemId {
     /// 魔镜。`ItemID.MagicMirror` = 50。
     pub const MAGIC_MIRROR: Self = Self(50);
 
-    pub const ALL: [Self; 42] = [
+    pub const ALL: [Self; 41] = [
         Self::DIRT,
         Self::STONE,
         Self::WOOD,
@@ -260,7 +258,6 @@ impl ItemId {
         Self::WOOD_ARMOR,
         Self::WOOD_BOW,
         Self::WOOD_ARROW,
-        Self::GEL_STAFF,
         Self::SAND,
         Self::SNOW,
         Self::COPPER_ORE,
@@ -315,7 +312,7 @@ impl ItemId {
             19 => Self::WOOD_ARMOR,
             20 => Self::WOOD_BOW,
             21 => Self::WOOD_ARROW,
-            22 => Self::GEL_STAFF,
+            22 => Self::COPPER_SWORD,
             23 => Self::SAND,
             24 => Self::SNOW,
             25 => Self::COPPER_ORE,

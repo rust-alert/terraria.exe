@@ -184,16 +184,7 @@ impl ContentModule for BootstrapRecipes {
             .station(RecipeStation::Hand)
             .ingredient(ItemId::WOOD, 1)
             .register()?;
-        registry
-            .recipe(ItemId::GEL_STAFF, 1)
-            .key("terraria:gel_staff")
-            .label("凝胶法杖 ×1")
-            .station(RecipeStation::Workbench)
-            .ingredient(ItemId::WOOD, 4)
-            .ingredient(ItemId::GEL, 6)
-            .ingredient(ItemId::STONE, 2)
-            .register()?;
-        registry
+                registry
             .recipe(ItemId::FURNACE, 1)
             .key("terraria:furnace")
             .label("熔炉 ×1")
