@@ -118,6 +118,27 @@ impl ContentModule for BootstrapItems {
             })
             .color([0.85, 0.75, 0.4])
             .register()?;
+        // 原版新角色初始武器：`Item.cs` case 3507：damage=5、useTime=useAnimation=13、
+        // knockBack=4、shoot=938。这里只登记可战斗的短剑参数；原版 938 的突刺投射物由挥动表现另行接入。
+        registry
+            .item_entry(ItemId::COPPER_SWORD.0)
+            .key("terraria:copper_shortsword")
+            .name("铜短剑")
+            .item_file(3507)
+            .durability(100)
+            .weapon(WeaponStats {
+                kind: WeaponKind::Melee,
+                damage: 5.0,
+                dtype: DamageType::Kinetic,
+                interval: 13.0 / 60.0,
+                reach_or_speed: 1.5,
+                knockback: 4.0,
+                mana_cost: 0.0,
+                ammo: None,
+                projectile: None,
+            })
+            .color([0.85, 0.55, 0.28])
+            .register()?;
         registry
             .item_entry(ItemId::STONE_WALL.0)
             .key("terraria:stone_wall")
