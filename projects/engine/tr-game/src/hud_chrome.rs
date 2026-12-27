@@ -129,6 +129,7 @@ pub struct HudChrome {
     white: Option<TextureId>,
     world_crimson: Option<Tex>,
     world_corruption: Option<Tex>,
+    player_background: Option<Tex>,
     heart: Option<TextureId>,
     mana: Option<TextureId>,
     inv_back: Option<TextureId>,
@@ -163,6 +164,11 @@ impl HudChrome {
         self.world_corruption = upload_named(
             draw,
             images_ui.as_ref().map(|p| p.join("IconCorruption.xnb")).as_deref(),
+        );
+        // 原版 `UICharacter._texture = Images/UI/PlayerBackground`（59×58）。
+        self.player_background = upload_named(
+            draw,
+            images_ui.as_ref().map(|p| p.join("PlayerBackground.xnb")).as_deref(),
         );
         self.heart = upload_named(draw, assets.hud_heart.as_deref()).map(|t| t.id);
         self.mana = upload_named(draw, assets.hud_mana.as_deref()).map(|t| t.id);
@@ -206,6 +212,11 @@ impl HudChrome {
             self.world_corruption.or(self.world_crimson)
         }?;
         Some((t.id, t.w as f32, t.h as f32))
+    }
+
+    /// 原版选角条目头像底板 `Images/UI/PlayerBackground`。
+    pub fn player_background_tex(&self) -> Option<(TextureId, f32, f32)> {
+        self.player_background.map(|t| (t.id, t.w as f32, t.h as f32))
     }
 
     /// 生命心纹理（选角页卡片用）。

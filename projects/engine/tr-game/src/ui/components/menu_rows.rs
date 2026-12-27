@@ -10,7 +10,7 @@ use spark_widget::{
 use crate::session::{SessionCharacter, SessionWorld};
 use crate::ui::hud_textures::{
     asset_btn_cloud_off, asset_btn_delete, asset_btn_fav_off, asset_btn_fav_on, asset_btn_play,
-    asset_btn_rename, asset_heart, asset_mana, asset_white, asset_world_icon,
+    asset_btn_rename, asset_heart, asset_mana, asset_player_background, asset_world_icon,
 };
 use tr_assets::InstallLocale;
 
@@ -75,46 +75,32 @@ fn world_mode_color(game_mode: i32) -> Color {
     }
 }
 
-fn portrait_box(w: f32, h: f32) -> WidgetBuilder {
+/// 原版 `UICharacter` 头像底板：直接画 `Images/UI/PlayerBackground`（59×58），
+/// 不再用纯白贴图 tint 伪造外框和内底。
+fn portrait_background() -> WidgetBuilder {
     image_widget()
-        .image(UiImage::new(asset_white()).with_tint(MENU_PANEL_BORDER))
+        .image(UiImage::new(asset_player_background()).with_preferred_size(Vec2::new(59.0, 58.0)))
         .layout(LayoutSpec {
-            width: Size::Px(w),
-            height: Size::Px(h),
-            padding: spark_widget::Insets::all(2.0),
+            width: Size::Px(59.0),
+            height: Size::Px(58.0),
             flex_shrink: 0.0,
-            ..LayoutSpec::vertical()
+            ..LayoutSpec::default()
         })
-        .child(
-            image_widget()
-                .image(UiImage::new(asset_white()).with_tint(Color::rgba(0.10, 0.12, 0.22, 0.95)))
-                .layout(LayoutSpec {
-                    width: Size::Fill,
-                    height: Size::Fill,
-                    ..LayoutSpec::vertical()
-                }),
-        )
 }
 
+/// 原版 `AWorldListItem.GetIconElement` 直接显示 `IconCrimson` / `IconCorruption`
+/// 原生 60×58 贴图，不额外套自造白框。
 fn world_icon(crimson: bool) -> WidgetBuilder {
     image_widget()
-        .image(UiImage::new(asset_white()).with_tint(MENU_PANEL_BORDER))
-        .layout(LayoutSpec {
-            width: Size::Px(48.0),
-            height: Size::Px(48.0),
-            padding: spark_widget::Insets::all(2.0),
-            flex_shrink: 0.0,
-            ..LayoutSpec::vertical()
-        })
-        .child(
-            image_widget()
-                .image(UiImage::new(asset_world_icon(crimson)))
-                .layout(LayoutSpec {
-                    width: Size::Fill,
-                    height: Size::Fill,
-                    ..LayoutSpec::vertical()
-                }),
+        .image(
+            UiImage::new(asset_world_icon(crimson)).with_preferred_size(Vec2::new(60.0, 58.0)),
         )
+        .layout(LayoutSpec {
+            width: Size::Px(60.0),
+            height: Size::Px(58.0),
+            flex_shrink: 0.0,
+            ..LayoutSpec::default()
+        })
 }
 
 fn heart_icon() -> WidgetBuilder {
@@ -178,7 +164,7 @@ pub fn character_row(
             flex_shrink: 0.0,
             ..LayoutSpec::vertical()
         })
-        .child(portrait_box(52.0, 70.0))
+        .child(portrait_background())
         .child(
             row()
                 .layout(LayoutSpec {

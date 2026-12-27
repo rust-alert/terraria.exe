@@ -231,6 +231,13 @@ impl GameUi {
                 spark_types::Vec2::new(4.0, 4.0),
             );
         }
+        if let Some((tex, w, h)) = chrome.player_background_tex() {
+            textures.insert(
+                crate::ui::hud_textures::asset_player_background(),
+                tex,
+                spark_types::Vec2::new(w, h),
+            );
+        }
         if let Some((tex, w, h)) = chrome.world_icon_tex(true) {
             textures.insert(
                 crate::ui::hud_textures::asset_world_icon(true),

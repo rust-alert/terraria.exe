@@ -31,6 +31,11 @@ pub fn asset_inv_back() -> AssetId {
     asset_fancy(FancyTex::InvBack)
 }
 
+/// 选角条目原版头像底板 `Images/UI/PlayerBackground`。
+pub fn asset_player_background() -> AssetId {
+    AssetId(0x1000_0009)
+}
+
 /// 世界预览图标（`IconCrimson` / `IconCorruption`）。
 pub fn asset_world_icon(crimson: bool) -> AssetId {
     if crimson {
