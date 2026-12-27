@@ -139,6 +139,48 @@ impl ContentModule for BootstrapItems {
             })
             .color([0.85, 0.55, 0.28])
             .register()?;
+        // 原版 `Item.cs` case 1：damage=5、pick=40、useTime=13、knockBack=2。
+        registry
+            .item_entry(ItemId::IRON_PICK.0)
+            .key("terraria:iron_pickaxe")
+            .name("铁镐")
+            .item_file(1)
+            .mine_power(40)
+            .durability(200)
+            .weapon(WeaponStats {
+                kind: WeaponKind::Melee,
+                damage: 5.0,
+                dtype: DamageType::Kinetic,
+                interval: 13.0 / 60.0,
+                reach_or_speed: 2.0,
+                knockback: 2.0,
+                mana_cost: 0.0,
+                ammo: None,
+                projectile: None,
+            })
+            .color([0.68, 0.58, 0.48])
+            .register()?;
+        // 原版 `Item.cs` case 6：damage=8、useTime=12、knockBack=4、shoot=940；
+        // 与铜短剑一样，原版突刺投射物表现尚未接入。
+        registry
+            .item_entry(ItemId::IRON_SWORD.0)
+            .key("terraria:iron_shortsword")
+            .name("铁短剑")
+            .item_file(6)
+            .durability(100)
+            .weapon(WeaponStats {
+                kind: WeaponKind::Melee,
+                damage: 8.0,
+                dtype: DamageType::Kinetic,
+                interval: 12.0 / 60.0,
+                reach_or_speed: 1.5,
+                knockback: 4.0,
+                mana_cost: 0.0,
+                ammo: None,
+                projectile: None,
+            })
+            .color([0.68, 0.58, 0.48])
+            .register()?;
         registry
             .item_entry(ItemId::STONE_WALL.0)
             .key("terraria:stone_wall")

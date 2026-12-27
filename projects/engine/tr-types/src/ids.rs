@@ -168,6 +168,10 @@ impl ItemId {
     pub const WOOD_SWORD: Self = Self(24);
     /// 铜短剑。`ItemID.CopperShortsword` = 3507（原版新角色初始武器）。
     pub const COPPER_SWORD: Self = Self(3507);
+    /// 铁镐。`ItemID.IronPickaxe` = 1。
+    pub const IRON_PICK: Self = Self(1);
+    /// 铁短剑。`ItemID.IronShortsword` = 6。
+    pub const IRON_SWORD: Self = Self(6);
     /// 火把。`ItemID.Torch` = 8。
     pub const TORCH: Self = Self(8);
     /// 凝胶。`ItemID.Gel` = 23。
@@ -233,7 +237,7 @@ impl ItemId {
     /// 魔镜。`ItemID.MagicMirror` = 50。
     pub const MAGIC_MIRROR: Self = Self(50);
 
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 39] = [
         Self::DIRT,
         Self::STONE,
         Self::WOOD,
@@ -271,6 +275,8 @@ impl ItemId {
         Self::COPPER_COIN,
         Self::MAGIC_MIRROR,
         Self::COPPER_SWORD,
+        Self::IRON_PICK,
+        Self::IRON_SWORD,
     ];
 
     /// `Item.netID` → 本重写已认识的物品。
