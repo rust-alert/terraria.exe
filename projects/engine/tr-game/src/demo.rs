@@ -179,28 +179,28 @@ impl TerrariaState {
             if let Some(msg) = player.try_place(world, ptx, pty - 1) {
                 tracing::info!(msg, "demo place platform");
             }
-            // 木梯 + 木甲
-            let ladder_idx = crate::craft::recipes()
+            // 绳索
+            let rope_idx = crate::craft::recipes()
                 .iter()
-                .position(|r| r.key == "terraria:ladder")
+                .position(|r| r.key == "terraria:rope")
                 .unwrap_or(0);
-            if let Some(msg) = player.try_craft(world, ladder_idx) {
-                tracing::info!(msg, "demo ladder craft");
+            if let Some(msg) = player.try_craft(world, rope_idx) {
+                tracing::info!(msg, "demo rope craft");
             }
-            player.select_item(ItemId::LADDER);
+            player.select_item(ItemId::ROPE);
             let ltx = wrap_tx(ptx + 1);
             let lty = world.surface_at(ltx) - 1;
             player.x = (ltx - 2) as f32 * TILE + 2.0;
             if let Some(msg) = player.try_place(world, ltx, lty) {
-                tracing::info!(msg, "demo place ladder");
+                tracing::info!(msg, "demo place rope");
             }
             if let Some(msg) = player.try_place(world, ltx, lty - 1) {
-                tracing::info!(msg, "demo place ladder2");
+                tracing::info!(msg, "demo place rope2");
             }
             player.x = ltx as f32 * TILE + 2.0;
             player.y = lty as f32 * TILE;
             let on_l = player.on_ladder(world);
-            tracing::info!(on_l, "demo ladder touch");
+            tracing::info!(on_l, "demo rope touch");
             player.inv.add(ItemId::WOOD, 20);
             player.inv.add(ItemId::GEL, 8);
             let armor_idx = crate::craft::recipes()

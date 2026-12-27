@@ -450,14 +450,7 @@ impl ContentModule for BootstrapItems {
             })
             .color([0.85, 0.55, 0.28])
             .register()?;
-        registry
-            .item_entry(ItemId::LADDER.0)
-            .key("terraria:ladder")
-            .name("木梯")
-            .places(BlockId::LADDER)
-            .color([0.65, 0.42, 0.2])
-            .register()?;
-                                Ok(())
+                                        Ok(())
     }
 }
 

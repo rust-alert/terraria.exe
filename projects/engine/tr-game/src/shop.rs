@@ -39,13 +39,7 @@ pub const MERCHANT_OFFERS: &[ShopOffer] = &[
         price: 6,
         label: "木平台 ×10",
     },
-    ShopOffer {
-        item: ItemId::LADDER,
-        count: 8,
-        price: 8,
-        label: "木梯 ×8",
-    },
-    ShopOffer {
+        ShopOffer {
         item: ItemId::WOOD_ARROW,
         count: 25,
         price: 15,

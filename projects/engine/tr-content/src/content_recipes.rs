@@ -147,14 +147,7 @@ impl ContentModule for BootstrapRecipes {
             .ingredient(ItemId::WOOD, 1)
             .ingredient(ItemId::GEL, 1)
             .register()?;
-        registry
-            .recipe(ItemId::LADDER, 4)
-            .key("terraria:ladder")
-            .label("木梯 ×4")
-            .station(RecipeStation::Hand)
-            .ingredient(ItemId::WOOD, 2)
-            .register()?;
-        registry
+                registry
             .recipe(ItemId::ROPE, 8)
             .key("terraria:rope")
             .label("绳索 ×8")

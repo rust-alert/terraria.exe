@@ -332,20 +332,6 @@ impl ContentModule for VanillaTiles {
             .max_hp(50)
             .color([0.22, 0.55, 0.28, 1.0])
             .register()?;
-        // 公开资料中没有独立木梯 Tile。本重写暂用本地编号 1000，贴图复用绳索图集。
-        registry
-            .tile(1000)
-            .key("terraria:ladder")
-            .name("木梯")
-            .ladder(true)
-            .frame_important(true)
-            .replaceable(true)
-            .max_hp(10)
-            .drop(ItemId::LADDER)
-            .tiles_file(Some(213))
-            .house_space(true)
-            .color([0.48, 0.3, 0.14, 1.0])
-            .register()?;
         Ok(())
     }
 }

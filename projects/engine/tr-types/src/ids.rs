@@ -70,8 +70,6 @@ impl BlockId {
     pub const WATER: Self = Self(u32::MAX - 1);
     /// 熔岩占格。不是物块类型。
     pub const LAVA: Self = Self(u32::MAX - 2);
-    /// 木梯。公开资料中没有对应 Tile。临时用本重写本地编号，不占用 0..=693 公开 ID 空间。
-    pub const LADDER: Self = Self(1000);
 
     /// 旧开发快照里的夹具编号迁到当前身份。新世界不要再写这些旧号。
     pub fn from_fixture_id(v: u32) -> Self {
@@ -88,7 +86,7 @@ impl BlockId {
             11 => Self::TORCH,
             12 => Self::PLATFORM,
             13 => Self::CHEST,
-            14 => Self::LADDER,
+            14 => Self::ROPE,
             15 => Self::SAND,
             16 => Self::SNOW,
             17 => Self::COPPER_ORE,
@@ -188,9 +186,7 @@ impl ItemId {
     pub const PLATFORM: Self = Self(94);
     /// 木箱。`ItemID.Chest` = 48。
     pub const CHEST: Self = Self(48);
-    /// 木梯。公开资料中没有对应物品。
-    pub const LADDER: Self = Self(10003);
-        /// 木弓。`ItemID.WoodenBow` = 39。
+            /// 木弓。`ItemID.WoodenBow` = 39。
     pub const WOOD_BOW: Self = Self(39);
     /// 木箭。`ItemID.WoodenArrow` = 40。
     pub const WOOD_ARROW: Self = Self(40);
@@ -237,7 +233,7 @@ impl ItemId {
     /// 魔镜。`ItemID.MagicMirror` = 50。
     pub const MAGIC_MIRROR: Self = Self(50);
 
-    pub const ALL: [Self; 38] = [
+    pub const ALL: [Self; 37] = [
         Self::DIRT,
         Self::STONE,
         Self::WOOD,
@@ -248,7 +244,6 @@ impl ItemId {
         Self::GEL,
         Self::PLATFORM,
         Self::CHEST,
-        Self::LADDER,
         Self::WOOD_BOW,
         Self::WOOD_ARROW,
         Self::SAND,
@@ -299,7 +294,7 @@ impl ItemId {
             15 => Self::GEL,
             16 => Self::PLATFORM,
             17 => Self::CHEST,
-            18 => Self::LADDER,
+            18 => Self::ROPE,
             19 => Self::COPPER_HAMMER,
             20 => Self::WOOD_BOW,
             21 => Self::WOOD_ARROW,
