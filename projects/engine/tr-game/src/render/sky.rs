@@ -596,6 +596,40 @@ fn surface_num3(cam_y: f32, surface_tile: i32) -> f32 {
     (-(cam_y - 300.0) / surface_px).clamp(-2.0, 2.0)
 }
 
+/// 标题/菜单背景：按原版 `Main.DrawMenu` 的相机与时间基准，走同一套真实天空/日月/云/山/林绘制。
+///
+/// 原版标题并非独立拼图，而是真实世界在 `screenPosition.Y = worldSurface*16 - screenHeight`
+/// 处的背景绘制，`screenPosition.X` 每 tick 推进 `MenuXMovement = 4` 像素。
+pub fn paint_title_backdrop(
+    draw: &mut DrawList,
+    atlas: &SkyAtlas,
+    sw: f32,
+    sh: f32,
+    t: f32,
+) {
+    // 固定森林地表的标题世界基准：worldSurface 取 150 格、小世界高 1200 格。
+    const TITLE_SURFACE: i32 = 150;
+    const TITLE_WORLD_HEIGHT: i32 = 1200;
+    let cam_y = TITLE_SURFACE as f32 * 16.0 - sh;
+    // 4px/tick * 60tick/s。
+    let cam_x = (t * 240.0).rem_euclid(1.0e7);
+    // 以 24 分钟/游戏日推进，使云风场在标题屏按原版 dayRate=1 流动。
+    let phase = (0.25 + t / 1440.0).rem_euclid(1.0);
+    paint_sky_parallax(
+        draw,
+        atlas,
+        sw,
+        sh,
+        cam_x,
+        cam_y,
+        TITLE_SURFACE,
+        TITLE_WORLD_HEIGHT,
+        1.0,
+        BiomeId::Forest,
+        phase,
+    );
+}
+
 /// 用安装真实 XNB 绘制天空、星/日月、云与远中近山视差。`day_phase` 为 `day_t / 180` 的循环相位（0=00:00）。
 #[allow(clippy::too_many_arguments)]
 pub fn paint_sky_parallax(

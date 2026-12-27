@@ -8,16 +8,8 @@ use spark_renderer::{DrawList, UiRenderBatch};
 use crate::resources::{Screen, TerrariaState};
 
 impl TerrariaState {
-    fn paint_menu_bg(&self, batch: &mut UiRenderBatch) {
-        self.render.title_chrome.paint_backdrop(
-            batch,
-            self.view.screen_w,
-            self.view.screen_h,
-            self.ui.title_t,
-        );
-    }
-
-    /// 菜单屏：装饰与控件树均写入 `ui_batch`（屏幕空间，无世界相机）。
+    /// 菜单屏：背景已由 `paint_title_backdrop` 写入世界 DrawList；
+    /// Logo、Footer、toast、光标与控件树写入 `ui_batch`（屏幕空间）。
     pub(crate) fn paint_menu_screen(
         &mut self,
         draw: &mut DrawList,
@@ -31,7 +23,6 @@ impl TerrariaState {
         match self.ui.screen {
             Screen::Title => {
                 if title_ok {
-                    self.paint_menu_bg(ui_batch);
                     self.render.title_chrome.paint_logo(ui_batch, sw, sh);
                     self.render.title_chrome.paint_footer(
                         ui_batch,
@@ -61,7 +52,6 @@ impl TerrariaState {
             | Screen::WorldSelect
             | Screen::WorldCreate => {
                 if title_ok {
-                    self.paint_menu_bg(ui_batch);
                     self.render.title_chrome.paint_footer(
                         ui_batch,
                         sw,

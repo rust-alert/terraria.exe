@@ -157,6 +157,14 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
                 .render
                 .title_chrome
                 .ensure(draw, &state.content_assets);
+            state.render.sky_atlas.ensure(draw, &state.content_assets);
+            crate::render::sky::paint_title_backdrop(
+                draw,
+                &state.render.sky_atlas,
+                state.view.screen_w,
+                state.view.screen_h,
+                state.ui.title_t,
+            );
             state.paint_menu_screen(draw, &mut ui_batch);
             log_title_draw_once(&state, draw, &ui_batch);
         }
