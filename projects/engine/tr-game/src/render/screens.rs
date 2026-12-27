@@ -29,6 +29,7 @@ impl TerrariaState {
                         sw,
                         sh,
                         self.content_assets.install_version.as_deref(),
+                        32.0,
                     );
                 } else {
                     self.render.title_chrome.paint_diagnostic(ui_batch, sw, sh);
@@ -57,6 +58,7 @@ impl TerrariaState {
                         sw,
                         sh,
                         self.content_assets.install_version.as_deref(),
+                        0.0,
                     );
                 } else {
                     // 选角/世界仍可用，但背景缺图时用诊断底，避免灰屏误判。

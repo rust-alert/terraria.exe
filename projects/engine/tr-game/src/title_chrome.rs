@@ -195,18 +195,31 @@ impl TitleChrome {
         );
     }
 
-    /// 标题 Footer：左下角安装版本（原版同位置语义）。
-    pub fn paint_footer(&self, canvas: &mut impl HudCanvas, sw: f32, sh: f32, version: Option<&str>) {
-        let _ = sw;
+    /// 标题 Footer：左下角版本号。
+    ///
+    /// 对齐 `Main.DrawVersionNumber`：`MouseText` 0.5 倍缩放，水平 x=10、
+    /// 底部留 2px，上移 `up_bump`（标题屏社交按钮占位 32px）；
+    /// 先画 (-2,0)/(2,0)/(0,-2)/(0,2) 四次黑色 30% 阴影，再画 30% 白色主体。
+    pub fn paint_footer(
+        &self,
+        canvas: &mut impl HudCanvas,
+        _sw: f32,
+        sh: f32,
+        version: Option<&str>,
+        up_bump: f32,
+    ) {
         let Some(ver) = version.filter(|s| !s.is_empty()) else {
             return;
         };
         let label = format!("v{ver}");
         let size = 14.0;
-        let x = 14.0;
-        let y = sh - size - 12.0;
-        canvas.text(x + 1.0, y + 1.0, size, Color::rgba(0.0, 0.0, 0.0, 0.65), &label);
-        canvas.text(x, y, size, Color::rgba(0.92, 0.93, 0.95, 0.92), &label);
+        let x = 10.0;
+        let y = sh - size - 2.0 - up_bump;
+        let shadow = Color::rgba(0.0, 0.0, 0.0, 0.3);
+        for (dx, dy) in [(-2.0, 0.0), (2.0, 0.0), (0.0, -2.0), (0.0, 2.0)] {
+            canvas.text(x + dx, y + dy, size, shadow, &label);
+        }
+        canvas.text(x, y, size, Color::rgba(1.0, 1.0, 1.0, 0.3), &label);
     }
 
     /// 菜单 toast（底中）：不进 retained 树，避免改文案时 remount。
