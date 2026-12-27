@@ -13,17 +13,20 @@ pub fn recipes() -> &'static [RecipeDef] {
     }
 }
 
-/// 当前制作站可用的配方在 [`recipes()`] 中的下标（原版 `Main.availableRecipe`）。
-pub fn visible_indices(station: CraftStation) -> Vec<usize> {
+/// 同一位置同时靠近多个制作站时可用的配方（原版各站配方合并显示）。
+pub fn visible_indices_near(stations: &[CraftStation]) -> Vec<usize> {
     recipes()
         .iter()
         .enumerate()
-        .filter(|(_, r)| match r.station {
-            CraftStation::Hand => true,
-            CraftStation::Workbench => matches!(station, CraftStation::Workbench),
-            CraftStation::Furnace => matches!(station, CraftStation::Furnace),
-            CraftStation::Anvil => matches!(station, CraftStation::Anvil),
+        .filter(|(_, r)| {
+            r.station == CraftStation::Hand || stations.contains(&r.station)
         })
         .map(|(i, _)| i)
         .collect()
 }
+
+/// 当前制作站可用的配方在 [`recipes()`] 中的下标（原版 `Main.availableRecipe`）。
+pub fn visible_indices(station: CraftStation) -> Vec<usize> {
+    visible_indices_near(&[station])
+}
+

@@ -860,16 +860,30 @@ impl Player {
     }
 
     pub fn craft_station_now(&self, world: &World) -> CraftStation {
-        let (px, py, pw, ph) = self.hitbox();
-        if world.near_furnace(px, py, pw, ph) {
-            CraftStation::Furnace
-        } else if world.near_anvil(px, py, pw, ph) {
-            CraftStation::Anvil
-        } else if world.near_workbench(px, py, pw, ph) {
-            CraftStation::Workbench
-        } else {
-            CraftStation::Hand
+        let stations = self.craft_stations_now(world);
+        // 保留旧单站 API 的优先级：熔炉 > 铁砧 > 工作台 > 徒手。
+        for want in [CraftStation::Furnace, CraftStation::Anvil, CraftStation::Workbench] {
+            if stations.contains(&want) {
+                return want;
+            }
         }
+        CraftStation::Hand
+    }
+
+    /// 当前位置可用的全部制作站（含徒手），对应原版多站配方合并显示。
+    pub fn craft_stations_now(&self, world: &World) -> Vec<CraftStation> {
+        let (px, py, pw, ph) = self.hitbox();
+        let mut stations = vec![CraftStation::Hand];
+        if world.near_furnace(px, py, pw, ph) {
+            stations.push(CraftStation::Furnace);
+        }
+        if world.near_anvil(px, py, pw, ph) {
+            stations.push(CraftStation::Anvil);
+        }
+        if world.near_workbench(px, py, pw, ph) {
+            stations.push(CraftStation::Workbench);
+        }
+        stations
     }
 }
 

@@ -318,8 +318,8 @@ fn playing_bag_owned(state: &TerrariaState, _sw: f32, _sh: f32) -> Option<BagOwn
     let chest_filled = chest_map
         .map(|m| m.values().filter(|n| **n > 0).count())
         .unwrap_or(0);
-    let station = player.craft_station_now(world);
-    let vis = crate::craft::visible_indices(station);
+    let stations = player.craft_stations_now(world);
+    let vis = crate::craft::visible_indices_near(&stations);
     let craft_focus = state.play.craft_focus.min(vis.len().saturating_sub(1));
     let craft_items: Vec<_> = vis
         .iter()

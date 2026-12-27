@@ -230,10 +230,10 @@ impl TerrariaState {
             .unwrap_or(crate::player::BAG_POCKET_SLOTS)
     }
 
-    fn station_now(&self) -> CraftStation {
+    fn stations_now(&self) -> Vec<CraftStation> {
         match (self.play.player.as_ref(), self.play.world.as_ref()) {
-            (Some(p), Some(w)) => p.craft_station_now(w),
-            _ => CraftStation::Hand,
+            (Some(p), Some(w)) => p.craft_stations_now(w),
+            _ => vec![CraftStation::Hand],
         }
     }
 
@@ -297,7 +297,7 @@ impl TerrariaState {
                 }
                 return HudPointer::Chrome;
             }
-            let vis = crate::craft::visible_indices(self.station_now());
+            let vis = crate::craft::visible_indices_near(&self.stations_now());
             let focus = self.play.craft_focus.min(vis.len().saturating_sub(1));
             for (row, &ri) in vis.iter().enumerate() {
                 if craft_row_rect(row, focus, self.view.screen_h, k).is_some_and(|r| r.contains(p)) {
@@ -379,7 +379,7 @@ impl TerrariaState {
             HudPointer::BagCraft(i) => {
                 // 原版 `HoverOverCraftingItemButton`：点未聚焦配方只把 `focusRecipe` 移到该行；
                 // 点当前聚焦配方才真正制作。
-                let vis = crate::craft::visible_indices(self.station_now());
+                let vis = crate::craft::visible_indices_near(&self.stations_now());
                 let focus = vis.iter().position(|&r| r == i).unwrap_or(0);
                 let was_focused = self.play.craft_focus.min(vis.len().saturating_sub(1)) == focus;
                 self.play.craft_focus = focus;
