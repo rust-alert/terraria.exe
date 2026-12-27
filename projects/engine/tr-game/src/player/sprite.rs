@@ -2,11 +2,85 @@
 //! 无合成贴图时不画角色，不回退像素假精灵。
 
 use spark_types::{Color, Rect};
-use spark_renderer::DrawList;
+use spark_renderer::{DrawList, TextureId};
 
 use crate::player::{HIT_H, HIT_W, Player};
 use crate::sprite_sheet::{CharacterSheet, SpriteAnchor};
 use tr_world::{LightSample, TILE, screen_len, screen_of, wrap_delta_x};
+
+/// 选角列表每张 `.plr` 的真实角色立绘纹理缓存（按角色索引一一对应）。
+///
+/// 原版 `UICharacter` 每行用该角色自己的外观调用 `PlayerRenderer.DrawPlayer`；
+/// 这里同样按每个角色存档的外观独立合成，文件修改时间变化时重建。
+#[derive(Default)]
+pub struct AvatarCache {
+    paths: Vec<std::path::PathBuf>,
+    entries: Vec<Option<AvatarEntry>>,
+}
+
+struct AvatarEntry {
+    modified: Option<std::time::SystemTime>,
+    tex: TextureId,
+    w: u32,
+    h: u32,
+}
+
+impl AvatarCache {
+    pub fn sync(
+        &mut self,
+        draw: &mut DrawList,
+        assets: &tr_assets::content_boot::ContentAssets,
+        characters: &[crate::session::SessionCharacter],
+    ) {
+        let paths: Vec<std::path::PathBuf> = characters.iter().map(|c| c.path.clone()).collect();
+        if self.paths != paths {
+            self.paths = paths;
+            self.entries.clear();
+            self.entries.resize_with(characters.len(), || None);
+        }
+        for (i, ch) in characters.iter().enumerate() {
+            let modified = std::fs::metadata(&ch.path)
+                .and_then(|m| m.modified())
+                .ok();
+            if let Some(Some(e)) = self.entries.get(i) {
+                if e.modified == modified {
+                    continue;
+                }
+            }
+            let Some(load) = tr_world::load_plr_loadout(&ch.path).ok() else {
+                if let Some(slot) = self.entries.get_mut(i) {
+                    *slot = None;
+                }
+                continue;
+            };
+            let appearance = PlayerAppearance::from_loadout(&load);
+            let Some((rgba, w, h)) = PlayerAtlas::compose_vanilla(assets, &appearance) else {
+                if let Some(slot) = self.entries.get_mut(i) {
+                    *slot = None;
+                }
+                continue;
+            };
+            if let Ok(tex) = draw.create_texture(w, h, rgba) {
+                if let Some(slot) = self.entries.get_mut(i) {
+                    *slot = Some(AvatarEntry { modified, tex, w, h });
+                }
+            }
+        }
+    }
+
+    /// `(角色索引, 纹理, 像素宽, 像素高)`。
+    pub fn iter(&self) -> impl Iterator<Item = (usize, TextureId, f32, f32)> + '_ {
+        self.entries.iter().enumerate().filter_map(|(i, e)| {
+            e.as_ref().map(|e| (i, e.tex, e.w as f32, e.h as f32))
+        })
+    }
+
+    pub fn get(&self, index: usize) -> Option<(TextureId, f32, f32)> {
+        self.entries.get(index).and_then(|e| e.as_ref()).map(|e| {
+            (e.tex, e.w as f32, e.h as f32)
+        })
+    }
+}
 
 /// 玩家动画态（四态 + 步行子帧）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,6 +209,35 @@ impl PlayerAtlas {
         assets: &tr_assets::content_boot::ContentAssets,
         appearance: &PlayerAppearance,
     ) -> bool {
+        let Some((rgba, out_w, out_h)) = Self::compose_vanilla(assets, appearance) else {
+            return false;
+        };
+        match draw.create_texture(out_w, out_h, rgba.clone()) {
+            Ok(id) => {
+                self.sheet = Some(CharacterSheet::horizontal(
+                    id,
+                    VANILLA_CELL_W,
+                    VANILLA_CELL_H,
+                    SPRITE_FRAMES,
+                    SpriteAnchor::Feet,
+                    &rgba,
+                    out_w,
+                ));
+                tracing::info!(hair_style = appearance.hair_style, skin_variant = appearance.skin_variant, "玩家真实图层合成图集已上传");
+                true
+            }
+            Err(e) => {
+                tracing::warn!(?e, "玩家合成图集上传失败");
+                false
+            }
+        }
+    }
+
+    /// 按原版 `Player_{variant}_{layer}` 与发型图层合成 6 帧横条 RGBA。
+    fn compose_vanilla(
+        assets: &tr_assets::content_boot::ContentAssets,
+        appearance: &PlayerAppearance,
+    ) -> Option<(Vec<u8>, u32, u32)> {
         // 加载 skinVariant 对应的 Player_{skinVar}_{id}.xnb，缺失时回退 0 号变体同名文件。
         let mut by_id: Vec<Option<tr_assets::xnb::RgbaTexture>> = vec![None; 14];
         for id in 0..14u8 {
@@ -152,7 +255,7 @@ impl PlayerAtlas {
 
         if by_id[0].is_none() && by_id[3].is_none() && by_id[7].is_none() {
             tracing::warn!("玩家基础图层全部缺失，跳过角色绘制");
-            return false;
+            return None;
         }
 
         let out_w = VANILLA_CELL_W * SPRITE_FRAMES;
@@ -257,25 +360,7 @@ impl PlayerAtlas {
             hair_blit!(hair_t);
         }
 
-        match draw.create_texture(out_w, out_h, rgba.clone()) {
-            Ok(id) => {
-                self.sheet = Some(CharacterSheet::horizontal(
-                    id,
-                    VANILLA_CELL_W,
-                    VANILLA_CELL_H,
-                    SPRITE_FRAMES,
-                    SpriteAnchor::Feet,
-                    &rgba,
-                    out_w,
-                ));
-                tracing::info!(hair_style = appearance.hair_style, skin_variant = appearance.skin_variant, "玩家真实图层合成图集已上传");
-                true
-            }
-            Err(e) => {
-                tracing::warn!(?e, "玩家合成图集上传失败");
-                false
-            }
-        }
+        Some((rgba, out_w, out_h))
     }
 
     pub(crate) fn paint_icon(&self, draw: &mut DrawList, dest: Rect) -> bool {

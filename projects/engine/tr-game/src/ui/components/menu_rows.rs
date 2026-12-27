@@ -1,16 +1,17 @@
 //! 选角 / 选世界列表行（对齐原版选单卡片布局）。
 
 use spark_asset::AssetId;
-use spark_types::{Color, Vec2};
+use spark_types::{Color, Rect, Vec2};
 use spark_widget::{
-    Align, Justify, LayoutSpec, Size, Style, UiCommand, UiImage, WidgetBuilder, button_widget,
-    column, image_widget, label_widget, panel, row,
+    Align, Justify, Layout, LayoutSpec, Size, Style, UiCommand, UiImage, WidgetBuilder,
+    button_widget, column, image_widget, label_widget, panel, row,
 };
 
 use crate::session::{SessionCharacter, SessionWorld};
 use crate::ui::hud_textures::{
     asset_btn_cloud_off, asset_btn_delete, asset_btn_fav_off, asset_btn_fav_on, asset_btn_play,
-    asset_btn_rename, asset_heart, asset_mana, asset_player_background, asset_world_icon,
+    asset_btn_rename, asset_heart, asset_mana, asset_player_avatar, asset_player_background,
+    asset_world_icon,
 };
 use tr_assets::InstallLocale;
 
@@ -75,17 +76,41 @@ fn world_mode_color(game_mode: i32) -> Color {
     }
 }
 
-/// 原版 `UICharacter` 头像底板：直接画 `Images/UI/PlayerBackground`（59×58），
-/// 不再用纯白贴图 tint 伪造外框和内底。
-fn portrait_background() -> WidgetBuilder {
-    image_widget()
+/// 原版 `UICharacter.DrawSelf`：`Images/UI/PlayerBackground`（59×58）底板 +
+/// 该角色 `.plr` 外观合成的真实站立帧（帧 0，40×56）居中叠放。
+fn portrait_background(index: usize) -> WidgetBuilder {
+    let back = image_widget()
         .image(UiImage::new(asset_player_background()).with_preferred_size(Vec2::new(59.0, 58.0)))
         .layout(LayoutSpec {
+            kind: Layout::Absolute,
+            width: Size::Px(59.0),
+            height: Size::Px(58.0),
+            ..LayoutSpec::default()
+        });
+    let avatar = image_widget()
+        .image(
+            UiImage::new(asset_player_avatar(index))
+                .with_uv(Rect::new(0.0, 0.0, 1.0 / 6.0, 1.0))
+                .with_preferred_size(Vec2::new(40.0, 56.0)),
+        )
+        .layout(LayoutSpec {
+            kind: Layout::Absolute,
+            width: Size::Px(40.0),
+            height: Size::Px(56.0),
+            offset_x: 9.5,
+            offset_y: 1.0,
+            ..LayoutSpec::default()
+        });
+    panel()
+        .layout(LayoutSpec {
+            kind: Layout::Absolute,
             width: Size::Px(59.0),
             height: Size::Px(58.0),
             flex_shrink: 0.0,
             ..LayoutSpec::default()
         })
+        .child(back)
+        .child(avatar)
 }
 
 /// 原版 `AWorldListItem.GetIconElement` 直接显示 `IconCrimson` / `IconCorruption`
@@ -164,7 +189,7 @@ pub fn character_row(
             flex_shrink: 0.0,
             ..LayoutSpec::vertical()
         })
-        .child(portrait_background())
+        .child(portrait_background(index))
         .child(
             row()
                 .layout(LayoutSpec {

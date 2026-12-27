@@ -174,6 +174,11 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
                 state.ui.title_t,
             );
             state.draw_title_world(draw);
+            state.render.avatar_cache.sync(
+                draw,
+                &state.content_assets,
+                &state.session.characters,
+            );
             state.paint_menu_screen(draw, &mut ui_batch);
             log_title_draw_once(&state, draw, &ui_batch);
         }

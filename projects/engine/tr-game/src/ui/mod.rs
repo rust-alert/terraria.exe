@@ -169,13 +169,25 @@ impl GameUi {
         &mut self,
         batch: &mut UiRenderBatch,
         chrome: &crate::hud_chrome::HudChrome,
+        avatars: &crate::player::sprite::AvatarCache,
     ) {
-        self.install_chrome_textures(chrome);
+        self.install_chrome_textures(chrome, avatars);
         self.runtime.paint_into(batch);
     }
 
-    fn install_chrome_textures(&mut self, chrome: &crate::hud_chrome::HudChrome) {
+    fn install_chrome_textures(
+        &mut self,
+        chrome: &crate::hud_chrome::HudChrome,
+        avatars: &crate::player::sprite::AvatarCache,
+    ) {
         let mut textures = crate::ui::hud_textures::HudTextureResolver::new();
+        for (index, tex, w, h) in avatars.iter() {
+            textures.insert(
+                crate::ui::hud_textures::asset_player_avatar(index),
+                tex,
+                spark_types::Vec2::new(w, h),
+            );
+        }
         if let Some(tex) = chrome.heart_tex() {
             textures.insert(
                 crate::ui::hud_textures::asset_heart(),

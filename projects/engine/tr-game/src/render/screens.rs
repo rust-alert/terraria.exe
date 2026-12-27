@@ -64,7 +64,7 @@ impl TerrariaState {
                 }
                 self.render.hud_chrome.ensure(draw, &self.content_assets);
                 if let Some(ui) = self.game_ui.as_mut() {
-                    ui.paint_with_chrome_into(ui_batch, &self.render.hud_chrome);
+                    ui.paint_with_chrome_into(ui_batch, &self.render.hud_chrome, &self.render.avatar_cache);
                 }
                 self.render.title_chrome.paint_toast(
                     ui_batch,
