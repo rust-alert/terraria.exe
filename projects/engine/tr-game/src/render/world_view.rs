@@ -269,14 +269,6 @@ impl TerrariaState {
         crate::weapon::draw_projectiles(&self.play.projectiles, draw, self.camera.x, self.camera.y);
         crate::fx::draw_floaters(&self.play.damage_fx, draw, self.camera.x, self.camera.y);
         crate::fx::draw_dust(&self.play.dust_fx, draw, self.camera.x, self.camera.y);
-
-
-
-
-        // 受伤闪红保留，其余色带/暗角后处理叠层移除。
-        // iframes 刚触发时接近 0.7，映射成闪屏强度。
-        let hurt_t = ((player.iframes - 0.35) / 0.35).clamp(0.0, 1.0);
-        crate::postprocess::paint_hurt_flash(draw, sw, sh, hurt_t);
     }
 
     /// 液体帧推进：对应原版 `LiquidRenderer.Update`，16 帧循环。

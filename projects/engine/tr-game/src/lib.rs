@@ -12,7 +12,6 @@
 //! 窗口只由 `emulate` 打开。`unpack` / `extract` 不启动游戏。
 //! 由 `@game-gpt/terraria` → `tr-napi` → 本库。
 
-mod aim;
 mod resources;
 mod runtime;
 mod scenes;
@@ -29,7 +28,6 @@ mod npc;
 mod palette;
 mod play;
 mod player;
-mod postprocess;
 mod proof;
 mod save;
 mod render;
