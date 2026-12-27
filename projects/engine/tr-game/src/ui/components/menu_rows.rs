@@ -10,7 +10,7 @@ use spark_widget::{
 use crate::session::{SessionCharacter, SessionWorld};
 use crate::ui::hud_textures::{
     asset_btn_cloud_off, asset_btn_delete, asset_btn_fav_off, asset_btn_fav_on, asset_btn_play,
-    asset_btn_rename, asset_heart, asset_mana,
+    asset_btn_rename, asset_heart, asset_mana, asset_white, asset_world_icon,
 };
 use tr_assets::InstallLocale;
 
@@ -76,120 +76,44 @@ fn world_mode_color(game_mode: i32) -> Color {
 }
 
 fn portrait_box(w: f32, h: f32) -> WidgetBuilder {
-    panel()
-        .style(Style {
-            background: Some(Color::rgba(0.05, 0.06, 0.14, 0.85)),
-            corner_radius: Some(2.0),
-            ..Style::default()
-        })
+    image_widget()
+        .image(UiImage::new(asset_white()).with_tint(MENU_PANEL_BORDER))
         .layout(LayoutSpec {
             width: Size::Px(w),
             height: Size::Px(h),
-            padding: spark_widget::Insets::all(1.5),
+            padding: spark_widget::Insets::all(2.0),
             flex_shrink: 0.0,
-            ..LayoutSpec::default()
+            ..LayoutSpec::vertical()
         })
         .child(
-            panel()
-                .style(Style {
-                    background: Some(MENU_PANEL_BORDER),
-                    corner_radius: Some(1.0),
-                    ..Style::default()
-                })
+            image_widget()
+                .image(UiImage::new(asset_white()).with_tint(Color::rgba(0.10, 0.12, 0.22, 0.95)))
                 .layout(LayoutSpec {
                     width: Size::Fill,
                     height: Size::Fill,
-                    padding: spark_widget::Insets::all(1.5),
-                    ..LayoutSpec::default()
-                })
-                .child(
-                    panel()
-                        .style(Style {
-                            background: Some(Color::rgba(0.12, 0.16, 0.28, 0.95)),
-                            corner_radius: Some(0.0),
-                            ..Style::default()
-                        })
-                        .layout(LayoutSpec {
-                            width: Size::Fill,
-                            height: Size::Fill,
-                            ..LayoutSpec::default()
-                        }),
-                ),
+                    ..LayoutSpec::vertical()
+                }),
         )
 }
 
-/// 世界预览色块（腐化偏紫 / 猩红偏红）。
 fn world_icon(crimson: bool) -> WidgetBuilder {
-    let canopy = if crimson {
-        Color::rgb(0.72, 0.22, 0.28)
-    } else {
-        Color::rgb(0.45, 0.72, 0.38)
-    };
-    let trunk = Color::rgb(0.42, 0.28, 0.16);
-    let sky = if crimson {
-        Color::rgb(0.35, 0.18, 0.28)
-    } else {
-        Color::rgb(0.22, 0.28, 0.48)
-    };
-    panel()
-        .style(Style {
-            background: Some(MENU_PANEL_BORDER),
-            corner_radius: Some(2.0),
-            ..Style::default()
-        })
+    image_widget()
+        .image(UiImage::new(asset_white()).with_tint(MENU_PANEL_BORDER))
         .layout(LayoutSpec {
             width: Size::Px(48.0),
             height: Size::Px(48.0),
-            padding: spark_widget::Insets::all(1.5),
+            padding: spark_widget::Insets::all(2.0),
             flex_shrink: 0.0,
-            ..LayoutSpec::default()
+            ..LayoutSpec::vertical()
         })
         .child(
-            panel()
-                .style(Style {
-                    background: Some(sky),
-                    corner_radius: Some(1.0),
-                    ..Style::default()
-                })
+            image_widget()
+                .image(UiImage::new(asset_world_icon(crimson)))
                 .layout(LayoutSpec {
                     width: Size::Fill,
                     height: Size::Fill,
-                    padding: spark_widget::Insets {
-                        top: 6.0,
-                        left: 10.0,
-                        right: 10.0,
-                        bottom: 4.0,
-                    },
-                    gap: 2.0,
-                    align: Align::Center,
                     ..LayoutSpec::vertical()
-                })
-                .child(
-                    panel()
-                        .style(Style {
-                            background: Some(canopy),
-                            corner_radius: Some(2.0),
-                            ..Style::default()
-                        })
-                        .layout(LayoutSpec {
-                            width: Size::Px(22.0),
-                            height: Size::Px(16.0),
-                            ..LayoutSpec::default()
-                        }),
-                )
-                .child(
-                    panel()
-                        .style(Style {
-                            background: Some(trunk),
-                            corner_radius: Some(0.0),
-                            ..Style::default()
-                        })
-                        .layout(LayoutSpec {
-                            width: Size::Px(6.0),
-                            height: Size::Px(14.0),
-                            ..LayoutSpec::default()
-                        }),
-                ),
+                }),
         )
 }
 
@@ -308,7 +232,8 @@ pub fn character_row(
                 .layout(LayoutSpec {
                     width: Size::Fill,
                     align: Align::Center,
-                    justify: Justify::SpaceBetween,
+                    justify: Justify::Start,
+                    gap: 18.0,
                     ..LayoutSpec::horizontal()
                 })
                 .child(stat_chip(
@@ -417,7 +342,8 @@ pub fn world_row(
                 .layout(LayoutSpec {
                     width: Size::Fill,
                     align: Align::Center,
-                    justify: Justify::SpaceBetween,
+                    justify: Justify::Start,
+                    gap: 10.0,
                     ..LayoutSpec::horizontal()
                 })
                 .child(
@@ -465,40 +391,13 @@ pub fn world_row(
             ),
         };
         info = info.child(
-            row()
-                .layout(LayoutSpec {
-                    width: Size::Fill,
-                    align: Align::Center,
-                    justify: Justify::SpaceBetween,
-                    ..LayoutSpec::horizontal()
-                })
-                .child(
-                    label_widget()
-                        .text(mode)
-                        .style(Style {
-                            foreground: Some(world_mode_color(sum.game_mode)),
-                            font_size: Some(14.0),
-                            ..Style::default()
-                        }),
-                )
-                .child(
-                    label_widget()
-                        .text(size)
-                        .style(Style {
-                            foreground: Some(MENU_TEXT),
-                            font_size: Some(14.0),
-                            ..Style::default()
-                        }),
-                )
-                .child(
-                    label_widget()
-                        .text(created)
-                        .style(Style {
-                            foreground: Some(MENU_TEXT),
-                            font_size: Some(14.0),
-                            ..Style::default()
-                        }),
-                ),
+            label_widget()
+                .text(format!("{mode}  ·  {size}  ·  {created}"))
+                .style(Style {
+                    foreground: Some(world_mode_color(sum.game_mode)),
+                    font_size: Some(14.0),
+                    ..Style::default()
+                }),
         );
     } else {
         info = info.child(

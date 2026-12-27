@@ -15,7 +15,7 @@ pub fn wall_file(id: WallId) -> Option<u32> {
 
 /// NPC 对应的 `NPC_{n}.xnb`。
 pub fn npc_file(id: NpcId) -> Option<u32> {
-    id.texture_file()
+    Some(id.texture_file().unwrap_or(id.0))
 }
 
 /// 公开的 `Main.npcFrameCount[type]`（竖条帧数）。未知类型按 1 帧整图。

@@ -49,11 +49,7 @@ impl IconAtlas {
                 from_sheet += 1;
                 continue;
             }
-            let tex = assets
-                .item_icon
-                .get(&id)
-                .and_then(|p| upload_png(draw, p))
-                .or_else(|| upload_fallback(draw, id));
+            let tex = assets.item_icon.get(&id).and_then(|p| upload_png(draw, p));
             if let Some(tex) = tex {
                 self.icons.insert(id.0, tex);
             }
@@ -62,9 +58,38 @@ impl IconAtlas {
     }
 
     pub fn view(&self, item: ItemId) -> Option<IconView> {
-        let tex = *self.icons.get(&item.0)?;
-        let uv = self.icon_uv.get(&item.0).copied().unwrap_or(FULL_UV);
+        self.view_net(item.0)
+    }
+
+    /// 按真实 netID 取已上传图标视图。
+    pub fn view_net(&self, net_id: u32) -> Option<IconView> {
+        let tex = *self.icons.get(&net_id)?;
+        let uv = self.icon_uv.get(&net_id).copied().unwrap_or(FULL_UV);
         Some(IconView { tex, uv })
+    }
+
+    /// 遍历所有已上传图标的 netID。
+    pub fn loaded_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.icons.keys().copied()
+    }
+
+    /// 按需解码并上传存档里出现的 `Item_{netID}.xnb`（背包/箱子物品无需在静态表里）。
+    pub fn ensure_net_ids(
+        &mut self,
+        draw: &mut DrawList,
+        assets: &tr_assets::content_boot::ContentAssets,
+        net_ids: impl IntoIterator<Item = u32>,
+    ) {
+        for net_id in net_ids {
+            if net_id == 0 || self.icons.contains_key(&net_id) {
+                continue;
+            }
+            let Some((tex, uv)) = sheet_icon_by_file(draw, assets, net_id) else {
+                continue;
+            };
+            self.icons.insert(net_id, tex);
+            self.icon_uv.insert(net_id, uv);
+        }
     }
 }
 
@@ -73,8 +98,26 @@ fn sheet_icon(
     assets: &tr_assets::content_boot::ContentAssets,
     id: ItemId,
 ) -> Option<(TextureId, Rect)> {
-    let file_id = tr_assets::sheets::item_file(id)?;
-    let path = assets.item_sheets.get(&file_id)?;
+    let file_id = tr_assets::sheets::item_file(id).unwrap_or(id.0);
+    sheet_icon_by_file(draw, assets, file_id)
+}
+
+fn sheet_icon_by_file(
+    draw: &mut DrawList,
+    assets: &tr_assets::content_boot::ContentAssets,
+    file_id: u32,
+) -> Option<(TextureId, Rect)> {
+    let path_buf;
+    let path = if let Some(p) = assets.item_sheets.get(&file_id) {
+        p.as_path()
+    } else {
+        let root = assets.install_root.as_ref()?;
+        path_buf = root.join(format!("Content/Images/Item_{file_id}.xnb"));
+        if !path_buf.is_file() {
+            return None;
+        }
+        path_buf.as_path()
+    };
     let tex = tr_assets::xnb::decode_texture_file(path).ok()?;
     let image = RgbaImage::from_rgba8(tex.width, tex.height, tex.rgba).ok()?;
     let uv = icon_frame_uv(&image);

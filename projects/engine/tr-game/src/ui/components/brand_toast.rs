@@ -58,10 +58,9 @@ impl BrandToast {
         toast: &str,
         toast_t: f32,
     ) {
-        let anchor = brand_anchor(screen_w, screen_h);
-        set_visible(tree, self.brand, true);
-        set_text(tree, self.brand, "Terraria");
-        set_absolute_offset(tree, self.brand, anchor.x, anchor.y);
+        let _ = brand_anchor(screen_w, screen_h);
+        set_visible(tree, self.brand, false);
+        set_text(tree, self.brand, "");
         let show = toast_t > 0.0 && !toast.is_empty();
         set_visible(tree, self.toast, show);
         set_text(tree, self.toast, if show { toast } else { "" });

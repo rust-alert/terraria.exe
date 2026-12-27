@@ -1,10 +1,12 @@
 //! 菜单共用按钮、边框面板与 toast 标签。
 
-use spark_types::Color;
+use spark_types::{Color, Vec2};
 use spark_widget::{
-    Align, Justify, Layout, LayoutSpec, Size, Style, UiCommand, WidgetBuilder, button_widget,
-    label_widget, menu_button, panel, row, scroll_view,
+    Align, Insets, Justify, Layout, LayoutSpec, Size, Style, UiCommand, UiImage, WidgetBuilder,
+    button_widget, image_widget, label_widget, menu_button, panel, row, scroll_view,
 };
+
+use crate::ui::hud_textures::asset_white;
 
 /// 原版菜单面板填充（半透明深蓝）。
 pub const MENU_PANEL_FILL: Color = Color::rgba(0.09, 0.10, 0.24, 0.78);
@@ -42,8 +44,13 @@ pub fn chrome_btn_sized(label: &str, cmd: UiCommand, width: f32, height: f32) ->
         button_widget()
             .text(label.to_string())
             .on_click(cmd)
+            .image(
+                UiImage::new(asset_white())
+                    .with_tint(MENU_PANEL_FILL)
+                    .with_preferred_size(Vec2::new(width - 4.0, height - 4.0)),
+            )
             .style(Style {
-                background: Some(MENU_PANEL_FILL),
+                background: Some(Color::rgba(0.0, 0.0, 0.0, 0.0)),
                 foreground: Some(MENU_TEXT),
                 font_size: Some(24.0),
                 corner_radius: Some(4.0),
@@ -61,113 +68,95 @@ pub fn chrome_btn_sized(label: &str, cmd: UiCommand, width: f32, height: f32) ->
     )
 }
 
+/// 用纯白贴图 tint 出的底板容器：进入 `tex_quads`，位于菜单背景大图之上、文字之下。
+fn tex_fill(layout: LayoutSpec, fill: Color, inner: WidgetBuilder) -> WidgetBuilder {
+    image_widget()
+        .image(UiImage::new(asset_white()).with_tint(fill))
+        .layout(layout)
+        .child(inner)
+}
+
 /// 外描边 + 内填充的面板壳（模拟原版圆角描边框）。
 pub fn bordered_shell(inner: WidgetBuilder, width: f32, height: f32) -> WidgetBuilder {
-    panel()
-        .style(Style {
-            background: Some(MENU_PANEL_BORDER),
-            corner_radius: Some(6.0),
-            ..Style::default()
-        })
-        .layout(LayoutSpec {
+    tex_fill(
+        LayoutSpec {
             width: Size::Px(width),
             height: Size::Px(height),
-            padding: spark_widget::Insets::all(2.0),
-            ..LayoutSpec::default()
-        })
-        .child(
-            panel()
-                .style(Style {
-                    background: Some(MENU_PANEL_FILL),
-                    corner_radius: Some(4.0),
-                    ..Style::default()
-                })
-                .layout(LayoutSpec {
-                    width: Size::Fill,
-                    height: Size::Fill,
-                    ..LayoutSpec::default()
-                })
-                .child(inner),
-        )
+            padding: Insets::all(2.0),
+            ..LayoutSpec::vertical()
+        },
+        MENU_PANEL_BORDER,
+        tex_fill(
+            LayoutSpec {
+                width: Size::Fill,
+                height: Size::Fill,
+                ..LayoutSpec::vertical()
+            },
+            MENU_PANEL_FILL,
+            inner,
+        ),
+    )
 }
 
 /// 高度随内容的描边卡片（选世界每一行）。
 pub fn bordered_card(key: &str, inner: WidgetBuilder) -> WidgetBuilder {
-    panel()
-        .key(key)
-        .style(Style {
-            background: Some(MENU_PANEL_BORDER),
-            corner_radius: Some(4.0),
-            ..Style::default()
-        })
-        .layout(LayoutSpec {
+    tex_fill(
+        LayoutSpec {
             width: Size::Fill,
             height: Size::Auto,
-            padding: spark_widget::Insets::all(2.0),
+            padding: Insets::all(2.0),
             flex_shrink: 0.0,
-            ..LayoutSpec::default()
-        })
-        .child(
-            panel()
-                .style(Style {
-                    background: Some(MENU_ROW_FILL),
-                    corner_radius: Some(3.0),
-                    ..Style::default()
-                })
-                .layout(LayoutSpec {
-                    width: Size::Fill,
-                    height: Size::Auto,
-                    padding: spark_widget::Insets::symmetric(10.0, 8.0),
-                    ..LayoutSpec::default()
-                })
-                .child(inner),
-        )
+            ..LayoutSpec::vertical()
+        },
+        MENU_PANEL_BORDER,
+        tex_fill(
+            LayoutSpec {
+                width: Size::Fill,
+                height: Size::Auto,
+                padding: Insets::symmetric(10.0, 8.0),
+                ..LayoutSpec::vertical()
+            },
+            MENU_ROW_FILL,
+            inner,
+        ),
+    )
+    .key(key)
 }
 
 /// 可变高度的描边列表面板（内嵌可滚动）。
 pub fn bordered_list(key: &str, width: f32, height: f32, children: Vec<WidgetBuilder>) -> WidgetBuilder {
-    panel()
-        .key(key)
-        .style(Style {
-            background: Some(MENU_PANEL_BORDER),
-            corner_radius: Some(6.0),
-            ..Style::default()
-        })
-        .layout(LayoutSpec {
+    tex_fill(
+        LayoutSpec {
             width: Size::Px(width),
             height: Size::Px(height),
-            padding: spark_widget::Insets::all(2.0),
-            ..LayoutSpec::default()
-        })
-        .child(
-            panel()
-                .style(Style {
-                    background: Some(MENU_PANEL_FILL),
-                    corner_radius: Some(4.0),
-                    ..Style::default()
-                })
+            padding: Insets::all(2.0),
+            ..LayoutSpec::vertical()
+        },
+        MENU_PANEL_BORDER,
+        tex_fill(
+            LayoutSpec {
+                width: Size::Fill,
+                height: Size::Fill,
+                padding: Insets {
+                    left: 10.0,
+                    right: 10.0,
+                    top: 14.0,
+                    bottom: 8.0,
+                },
+                ..LayoutSpec::vertical()
+            },
+            MENU_PANEL_FILL,
+            scroll_view()
                 .layout(LayoutSpec {
                     width: Size::Fill,
                     height: Size::Fill,
-                    padding: spark_widget::Insets {
-                        left: 8.0,
-                        right: 8.0,
-                        top: 14.0,
-                        bottom: 8.0,
-                    },
-                    ..LayoutSpec::default()
+                    gap: 6.0,
+                    ..LayoutSpec::vertical()
                 })
-                .child(
-                    scroll_view()
-                        .layout(LayoutSpec {
-                            width: Size::Fill,
-                            height: Size::Fill,
-                            gap: 0.0,
-                            ..LayoutSpec::vertical()
-                        })
-                        .children(children),
-                ),
-        )
+                .children(children),
+        ),
+    )
+    .key(key)
 }
 
 /// 「选择玩家 / 选择世界」小标题徽章。

@@ -16,6 +16,20 @@ pub fn asset_item(id: ItemId) -> AssetId {
     AssetId(id.0.saturating_add(1))
 }
 
+/// 纯白 4x4 纹理（tint 后做菜单/卡片底板，走 `tex_quads` 不被背景大图盖住）。
+pub fn asset_white() -> AssetId {
+    AssetId(0x1000_0006)
+}
+
+/// 世界预览图标（`IconCrimson` / `IconCorruption`）。
+pub fn asset_world_icon(crimson: bool) -> AssetId {
+    if crimson {
+        AssetId(0x1000_0007)
+    } else {
+        AssetId(0x1000_0008)
+    }
+}
+
 /// 生命心整图。
 pub fn asset_heart() -> AssetId {
     AssetId(0x1000_0001)
@@ -92,11 +106,23 @@ impl HudTextureResolver {
 
     /// 从图集 / 铬件灌入当前帧可用纹理。
     pub fn ingest_atlases(&mut self, icons: &IconAtlas, chrome: &HudChrome) {
-        for id in ItemId::ALL.iter().copied() {
-            if let Some(view) = icons.view(id) {
-                // 尺寸未知时用 32；layout 主要靠 preferred_size。
-                self.insert(asset_item(id), view.tex, Vec2::new(32.0, 32.0));
+        for net_id in icons.loaded_ids() {
+            if let Some(view) = icons.view_net(net_id) {
+                self.insert(
+                    AssetId(net_id.saturating_add(1)),
+                    view.tex,
+                    Vec2::new(32.0, 32.0),
+                );
             }
+        }
+        if let Some(tex) = chrome.white_tex() {
+            self.insert(asset_white(), tex, Vec2::new(4.0, 4.0));
+        }
+        if let Some((tex, w, h)) = chrome.world_icon_tex(true) {
+            self.insert(asset_world_icon(true), tex, Vec2::new(w, h));
+        }
+        if let Some((tex, w, h)) = chrome.world_icon_tex(false) {
+            self.insert(asset_world_icon(false), tex, Vec2::new(w, h));
         }
         if let Some(tex) = chrome.heart_tex() {
             self.insert(asset_heart(), tex, Vec2::new(22.0, 22.0));

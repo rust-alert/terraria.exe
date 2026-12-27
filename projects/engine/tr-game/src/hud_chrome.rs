@@ -18,6 +18,9 @@ struct Tex {
 /// 已上传的 HUD 铬件纹理。
 #[derive(Debug, Default)]
 pub struct HudChrome {
+    white: Option<TextureId>,
+    world_crimson: Option<Tex>,
+    world_corruption: Option<Tex>,
     heart: Option<TextureId>,
     mana: Option<TextureId>,
     inv_back: Option<TextureId>,
@@ -41,6 +44,19 @@ impl HudChrome {
             return;
         }
         self.ready = true;
+        self.white = draw.create_texture(4, 4, vec![255u8; 4 * 4 * 4]).ok();
+        let images_ui = assets
+            .install_root
+            .as_ref()
+            .map(|r| r.join("Content").join("Images").join("UI"));
+        self.world_crimson = upload_named(
+            draw,
+            images_ui.as_ref().map(|p| p.join("IconCrimson.xnb")).as_deref(),
+        );
+        self.world_corruption = upload_named(
+            draw,
+            images_ui.as_ref().map(|p| p.join("IconCorruption.xnb")).as_deref(),
+        );
         self.heart = upload_named(draw, assets.hud_heart.as_deref()).map(|t| t.id);
         self.mana = upload_named(draw, assets.hud_mana.as_deref()).map(|t| t.id);
         self.inv_back = upload_named(draw, assets.hud_inv_back.as_deref()).map(|t| t.id);
@@ -59,6 +75,21 @@ impl HudChrome {
             btn_delete = self.btn_delete.is_some(),
             "HUD 铬件已上传"
         );
+    }
+
+    /// 纯白纹理（配合 `UiImage` tint 画在 `tex_quads` 层的底板）。
+    pub fn white_tex(&self) -> Option<TextureId> {
+        self.white
+    }
+
+    /// 世界预览图标（真实 `IconCrimson` / `IconCorruption`）。
+    pub fn world_icon_tex(&self, crimson: bool) -> Option<(TextureId, f32, f32)> {
+        let t = if crimson {
+            self.world_crimson.or(self.world_corruption)
+        } else {
+            self.world_corruption.or(self.world_crimson)
+        }?;
+        Some((t.id, t.w as f32, t.h as f32))
     }
 
     /// 生命心纹理（若已上传）。

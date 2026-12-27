@@ -225,6 +225,27 @@ impl GameUi {
                 textures.insert(asset, tex, spark_types::Vec2::new(w, h));
             }
         }
+        if let Some(tex) = chrome.white_tex() {
+            textures.insert(
+                crate::ui::hud_textures::asset_white(),
+                tex,
+                spark_types::Vec2::new(4.0, 4.0),
+            );
+        }
+        if let Some((tex, w, h)) = chrome.world_icon_tex(true) {
+            textures.insert(
+                crate::ui::hud_textures::asset_world_icon(true),
+                tex,
+                spark_types::Vec2::new(w, h),
+            );
+        }
+        if let Some((tex, w, h)) = chrome.world_icon_tex(false) {
+            textures.insert(
+                crate::ui::hud_textures::asset_world_icon(false),
+                tex,
+                spark_types::Vec2::new(w, h),
+            );
+        }
         self.runtime
             .set_texture_resolver(Box::new(textures));
     }

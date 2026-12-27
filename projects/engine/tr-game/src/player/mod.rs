@@ -8,7 +8,7 @@ use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
 mod inv;
 mod movement;
 mod replay;
-mod sprite;
+pub mod sprite;
 
 pub use inv::{BAG_POCKET_SLOTS, HOTBAR_LEN, Inventory, ItemStack};
 pub use sprite::PlayerAtlas;
@@ -39,6 +39,7 @@ pub struct Player {
     pub vy: f32,
     pub on_ground: bool,
     pub inv: Inventory,
+    pub appearance: sprite::PlayerAppearance,
     pub hp: f32,
     pub max_hp: f32,
     pub mp: f32,
@@ -79,6 +80,7 @@ impl Player {
             vy: 0.0,
             on_ground: false,
             inv: Inventory::default(),
+            appearance: sprite::PlayerAppearance::default(),
             hp: PLAYER_MAX_HP,
             max_hp: PLAYER_MAX_HP,
             mp: PLAYER_MAX_MP,

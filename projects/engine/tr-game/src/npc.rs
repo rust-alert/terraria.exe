@@ -19,6 +19,8 @@ pub enum TownKind {
     Guide,
     /// 商人（`NPC_17`）。
     Merchant,
+    /// 染料商（`NPC_37`）。
+    DyeTrader,
 }
 
 impl TownKind {
@@ -26,6 +28,7 @@ impl TownKind {
         match self {
             Self::Guide => "向导",
             Self::Merchant => "商人",
+            Self::DyeTrader => "染料商",
         }
     }
 
@@ -34,6 +37,7 @@ impl TownKind {
         match id {
             22 => Some(Self::Guide),
             17 => Some(Self::Merchant),
+            37 => Some(Self::DyeTrader),
             _ => None,
         }
     }
@@ -42,6 +46,7 @@ impl TownKind {
         match self {
             Self::Guide => tr_types::NpcId::GUIDE,
             Self::Merchant => tr_types::NpcId::MERCHANT,
+            Self::DyeTrader => tr_types::NpcId(37),
         }
     }
 
@@ -62,6 +67,9 @@ impl TownKind {
                 "有空房我就来。靠近我按 E 打开商店。",
                 "铜币不够？去打史莱姆。",
                 "火把、绳索、木墙这里都有。",
+            ],
+            Self::DyeTrader => &[
+                "染料能把衣装染成想要的颜色。",
             ],
         }
     }
@@ -187,16 +195,6 @@ impl TownNpc {
                 uv,
                 Color::rgba(1.0, 1.0, 1.0, 1.0),
             );
-        } else {
-            let body = match self.kind {
-                TownKind::Guide => Color::rgb(0.55, 0.45, 0.35),
-                TownKind::Merchant => Color::rgb(0.35, 0.45, 0.55),
-            };
-            draw.fill_rect(Rect::new(sx, sy, hw, hh), body);
-            draw.fill_rect(
-                Rect::new(sx + 4.0, sy + 4.0, hw - 8.0, 10.0),
-                Color::rgb(0.95, 0.85, 0.7),
-            );
         }
     }
 }
@@ -206,6 +204,7 @@ impl TownNpc {
 pub struct NpcAtlas {
     guide: Option<CharacterSheet>,
     merchant: Option<CharacterSheet>,
+    dye_trader: Option<CharacterSheet>,
     zombie: Option<CharacterSheet>,
     demon_eye: Option<CharacterSheet>,
     slime: Option<CharacterSheet>,
@@ -217,6 +216,7 @@ impl NpcAtlas {
         Self {
             guide: None,
             merchant: None,
+            dye_trader: None,
             zombie: None,
             demon_eye: None,
             slime: None,
@@ -230,7 +230,7 @@ impl NpcAtlas {
         }
         self.ready = true;
 
-        for kind in [TownKind::Guide, TownKind::Merchant] {
+        for kind in [TownKind::Guide, TownKind::Merchant, TownKind::DyeTrader] {
             let sheet = upload_npc_sheet(
                 draw,
                 assets,
@@ -240,6 +240,7 @@ impl NpcAtlas {
             match kind {
                 TownKind::Guide => self.guide = sheet,
                 TownKind::Merchant => self.merchant = sheet,
+                TownKind::DyeTrader => self.dye_trader = sheet,
             }
         }
 
@@ -276,6 +277,7 @@ impl NpcAtlas {
         match kind {
             TownKind::Guide => self.guide,
             TownKind::Merchant => self.merchant,
+            TownKind::DyeTrader => self.dye_trader,
         }
     }
 
@@ -304,7 +306,11 @@ fn upload_npc_sheet(
     if tex.width == 0 || tex.height == 0 {
         return None;
     }
-    let frames = tr_assets::sheets::npc_frame_count(id).max(1);
+    let frames = if tex.height >= 112 && tex.height % 56 == 0 {
+        tex.height / 56
+    } else {
+        tr_assets::sheets::npc_frame_count(id).max(1)
+    };
     let rgba = tex.rgba;
     let w = tex.width;
     let h = tex.height;

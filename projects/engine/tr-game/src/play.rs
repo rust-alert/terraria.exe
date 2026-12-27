@@ -190,7 +190,7 @@ impl TerrariaState {
                     impact,
                 );
             }
-            self.play.day_t = (self.play.day_t + frame.dt) % 180.0;
+            self.play.day_t = (self.play.day_t + frame.dt * 0.125) % 180.0;
             let night = night_factor(self.play.day_t);
             if night > 0.55 && !self.play.night_warned {
                 self.play.night_warned = true;
@@ -487,16 +487,8 @@ fn try_rest(
 
 /// 0 白昼，1 深夜。周期 180s，约后 70s 入夜。
 fn night_factor(day_t: f32) -> f32 {
-    let phase = day_t / 180.0;
-    if phase < 0.25 {
-        1.0 - phase / 0.25
-    } else if phase < 0.55 {
-        0.0
-    } else if phase < 0.75 {
-        (phase - 0.55) / 0.2
-    } else {
-        1.0
-    }
+    let phase = (day_t / 180.0).rem_euclid(1.0);
+    1.0 - crate::render::world_view::dayness_for_phase(phase)
 }
 
 fn apply_primary(

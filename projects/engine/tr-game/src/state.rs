@@ -85,35 +85,25 @@ impl TerrariaState {
                 p.hp = (sum.life as f32).clamp(1.0, p.max_hp);
                 p.max_mp = sum.max_mana.max(0) as f32;
                 p.mp = (sum.mana as f32).clamp(0.0, p.max_mp);
+                p.appearance = crate::player::sprite::PlayerAppearance::from_loadout(load);
                 p.inv.clear();
-                let mut sel = None;
-                for (i, slot) in load.inventory.iter().take(50).enumerate() {
-                    let Some(id) = ItemId::from_net_id(slot.net_id) else {
-                        continue;
-                    };
-                    let stack = crate::player::ItemStack::new(id, slot.stack.max(1) as u32);
-                    if i < crate::player::HOTBAR_LEN {
-                        p.inv.hotbar[i] = Some(stack);
-                        if sel.is_none() {
-                            sel = Some(i);
-                        }
-                    } else {
-                        let _ = p.inv.add(id, slot.stack.max(1) as u32);
+                // 原版 0..9 快捷栏，10..57 背包格（主背包共 58 槽）；空槽保留为 None，绝不改序或补假物品。
+                let hotbar_n = crate::player::HOTBAR_LEN;
+                let bag_need = load.inventory.len().saturating_sub(hotbar_n);
+                while p.inv.bag.len() < bag_need {
+                    p.inv.bag.push(None);
+                }
+                for (i, slot) in load.inventory.iter().enumerate() {
+                    let stack = ItemId::from_net_id(slot.net_id).map(|id| {
+                        crate::player::ItemStack::new(id, slot.stack.max(1) as u32)
+                    });
+                    if i < hotbar_n {
+                        p.inv.hotbar[i] = stack;
+                    } else if let Some(b) = p.inv.bag.get_mut(i - hotbar_n) {
+                        *b = stack;
                     }
                 }
-                if let Some(i) = sel {
-                    p.inv.hotbar_sel = i;
-                }
-            }
-            // 若存档快捷栏没有镐，补一把铜镐以免卡开局。
-            let has_pick = p.inv.hotbar.iter().flatten().any(|s| s.id.mine_power().is_some())
-                || p.inv.bag.iter().flatten().any(|s| s.id.mine_power().is_some());
-            if !has_pick {
-                let _ = p.inv.add(ItemId::COPPER_PICK, 1);
-            }
-            if p.inv.hotbar.iter().all(|s| s.is_none()) {
-                let _ = p.inv.add(ItemId::COPPER_PICK, 1);
-                let _ = p.inv.add(ItemId::TORCH, 4);
+                p.inv.hotbar_sel = 0;
             }
         }
         self.camera.x = sx - view_extent(1280.0) * 0.5;
@@ -126,9 +116,6 @@ impl TerrariaState {
             if let Some(npc) = TownNpc::from_wld(rec) {
                 town.push(npc);
             }
-        }
-        if town.is_empty() {
-            town.push(spawn_guide(self.play.world.as_ref().unwrap()));
         }
         self.play.town_npcs = town;
         self.play.houses.clear();
@@ -147,16 +134,7 @@ impl TerrariaState {
         self.play.damage_fx.clear();
         self.play.dust_fx.clear();
         self.ui.screen = Screen::Playing;
-        let npc_hint = if wld_npcs.is_empty() {
-            "向导在附近".to_string()
-        } else {
-            format!("已载入 {} 名城镇 NPC", self.play.town_npcs.len())
-        };
-        self.set_toast(format!(
-            "{char_name} · {world_name}（{}×{}）。{npc_hint}。I 开背包 · Esc 暂停。",
-            self.play.world.as_ref().map(|w| w.width()).unwrap_or(0),
-            self.play.world.as_ref().map(|w| w.height()).unwrap_or(0),
-        ));
+        let _ = (&world_name, &char_name);
         tracing::info!(
             x = sx,
             y = sy,

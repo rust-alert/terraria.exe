@@ -63,12 +63,7 @@ impl MinimapChip {
     }
 
     pub fn sync(&self, tree: &mut WidgetTree, biome_clock: &str, coords: &str) {
-        let chip = minimap_chip_rect();
-        set_visible(tree, self.root, true);
-        set_absolute_bounds(tree, self.root, chip.x, chip.y, chip.w, chip.h);
-        set_visible(tree, self.biome, true);
-        set_text(tree, self.biome, biome_clock);
-        set_visible(tree, self.coords, true);
-        set_text(tree, self.coords, coords);
+        let _ = (biome_clock, coords);
+        set_visible(tree, self.root, false);
     }
 }

@@ -192,8 +192,8 @@ fn build_select_shell(
     list_children: Vec<WidgetBuilder>,
     new_cmd: UiCommand,
 ) -> WidgetBuilder {
-    let top = logo_top_pad(state.view.screen_w, state.view.screen_h);
-    let list_h = (state.view.screen_h - top - 150.0).clamp(320.0, 560.0);
+    let top = (state.view.screen_h * 0.08).max(44.0);
+    let list_h = (state.view.screen_h - top - 120.0).clamp(260.0, 540.0);
     let list_w = (state.view.screen_w * 0.58).clamp(620.0, 820.0);
     let back = title_label(state, "UI.Back", "Back");
     let new_lbl = title_label(state, "UI.New", "New");
