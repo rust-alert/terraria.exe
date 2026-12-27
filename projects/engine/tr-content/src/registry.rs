@@ -231,6 +231,8 @@ pub struct ItemDef {
     pub is_grapple: bool,
     /// 锤：优先处理背景墙。
     pub is_hammer: bool,
+    /// 原版 `Item.hammer` 锤力（0 表示不可锤）。
+    pub hammer_power: u16,
     /// 可装备到饰品槽。
     pub is_accessory: bool,
 }
@@ -406,6 +408,7 @@ impl ContentRegistry {
             bag_bonus_slots: 0,
             is_grapple: false,
             is_hammer: false,
+            hammer_power: 0,
             is_accessory: false,
         })
     }

@@ -310,6 +310,7 @@ pub trait ItemQueries: Copy {
     fn color(self) -> [f32; 3];
     fn is_grapple(self) -> bool;
     fn is_hammer(self) -> bool;
+    fn hammer_power(self) -> Option<u16>;
     fn is_accessory(self) -> bool;
     fn bag_bonus_slots(self) -> u32;
     fn as_block(self) -> Option<BlockId>;
@@ -348,6 +349,13 @@ impl ItemQueries for ItemId {
         try_content()
             .and_then(|c| c.item(self))
             .is_some_and(|d| d.is_hammer)
+    }
+
+    fn hammer_power(self) -> Option<u16> {
+        try_content()
+            .and_then(|c| c.item(self))
+            .map(|d| d.hammer_power)
+            .filter(|&power| power > 0)
     }
 
     fn is_accessory(self) -> bool {

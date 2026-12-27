@@ -160,6 +160,16 @@ impl ContentModule for BootstrapItems {
             })
             .color([0.68, 0.58, 0.48])
             .register()?;
+        // 原版 `Item.cs` case 7：hammer = 40、damage = 7、useTime = 20。
+        registry
+            .item_entry(ItemId::IRON_HAMMER.0)
+            .key("terraria:iron_hammer")
+            .name("铁锤")
+            .item_file(7)
+            .durability(200)
+            .hammer_power(40)
+            .color([0.68, 0.58, 0.48])
+            .register()?;
         // 原版 `Item.cs` case 6：damage=8、useTime=12、knockBack=4、shoot=940；
         // 与铜短剑一样，原版突刺投射物表现尚未接入。
         registry
@@ -331,7 +341,8 @@ impl ContentModule for BootstrapItems {
             .name("木锤")
             .item_file(ItemId::WOOD_HAMMER.0)
             .durability(100)
-            .hammer()
+            // 原版 `Item.cs` case 196：hammer = 25。
+            .hammer_power(25)
             .color([0.65, 0.5, 0.35])
             .register()?;
         registry
@@ -342,6 +353,16 @@ impl ContentModule for BootstrapItems {
             .mine_power(35)
             .durability(140)
             .weapon(pick_weapon)
+            .color([0.85, 0.55, 0.28])
+            .register()?;
+        // 原版 `Item.cs` case 3505：hammer = 35、damage = 4、useTime = 23。
+        registry
+            .item_entry(ItemId::COPPER_HAMMER.0)
+            .key("terraria:copper_hammer")
+            .name("铜锤")
+            .item_file(3505)
+            .durability(140)
+            .hammer_power(35)
             .color([0.85, 0.55, 0.28])
             .register()?;
         registry

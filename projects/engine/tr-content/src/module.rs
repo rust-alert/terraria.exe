@@ -324,6 +324,7 @@ impl ContentRegistry {
                 bag_bonus_slots: 0,
                 is_grapple: false,
                 is_hammer: false,
+                hammer_power: 0,
                 is_accessory: false,
             },
         }
@@ -411,6 +412,13 @@ impl ItemRegistration<'_> {
 
     pub fn hammer(mut self) -> Self {
         self.def.is_hammer = true;
+        self
+    }
+
+    /// 原版 `Item.hammer` 锤力；登记后自动标记为锤类工具。
+    pub fn hammer_power(mut self, power: u16) -> Self {
+        self.def.is_hammer = true;
+        self.def.hammer_power = power;
         self
     }
 

@@ -180,7 +180,10 @@ impl Player {
     }
 
     pub fn mine_damage(&self) -> u16 {
-        self.selected_item().mine_power().unwrap_or(HAND_DAMAGE)
+        let item = self.selected_item();
+        item.mine_power()
+            .or_else(|| item.hammer_power())
+            .unwrap_or(HAND_DAMAGE)
     }
 
     pub fn can_swing(&self) -> bool {

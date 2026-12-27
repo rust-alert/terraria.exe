@@ -65,6 +65,7 @@ pub fn placeable_item_from_schema(
         bag_bonus_slots: 0,
         is_grapple: false,
         is_hammer: false,
+        hammer_power: 0,
         is_accessory: false,
     }
 }
@@ -87,6 +88,7 @@ pub fn tool_item_from_schema(path: &ContentPath, item: &TerrariaToolItem) -> Ite
         bag_bonus_slots: 0,
         is_grapple: false,
         is_hammer: false,
+        hammer_power: 0,
         is_accessory: false,
     }
 }
@@ -109,6 +111,7 @@ pub fn consumable_item_from_schema(path: &ContentPath, item: &TerrariaConsumable
         bag_bonus_slots: 0,
         is_grapple: false,
         is_hammer: false,
+        hammer_power: 0,
         is_accessory: false,
     }
 }
