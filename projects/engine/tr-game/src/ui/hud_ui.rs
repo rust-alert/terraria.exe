@@ -1,11 +1,15 @@
 //! Playing HUD：组合组件，不直接拼叶子节点下标。
 
-use spark_types::Vec2;
+use spark_types::{Color, Vec2};
 use spark_input::Input;
 use spark_renderer::UiRenderBatch;
-use spark_widget::{Insets, Layout, LayoutSpec, Size, UiFrame, UiRuntime, hud_root};
+use spark_widget::{
+    Insets, LayoutSpec, Size, Style, UiFrame, UiRuntime, WidgetBuilder, WidgetId, hud_root,
+    label_widget, set_absolute_offset, set_font_size, set_foreground, set_text, set_visible,
+};
 
-use crate::render::hud::{HOTBAR_SLOTS, hotbar_geom};
+use crate::render::hud::HOTBAR_SLOTS;
+use tr_content::queries::ItemQueries;
 
 use super::components::{
     BagPanel, BagPanelSnap, BrandToast, HotbarSlot, MapPanel, MapPanelSnap, MinimapChip, ShopPanel,
@@ -13,12 +17,21 @@ use super::components::{
 };
 use super::item_icon::ItemIconSnap;
 
+/// 原版 `FontAssets.MouseText` 用于热栏选中物品名（UI 像素）。
+const ITEM_NAME_FONT: f32 = 20.0;
+/// 原版 `GUIHotbarDrawInner`：选中物品名以 x = 236 居中、y = 0 起笔。
+const ITEM_NAME_CENTER_X: f32 = 236.0;
+/// `hotbarScale` 每 tick 逼近步进（原版 `+= 0.05` / `-= 0.05`）。
+const HOTBAR_SCALE_STEP: f32 = 0.05;
+
 /// Playing 轻量 chrome。
 pub struct PlayingHudUi {
     runtime: UiRuntime,
     brand_toast: BrandToast,
     minimap: MinimapChip,
     hotbar: [HotbarSlot; HOTBAR_SLOTS],
+    hotbar_scale: [f32; HOTBAR_SLOTS],
+    hotbar_name: WidgetId,
     bag: BagPanel,
     shop: ShopPanel,
     map: MapPanel,
@@ -29,6 +42,7 @@ pub struct PlayingHudUi {
 pub struct PlayingHudSnap<'a> {
     pub screen_w: f32,
     pub screen_h: f32,
+    pub dpi_scale: f32,
     pub toast: &'a str,
     pub toast_t: f32,
     pub hotbar_sel: usize,
@@ -51,6 +65,18 @@ impl Default for PlayingHudUi {
     }
 }
 
+fn build_hotbar_name() -> WidgetBuilder {
+    label_widget()
+        .key("hotbar-name")
+        .text("")
+        .style(Style {
+            foreground: Some(Color::rgba(1.0, 1.0, 1.0, 1.0)),
+            font_size: Some(ITEM_NAME_FONT),
+            ..Style::default()
+        })
+        .layout(LayoutSpec::absolute_at(0.0, 0.0))
+}
+
 impl PlayingHudUi {
     pub fn new() -> Self {
         let mut runtime = UiRuntime::new();
@@ -58,13 +84,13 @@ impl PlayingHudUi {
         let mut root = hud_root()
             .key("playing-hud")
             .layout(LayoutSpec {
-                kind: Layout::Absolute,
+                kind: spark_widget::Layout::Absolute,
                 width: Size::Fill,
                 height: Size::Fill,
                 ..LayoutSpec::default()
             })
-            .child(BrandToast::build_brand())
             .child(BrandToast::build_toast())
+            .child(build_hotbar_name())
             .child(MinimapChip::build())
             .child(BagPanel::build())
             .child(ShopPanel::build())
@@ -76,8 +102,12 @@ impl PlayingHudUi {
         }
 
         let hud = runtime.mount_hud(root).expect("mount playing hud");
-        let brand_toast = BrandToast::bind(&runtime.tree, hud).expect("bind brand/toast");
+        let brand_toast = BrandToast::bind(&runtime.tree, hud).expect("bind toast");
         let minimap = MinimapChip::bind(&runtime.tree, hud).expect("bind minimap");
+        let hotbar_name = runtime
+            .tree
+            .child_by_key(hud, "hotbar-name")
+            .expect("bind hotbar name");
         let bag = BagPanel::bind(&runtime.tree, hud).expect("bind bag panel");
         let shop = ShopPanel::bind(&runtime.tree, hud).expect("bind shop panel");
         let map = MapPanel::bind(&runtime.tree, hud).expect("bind map panel");
@@ -96,6 +126,8 @@ impl PlayingHudUi {
             brand_toast,
             minimap,
             hotbar,
+            hotbar_scale: std::array::from_fn(|i| if i == 0 { 1.0 } else { 0.75 }),
+            hotbar_name,
             bag,
             shop,
             map,
@@ -104,6 +136,7 @@ impl PlayingHudUi {
     }
 
     pub fn sync(&mut self, snap: &PlayingHudSnap<'_>) {
+        let k = snap.dpi_scale.max(0.01);
         self.brand_toast.sync(
             &mut self.runtime.tree,
             snap.screen_w,
@@ -114,14 +147,63 @@ impl PlayingHudUi {
         self.minimap
             .sync(&mut self.runtime.tree, snap.biome_clock, snap.coords);
 
-        let (hx, hy, slot_sz, gap, _) = hotbar_geom(snap.screen_w, snap.screen_h);
+        // 原版 `hotbarScale` 逐 tick 逼近 1.0 / 0.75。
+        let sel = snap.hotbar_sel % HOTBAR_SLOTS;
+        for (i, s) in self.hotbar_scale.iter_mut().enumerate() {
+            if i == sel {
+                if *s < 1.0 {
+                    *s = (*s + HOTBAR_SCALE_STEP).min(1.0);
+                }
+            } else if *s > 0.75 {
+                *s = (*s - HOTBAR_SCALE_STEP).max(0.75);
+            }
+        }
+        let mut x = 20.0_f32;
         for i in 0..HOTBAR_SLOTS {
-            let x = hx + i as f32 * (slot_sz + gap);
-            let selected = snap.hotbar_sel % HOTBAR_SLOTS == i;
+            let s = self.hotbar_scale[i];
+            // y = (int)(20 + 22 * (1 - scale))
+            let y = (20.0 + 22.0 * (1.0 - s)) as i32 as f32;
+            let selected = i == sel;
             let item = snap.hotbar_items.get(i).and_then(|s| s.as_ref());
-            self.hotbar[i].sync(&mut self.runtime.tree, x, hy, slot_sz, selected, item);
+            self.hotbar[i].sync(
+                &mut self.runtime.tree,
+                i,
+                x,
+                y,
+                s,
+                k,
+                selected,
+                item,
+            );
+            // num += (int)(InventoryBack.Width() * scale) + 4
+            x += (52.0 * s) as i32 as f32 + 4.0;
         }
 
+        // 选中物品名：顶部居中 x = 236、y = 0。
+        let name: String = snap
+            .hotbar_items
+            .get(sel)
+            .and_then(|s| s.as_ref())
+            .map(|s| s.id.label())
+            .unwrap_or_default();
+        if name.is_empty() {
+            set_visible(&mut self.runtime.tree, self.hotbar_name, false);
+        } else {
+            set_visible(&mut self.runtime.tree, self.hotbar_name, true);
+            set_text(&mut self.runtime.tree, self.hotbar_name, &name);
+            let font_px = ITEM_NAME_FONT * k;
+            set_font_size(&mut self.runtime.tree, self.hotbar_name, Some(font_px));
+            set_foreground(
+                &mut self.runtime.tree,
+                self.hotbar_name,
+                Some(Color::rgba(1.0, 1.0, 1.0, 1.0)),
+            );
+            let w_ui = item_name_width(&name, ITEM_NAME_FONT);
+            let x_ui = ITEM_NAME_CENTER_X - w_ui * 0.5;
+            set_absolute_offset(&mut self.runtime.tree, self.hotbar_name, x_ui * k, 0.0);
+        }
+
+        // 背包面板仍是本地像素布局（尚未移植到原版 UI 坐标），保持物理像素口径。
         match &snap.bag {
             Some(bag) => self.bag.sync(&mut self.runtime.tree, bag),
             None => self.bag.sync(
@@ -190,7 +272,7 @@ impl PlayingHudUi {
         self.runtime.end_frame();
     }
 
-    /// 安装当前帧 HUD 贴图（物品图标 / 心 / 魔力星 / 按钮），与世界层使用的图集句柄保持一致。
+    /// 安装当前帧 HUD 贴图（物品图标 / 资源集 / 按钮），与世界层使用的图集句柄保持一致。
     pub fn install_textures(
         &mut self,
         icons: &crate::icons::IconAtlas,
@@ -205,4 +287,12 @@ impl PlayingHudUi {
     pub fn paint_into(&mut self, batch: &mut UiRenderBatch) {
         self.runtime.paint_into(batch);
     }
+}
+
+/// 物品名宽度估算（CJK 约 1 em，其余约 0.55 em），仅用于原版 `236 - width/2` 居中。
+fn item_name_width(name: &str, font: f32) -> f32 {
+    name.chars()
+        .map(|c| if (c as u32) >= 0x2E80 { 1.0 } else { 0.55 })
+        .sum::<f32>()
+        * font
 }

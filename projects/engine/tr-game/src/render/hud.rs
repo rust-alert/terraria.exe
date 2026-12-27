@@ -1,4 +1,4 @@
-//! HUD：底中快捷栏、右上生命/魔力、统一背包面板。
+//! HUD：左上快捷栏（原版 `GUIHotbarDrawInner`）、右上生命/魔力（`FancyClassic` 资源集）。
 
 
 use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
@@ -56,19 +56,28 @@ fn item_swatch(id: ItemId) -> Color {
     Color::rgb(r, g, b)
 }
 
-pub(crate) fn hotbar_geom(screen_w: f32, screen_h: f32) -> (f32, f32, f32, f32, usize) {
-    // 原版 DrawInventory：左上角 (20, 20)，格背景 52×52、步长 56，缩放 inventoryScale=0.85。
-    let slot = 52.0 * 0.85;
-    let step = 56.0 * 0.85;
-    let gap = step - slot;
-    let n = HOTBAR_SLOTS;
-    let base_x = 20.0;
-    let base_y = 20.0;
-    (base_x, base_y, slot, gap, n)
+/// 原版 `GUIHotbarDrawInner` 热栏槽位：`(x, y, scale)`，单位为 Terraria UI 像素
+/// （乘以 `dpi_scale` 得到物理像素）。
+///
+/// - `hotbarScale`：选中 1.0，其余 0.75；
+/// - `y = (int)(20 + 22 * (1 - scale))`；
+/// - `x` 从 20 起，步进 `(int)(52 * scale) + 4`（52 = `Inventory_Back` 宽度）。
+pub(crate) fn hotbar_slots_ui(selected: usize) -> [(f32, f32, f32); HOTBAR_SLOTS] {
+    let mut out = [(0.0, 0.0, 0.0); HOTBAR_SLOTS];
+    let mut x = 20.0_f32;
+    for (i, slot) in out.iter_mut().enumerate() {
+        let s = if i == selected { 1.0 } else { 0.75 };
+        let y = (20.0 + 22.0 * (1.0 - s)) as i32 as f32;
+        *slot = (x, y, s);
+        x += (52.0 * s) as i32 as f32 + 4.0;
+    }
+    out
 }
 
-fn vitals_rect(screen_w: f32) -> Rect {
-    Rect::new(screen_w - 280.0, 12.0, 264.0, 100.0)
+/// 原版 `FancyClassic` 生命/魔力占据的右上区域（物理像素）。
+fn vitals_rect(screen_w: f32, dpi_scale: f32) -> Rect {
+    let k = dpi_scale.max(0.01);
+    Rect::new(screen_w - 300.0 * k, 6.0 * k, 300.0 * k, 112.0 * k)
 }
 
 pub(crate) fn minimap_chip_rect() -> Rect {
@@ -211,18 +220,6 @@ pub(crate) fn shop_row_rect(screen_w: f32, i: usize) -> Rect {
     )
 }
 
-fn brand_rect(screen_w: f32, screen_h: f32) -> Rect {
-    let (base_x, base_y, slot, gap, n) = hotbar_geom(screen_w, screen_h);
-    let total = n as f32 * slot + (n - 1) as f32 * gap;
-    Rect::new(base_x + total + 12.0, base_y + 12.0, 80.0, 20.0)
-}
-
-/// 品牌字左上角（供 retained HUD 对齐）。
-pub(crate) fn brand_anchor(screen_w: f32, screen_h: f32) -> Vec2 {
-    let r = brand_rect(screen_w, screen_h);
-    Vec2::new(r.x, r.y)
-}
-
 impl TerrariaState {
     pub(crate) fn toggle_map(&mut self) {
         self.play.map_open = !self.play.map_open;
@@ -337,17 +334,21 @@ impl TerrariaState {
             return HudPointer::Chrome;
         }
 
-        let (base_x, base_y, slot, gap, n) = hotbar_geom(self.view.screen_w, self.view.screen_h);
-        for i in 0..n {
-            let x = base_x + i as f32 * (slot + gap);
-            if Rect::new(x - 2.0, base_y - 2.0, slot + 4.0, slot + 4.0).contains(p) {
+        let k = self.view.dpi_scale.max(0.01);
+        let sel = self
+            .play
+            .player
+            .as_ref()
+            .map(|p| p.inv.hotbar_sel)
+            .unwrap_or(0);
+        for (i, (x, y, s)) in hotbar_slots_ui(sel).iter().enumerate() {
+            let slot_px = 52.0 * s * k;
+            if Rect::new(x * k, y * k, slot_px, slot_px).contains(p) {
                 return HudPointer::Hotbar(i);
             }
         }
 
-        if brand_rect(self.view.screen_w, self.view.screen_h).contains(p)
-            || vitals_rect(self.view.screen_w).contains(p)
-        {
+        if vitals_rect(self.view.screen_w, k).contains(p) {
             return HudPointer::Chrome;
         }
 
@@ -726,5 +727,43 @@ impl TerrariaState {
             ),
             Color::rgb(1.0, 0.95, 0.55),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 原版 `GUIHotbarDrawInner`：`hotbarScale` 第一个选中格 1.0，其余向 0.75 逼近；
+    /// `y = (int)(20 + 22 * (1 - scale))`；`x` 从 20 起按 `(int)(52 * scale) + 4` 步进。
+    #[test]
+    fn hotbar_slots_follow_vanilla_offsets() {
+        let slots = hotbar_slots_ui(0);
+        assert_eq!(slots[0], (20.0, 20.0, 1.0));
+        assert_eq!(slots[1], (76.0, 25.0, 0.75));
+        // 选中格 1.0：步进 int(52 * 1) + 4 = 56；其余 0.75：步进 int(39) + 4 = 43。
+        for i in 2..HOTBAR_SLOTS {
+            let expect_x = 76.0 + 43.0 * (i as f32 - 1.0);
+            assert_eq!(slots[i], (expect_x, 25.0, 0.75), "slot {i}");
+        }
+
+        // 选中间格：只有它回到 y=20、scale=1.0，且后面的横坐标整体右移 13。
+        let mid = hotbar_slots_ui(5);
+        assert_eq!(mid[0], (20.0, 25.0, 0.75));
+        for i in 1..5 {
+            assert_eq!(mid[i], (20.0 + 43.0 * i as f32, 25.0, 0.75), "slot {i}");
+        }
+        assert_eq!(mid[5], (20.0 + 43.0 * 5.0, 20.0, 1.0));
+        assert_eq!(mid[6], (20.0 + 43.0 * 5.0 + 56.0, 25.0, 0.75));
+    }
+
+    /// `FancyClassic` 资源集占用 `screenW - 300 .. screenW`、`y = 15`（锚点）+ 行高；
+    /// 物理像素要乘 `dpi_scale`。
+    #[test]
+    fn vitals_rect_is_vanilla_top_right_band() {
+        let r = vitals_rect(1920.0, 1.5);
+        assert_eq!((r.x, r.y, r.w, r.h), (1470.0, 9.0, 450.0, 168.0));
+        let r1 = vitals_rect(1280.0, 1.0);
+        assert_eq!((r1.x, r1.y, r1.w, r1.h), (980.0, 6.0, 300.0, 112.0));
     }
 }

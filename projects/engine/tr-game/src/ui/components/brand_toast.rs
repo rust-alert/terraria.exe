@@ -1,4 +1,4 @@
-//! 品牌字 + Playing toast。
+//! Playing toast（左上角短提示；原版无该 chrome，仅事件提示时短暂出现）。
 
 use spark_types::Color;
 use spark_widget::{
@@ -6,31 +6,12 @@ use spark_widget::{
     set_text, set_visible,
 };
 
-use crate::palette::HUD_TEXT_DIM;
-use crate::render::hud::brand_anchor;
-
-/// 品牌与 toast 句柄（挂在 HUD 根下的两个兄弟节点）。
+/// toast 句柄（挂在 HUD 根下的兄弟节点）。
 pub struct BrandToast {
-    brand: WidgetId,
     toast: WidgetId,
 }
 
 impl BrandToast {
-    pub fn build_brand() -> WidgetBuilder {
-        label_widget()
-            .key("brand")
-            .text("Terraria")
-            .style(Style {
-                foreground: Some(HUD_TEXT_DIM),
-                font_size: Some(14.0),
-                ..Style::default()
-            })
-            .layout(LayoutSpec {
-                kind: spark_widget::Layout::Absolute,
-                ..LayoutSpec::default()
-            })
-    }
-
     pub fn build_toast() -> WidgetBuilder {
         label_widget()
             .key("toast")
@@ -45,7 +26,6 @@ impl BrandToast {
 
     pub fn bind(tree: &WidgetTree, hud_root: WidgetId) -> Option<Self> {
         Some(Self {
-            brand: tree.child_by_key(hud_root, "brand")?,
             toast: tree.child_by_key(hud_root, "toast")?,
         })
     }
@@ -58,9 +38,7 @@ impl BrandToast {
         toast: &str,
         toast_t: f32,
     ) {
-        let _ = brand_anchor(screen_w, screen_h);
-        set_visible(tree, self.brand, false);
-        set_text(tree, self.brand, "");
+        let _ = screen_w;
         let show = toast_t > 0.0 && !toast.is_empty();
         set_visible(tree, self.toast, show);
         set_text(tree, self.toast, if show { toast } else { "" });

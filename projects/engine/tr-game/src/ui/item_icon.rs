@@ -20,6 +20,9 @@ const FULL_UV: Rect = Rect::new(0.0, 0.0, 1.0, 1.0);
 pub struct ItemIconSnap {
     pub id: ItemId,
     pub uv: Rect,
+    /// 贴图原生像素宽高（原版 `DrawItemIcon` 按原生尺寸算缩放）。
+    pub w: f32,
+    pub h: f32,
     pub count: u32,
     /// 耐久比例；`None` 表示不画条。
     pub dur_ratio: Option<f32>,
@@ -27,13 +30,18 @@ pub struct ItemIconSnap {
 
 impl ItemIconSnap {
     pub fn from_stack(atlas: &IconAtlas, stack: &ItemStack) -> Self {
-        let uv = atlas.view(stack.id).map(|v| v.uv).unwrap_or(FULL_UV);
+        let (uv, w, h) = atlas
+            .view(stack.id)
+            .map(|v| (v.uv, v.w, v.h))
+            .unwrap_or((FULL_UV, 32.0, 32.0));
         let dur_ratio = stack.tool_dur_left().map(|(cur, max)| {
             (cur as f32 / max.max(1) as f32).clamp(0.0, 1.0)
         });
         Self {
             id: stack.id,
             uv,
+            w,
+            h,
             count: stack.count,
             dur_ratio,
         }

@@ -277,7 +277,7 @@ mod tests {
 
     #[test]
     fn tree_frames_survive_terrain_stamp() {
-        tr_assets::content_boot::register_play_content();
+        tr_content::register_play_content();
         let mut world = World::generate(7);
         let mut before = 0;
         for x in 0..tr_world::WORLD_W {

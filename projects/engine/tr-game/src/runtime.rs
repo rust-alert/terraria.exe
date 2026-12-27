@@ -96,9 +96,11 @@ fn terraria_update(world: &mut World) {
                 subtitle: s.subtitle.as_str(),
                 rows: &s.rows,
             });
+            let dpi = state.view.dpi_scale.max(0.01);
             hud_ui.sync(&crate::ui::PlayingHudSnap {
                 screen_w: sw,
                 screen_h: sh,
+                dpi_scale: dpi,
                 toast: &toast,
                 toast_t,
                 hotbar_sel,
@@ -108,7 +110,7 @@ fn terraria_update(world: &mut World) {
                 bag: bag_snap,
                 shop: shop_snap,
                 map_open: state.play.map_open,
-                vitals: playing_vitals(&state, sw),
+                vitals: playing_vitals(&state, sw, dpi),
             });
             hud_ui.tick(frame.input, frame.dt, sw, sh, state.view.dpi_scale);
             state.hud_ui = Some(hud_ui);
@@ -414,17 +416,15 @@ fn playing_shop_owned(state: &TerrariaState) -> Option<ShopOwned> {
     Some(ShopOwned { subtitle, rows })
 }
 
-fn playing_vitals(state: &TerrariaState, screen_w: f32) -> Option<crate::ui::VitalsSnap> {
+fn playing_vitals(state: &TerrariaState, screen_w: f32, dpi_scale: f32) -> Option<crate::ui::VitalsSnap> {
     let player = state.play.player.as_ref()?;
-    let coins = player.inv.get(tr_types::ItemId::COPPER_COIN);
     Some(crate::ui::vitals_from_player(
-        &state.render.icon_atlas,
         screen_w,
+        dpi_scale,
         player.hp,
         player.max_hp,
         player.mp,
         player.max_mp,
-        coins,
     ))
 }
 

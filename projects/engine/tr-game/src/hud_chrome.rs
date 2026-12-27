@@ -1,10 +1,9 @@
-//! HUD 铬件：生命心、魔力星、快捷栏底图、选单操作按钮。
-//! 贴图来自 `Content/Images` 与 `Content/Images/UI`。
+//! HUD 铬件：默认生命/魔力资源集（`FancyClassic`）、快捷栏槽底、选单操作按钮。
+//! 贴图来自 `Content/Images`、`Content/Images/UI` 与 `Content/Images/UI/PlayerResourceSets/FancyClassic`。
 
 use std::path::Path;
 
-use spark_types::{Color, Rect};
-use spark_renderer::{DrawList, HudCanvas, TextureId};
+use spark_renderer::{DrawList, TextureId};
 
 use tr_assets::xnb::decode_texture_file;
 
@@ -13,6 +12,84 @@ struct Tex {
     id: TextureId,
     w: u32,
     h: u32,
+}
+
+/// 原版默认资源集 `PlayerResourcesSet = "New"`（`FancyClassicPlayerResourcesDisplaySet`）
+/// 与快捷栏 context 13 用到的全部贴图。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FancyTex {
+    HeartLeft,
+    HeartMiddle,
+    HeartRight,
+    HeartRightFancy,
+    HeartFill,
+    HeartFillB,
+    HeartSingleFancy,
+    StarA,
+    StarB,
+    StarC,
+    StarSingle,
+    StarFill,
+    /// `Inventory_Back.xnb`：未选中热栏槽（context 13，亮度 200）。
+    InvBack,
+    /// `Inventory_Back14.xnb`：当前选中热栏槽（context 13，亮度 255）。
+    InvBack14,
+}
+
+impl FancyTex {
+    pub const ALL: [FancyTex; 14] = [
+        FancyTex::HeartLeft,
+        FancyTex::HeartMiddle,
+        FancyTex::HeartRight,
+        FancyTex::HeartRightFancy,
+        FancyTex::HeartFill,
+        FancyTex::HeartFillB,
+        FancyTex::HeartSingleFancy,
+        FancyTex::StarA,
+        FancyTex::StarB,
+        FancyTex::StarC,
+        FancyTex::StarSingle,
+        FancyTex::StarFill,
+        FancyTex::InvBack,
+        FancyTex::InvBack14,
+    ];
+
+    /// 原生贴图在 UI 空间里的像素尺寸（来自 XNB 实测，布局步进直接用它）。
+    pub fn size(self) -> (f32, f32) {
+        match self {
+            FancyTex::HeartLeft => (28.0, 30.0),
+            FancyTex::HeartMiddle => (24.0, 30.0),
+            FancyTex::HeartRight => (26.0, 30.0),
+            FancyTex::HeartRightFancy => (36.0, 38.0),
+            FancyTex::HeartFill | FancyTex::HeartFillB => (22.0, 22.0),
+            FancyTex::HeartSingleFancy => (36.0, 38.0),
+            FancyTex::StarA => (30.0, 26.0),
+            FancyTex::StarB => (30.0, 22.0),
+            FancyTex::StarC => (30.0, 28.0),
+            FancyTex::StarSingle => (30.0, 32.0),
+            FancyTex::StarFill => (22.0, 24.0),
+            FancyTex::InvBack | FancyTex::InvBack14 => (52.0, 52.0),
+        }
+    }
+
+    fn rel_path(self) -> &'static str {
+        match self {
+            FancyTex::HeartLeft => "UI/PlayerResourceSets/FancyClassic/Heart_Left.xnb",
+            FancyTex::HeartMiddle => "UI/PlayerResourceSets/FancyClassic/Heart_Middle.xnb",
+            FancyTex::HeartRight => "UI/PlayerResourceSets/FancyClassic/Heart_Right.xnb",
+            FancyTex::HeartRightFancy => "UI/PlayerResourceSets/FancyClassic/Heart_Right_Fancy.xnb",
+            FancyTex::HeartFill => "UI/PlayerResourceSets/FancyClassic/Heart_Fill.xnb",
+            FancyTex::HeartFillB => "UI/PlayerResourceSets/FancyClassic/Heart_Fill_B.xnb",
+            FancyTex::HeartSingleFancy => "UI/PlayerResourceSets/FancyClassic/Heart_Single_Fancy.xnb",
+            FancyTex::StarA => "UI/PlayerResourceSets/FancyClassic/Star_A.xnb",
+            FancyTex::StarB => "UI/PlayerResourceSets/FancyClassic/Star_B.xnb",
+            FancyTex::StarC => "UI/PlayerResourceSets/FancyClassic/Star_C.xnb",
+            FancyTex::StarSingle => "UI/PlayerResourceSets/FancyClassic/Star_Single.xnb",
+            FancyTex::StarFill => "UI/PlayerResourceSets/FancyClassic/Star_Fill.xnb",
+            FancyTex::InvBack => "Inventory_Back.xnb",
+            FancyTex::InvBack14 => "Inventory_Back14.xnb",
+        }
+    }
 }
 
 /// 已上传的 HUD 铬件纹理。
@@ -24,6 +101,7 @@ pub struct HudChrome {
     heart: Option<TextureId>,
     mana: Option<TextureId>,
     inv_back: Option<TextureId>,
+    fancy: [Option<Tex>; FancyTex::ALL.len()],
     btn_play: Option<Tex>,
     btn_delete: Option<Tex>,
     btn_fav_active: Option<Tex>,
@@ -45,10 +123,8 @@ impl HudChrome {
         }
         self.ready = true;
         self.white = draw.create_texture(4, 4, vec![255u8; 4 * 4 * 4]).ok();
-        let images_ui = assets
-            .install_root
-            .as_ref()
-            .map(|r| r.join("Content").join("Images").join("UI"));
+        let images = assets.install_root.as_ref().map(|r| r.join("Content").join("Images"));
+        let images_ui = images.as_ref().map(|p| p.join("UI"));
         self.world_crimson = upload_named(
             draw,
             images_ui.as_ref().map(|p| p.join("IconCrimson.xnb")).as_deref(),
@@ -59,7 +135,14 @@ impl HudChrome {
         );
         self.heart = upload_named(draw, assets.hud_heart.as_deref()).map(|t| t.id);
         self.mana = upload_named(draw, assets.hud_mana.as_deref()).map(|t| t.id);
-        self.inv_back = upload_named(draw, assets.hud_inv_back.as_deref()).map(|t| t.id);
+        for (i, kind) in FancyTex::ALL.iter().copied().enumerate() {
+            let path = images.as_ref().map(|p| p.join(kind.rel_path()));
+            self.fancy[i] = upload_named(draw, path.as_deref());
+        }
+        self.inv_back = self
+            .fancy(FancyTex::InvBack)
+            .map(|(tex, _, _)| tex)
+            .or_else(|| upload_named(draw, assets.hud_inv_back.as_deref()).map(|t| t.id));
         self.btn_play = upload_named(draw, assets.ui_btn_play.as_deref());
         self.btn_delete = upload_named(draw, assets.ui_btn_delete.as_deref());
         self.btn_fav_active = upload_named(draw, assets.ui_btn_fav_active.as_deref());
@@ -67,10 +150,12 @@ impl HudChrome {
         self.btn_cloud_active = upload_named(draw, assets.ui_btn_cloud_active.as_deref());
         self.btn_cloud_inactive = upload_named(draw, assets.ui_btn_cloud_inactive.as_deref());
         self.btn_rename = upload_named(draw, assets.ui_btn_rename.as_deref());
+        let fancy_loaded = self.fancy.iter().filter(|t| t.is_some()).count();
         tracing::info!(
             heart = self.heart.is_some(),
             mana = self.mana.is_some(),
             inv_back = self.inv_back.is_some(),
+            fancy_loaded,
             btn_play = self.btn_play.is_some(),
             btn_delete = self.btn_delete.is_some(),
             "HUD 铬件已上传"
@@ -92,12 +177,12 @@ impl HudChrome {
         Some((t.id, t.w as f32, t.h as f32))
     }
 
-    /// 生命心纹理（若已上传）。
+    /// 生命心纹理（选角页卡片用）。
     pub fn heart_tex(&self) -> Option<TextureId> {
         self.heart
     }
 
-    /// 魔力星纹理（若已上传）。
+    /// 魔力星纹理（选角页卡片用）。
     pub fn mana_tex(&self) -> Option<TextureId> {
         self.mana
     }
@@ -105,6 +190,12 @@ impl HudChrome {
     /// 背包槽底图（若已上传）。
     pub fn inv_back_tex(&self) -> Option<TextureId> {
         self.inv_back
+    }
+
+    /// 原版 `FancyClassic` 资源集 / 热栏槽底贴图。
+    pub fn fancy(&self, kind: FancyTex) -> Option<(TextureId, f32, f32)> {
+        let t = self.fancy[kind as usize]?;
+        Some((t.id, t.w as f32, t.h as f32))
     }
 
     /// 选单播放按钮。
@@ -141,100 +232,6 @@ impl HudChrome {
     pub fn btn_rename(&self) -> Option<(TextureId, f32, f32)> {
         self.btn_rename.map(|t| (t.id, t.w as f32, t.h as f32))
     }
-
-    /// 绘制一颗生命心。`fill` ∈ [0,1]：按水平裁切表现半心。
-    pub fn paint_heart(&self, canvas: &mut impl HudCanvas, x: f32, y: f32, size: f32, fill: f32) {
-        let dest = Rect::new(x, y, size, size);
-        if let Some(tex) = self.heart {
-            // 空心底：略暗。
-            canvas.tex_rect(
-                tex,
-                dest,
-                Rect::new(0.0, 0.0, 1.0, 1.0),
-                Color::rgba(0.35, 0.12, 0.14, 0.85),
-            );
-            let f = fill.clamp(0.0, 1.0);
-            if f > 0.02 {
-                canvas.tex_rect(
-                    tex,
-                    Rect::new(x, y, size * f, size),
-                    Rect::new(0.0, 0.0, f, 1.0),
-                    Color::rgba(1.0, 1.0, 1.0, 1.0),
-                );
-            }
-        } else {
-            paint_heart_fallback(canvas, x, y, fill);
-        }
-    }
-
-    /// 绘制一颗魔力星。
-    pub fn paint_mana(&self, canvas: &mut impl HudCanvas, x: f32, y: f32, size: f32, fill: f32) {
-        let dest = Rect::new(x, y, size, size);
-        if let Some(tex) = self.mana {
-            canvas.tex_rect(
-                tex,
-                dest,
-                Rect::new(0.0, 0.0, 1.0, 1.0),
-                Color::rgba(0.2, 0.25, 0.45, 0.8),
-            );
-            let f = fill.clamp(0.0, 1.0);
-            if f > 0.02 {
-                let a = 0.35 + 0.65 * f;
-                canvas.tex_rect(
-                    tex,
-                    dest,
-                    Rect::new(0.0, 0.0, 1.0, 1.0),
-                    Color::rgba(1.0, 1.0, 1.0, a),
-                );
-            }
-        } else {
-            paint_star_fallback(canvas, x, y, fill);
-        }
-    }
-
-    /// 快捷栏槽底图。无色块描边表示选中。
-    pub fn paint_slot(&self, canvas: &mut impl HudCanvas, x: f32, y: f32, size: f32, selected: bool) {
-        if let Some(tex) = self.inv_back {
-            let tint = if selected {
-                Color::rgba(1.0, 1.0, 0.85, 1.0)
-            } else {
-                Color::rgba(0.85, 0.88, 0.95, 0.92)
-            };
-            canvas.tex_rect(
-                tex,
-                Rect::new(x, y, size, size),
-                Rect::new(0.0, 0.0, 1.0, 1.0),
-                tint,
-            );
-            if selected {
-                canvas.fill_rect(
-                    Rect::new(x - 2.0, y - 2.0, size + 4.0, 2.0),
-                    Color::rgba(1.0, 0.92, 0.35, 0.95),
-                );
-                canvas.fill_rect(
-                    Rect::new(x - 2.0, y + size, size + 4.0, 2.0),
-                    Color::rgba(1.0, 0.92, 0.35, 0.95),
-                );
-            }
-        } else {
-            canvas.fill_rect(
-                Rect::new(x - 2.0, y - 2.0, size + 4.0, size + 4.0),
-                if selected {
-                    crate::palette::HUD_HOTBAR_RING
-                } else {
-                    crate::palette::HUD_HOTBAR_RING_IDLE
-                },
-            );
-            canvas.fill_rect(
-                Rect::new(x, y, size, size),
-                if selected {
-                    crate::palette::HUD_HOTBAR_SELECTED
-                } else {
-                    crate::palette::HUD_HOTBAR_IDLE
-                },
-            );
-        }
-    }
 }
 
 fn upload_named(draw: &mut DrawList, path: Option<&Path>) -> Option<Tex> {
@@ -259,51 +256,50 @@ fn upload_named(draw: &mut DrawList, path: Option<&Path>) -> Option<Tex> {
     }
 }
 
-fn paint_heart_fallback(canvas: &mut impl HudCanvas, x: f32, y: f32, fill: f32) {
-    let empty = Color::rgba(0.25, 0.08, 0.10, 0.85);
-    let full = Color::rgb(0.92, 0.18, 0.28);
-    canvas.fill_rect(Rect::new(x + 4.0, y + 2.0, 6.0, 6.0), empty);
-    canvas.fill_rect(Rect::new(x + 12.0, y + 2.0, 6.0, 6.0), empty);
-    canvas.fill_rect(Rect::new(x + 2.0, y + 6.0, 18.0, 10.0), empty);
-    canvas.fill_rect(Rect::new(x + 6.0, y + 14.0, 10.0, 6.0), empty);
-    if fill > 0.02 {
-        let c = if fill >= 0.99 {
-            full
-        } else {
-            Color::rgba(full.r, full.g, full.b, 0.35 + 0.65 * fill)
-        };
-        let w = 18.0 * fill.clamp(0.0, 1.0);
-        canvas.fill_rect(Rect::new(x + 2.0, y + 6.0, w, 10.0), c);
-        if fill > 0.45 {
-            canvas.fill_rect(Rect::new(x + 4.0, y + 2.0, 6.0, 6.0), c);
-        }
-        if fill > 0.7 {
-            canvas.fill_rect(Rect::new(x + 12.0, y + 2.0, 6.0, 6.0), c);
-        }
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-fn fill_disc(canvas: &mut impl HudCanvas, cx: f32, cy: f32, radius: f32, color: Color) {
-    let r = radius.max(1.0);
-    let y0 = (cy - r).floor() as i32;
-    let y1 = (cy + r).ceil() as i32;
-    for y in y0..=y1 {
-        let dy = y as f32 + 0.5 - cy;
-        let inner = r * r - dy * dy;
-        if inner <= 0.0 {
-            continue;
+    /// 资源集贴图在安装目录里位于 `Content/Images/UI/PlayerResourceSets/FancyClassic/`，
+    /// 槽底贴图位于 `Content/Images/`；`rel_path` 相对 `Content/Images`。
+    #[test]
+    fn rel_paths_match_install_layout() {
+        use FancyTex::*;
+        for kind in FancyTex::ALL {
+            let rel = kind.rel_path();
+            match kind {
+                InvBack | InvBack14 => {
+                    assert!(!rel.contains('/'), "{kind:?} 应在 Content/Images 根下: {rel}");
+                    assert!(rel.starts_with("Inventory_Back"));
+                }
+                _ => assert!(
+                    rel.starts_with("UI/PlayerResourceSets/FancyClassic/"),
+                    "{kind:?} 相对 Content/Images 的路径缺少 UI 前缀: {rel}"
+                ),
+            }
+            assert!(rel.ends_with(".xnb"), "{kind:?}: {rel}");
         }
-        let half = inner.sqrt();
-        canvas.fill_rect(Rect::new(cx - half, y as f32, half * 2.0, 1.0), color);
+        assert_eq!(InvBack.rel_path(), "Inventory_Back.xnb");
+        assert_eq!(InvBack14.rel_path(), "Inventory_Back14.xnb");
+        assert_eq!(HeartLeft.rel_path(), "UI/PlayerResourceSets/FancyClassic/Heart_Left.xnb");
     }
-}
 
-fn paint_star_fallback(canvas: &mut impl HudCanvas, x: f32, y: f32, fill: f32) {
-    let empty = Color::rgba(0.12, 0.16, 0.35, 0.8);
-    let full = Color::rgb(0.45, 0.65, 1.0);
-    fill_disc(canvas, x + 10.0, y + 10.0, 9.0, empty);
-    if fill > 0.02 {
-        let r = 3.0 + 6.0 * fill.clamp(0.0, 1.0);
-        fill_disc(canvas, x + 10.0, y + 10.0, r, full);
+    /// 布局步进依赖这些原生尺寸（来自 XNB 实测）。
+    #[test]
+    fn sizes_match_xnb_dimensions() {
+        assert_eq!(FancyTex::InvBack.size(), (52.0, 52.0));
+        assert_eq!(FancyTex::InvBack14.size(), (52.0, 52.0));
+        assert_eq!(FancyTex::HeartLeft.size(), (28.0, 30.0));
+        assert_eq!(FancyTex::HeartMiddle.size(), (24.0, 30.0));
+        assert_eq!(FancyTex::HeartRight.size(), (26.0, 30.0));
+        assert_eq!(FancyTex::HeartRightFancy.size(), (36.0, 38.0));
+        assert_eq!(FancyTex::HeartSingleFancy.size(), (36.0, 38.0));
+        assert_eq!(FancyTex::HeartFill.size(), (22.0, 22.0));
+        assert_eq!(FancyTex::HeartFillB.size(), (22.0, 22.0));
+        assert_eq!(FancyTex::StarA.size(), (30.0, 26.0));
+        assert_eq!(FancyTex::StarB.size(), (30.0, 22.0));
+        assert_eq!(FancyTex::StarC.size(), (30.0, 28.0));
+        assert_eq!(FancyTex::StarSingle.size(), (30.0, 32.0));
+        assert_eq!(FancyTex::StarFill.size(), (22.0, 24.0));
     }
 }

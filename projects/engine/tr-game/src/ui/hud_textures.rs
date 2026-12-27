@@ -8,7 +8,7 @@ use spark_renderer::TextureId;
 use spark_widget::{ResolvedTexture, UiTextureResolver};
 use tr_types::ItemId;
 
-use crate::hud_chrome::HudChrome;
+use crate::hud_chrome::{FancyTex, HudChrome};
 use crate::icons::IconAtlas;
 
 /// 物品图标。
@@ -16,14 +16,19 @@ pub fn asset_item(id: ItemId) -> AssetId {
     AssetId(id.0.saturating_add(1))
 }
 
+/// 原版 `FancyClassic` 资源集 / 热栏槽底贴图。
+pub fn asset_fancy(kind: FancyTex) -> AssetId {
+    AssetId(0x1000_0020 + kind as u32)
+}
+
 /// 纯白 4x4 纹理（tint 后做菜单/卡片底板，走 `tex_quads` 不被背景大图盖住）。
 pub fn asset_white() -> AssetId {
     AssetId(0x1000_0006)
 }
 
-/// 快捷栏槽底图 `Inventory_Back.xnb`。
+/// 快捷栏槽底图 `Inventory_Back.xnb`（未选中态 / 背包槽）。
 pub fn asset_inv_back() -> AssetId {
-    AssetId(0x1000_0017)
+    asset_fancy(FancyTex::InvBack)
 }
 
 /// 世界预览图标（`IconCrimson` / `IconCorruption`）。
@@ -123,8 +128,10 @@ impl HudTextureResolver {
         if let Some(tex) = chrome.white_tex() {
             self.insert(asset_white(), tex, Vec2::new(4.0, 4.0));
         }
-        if let Some(tex) = chrome.inv_back_tex() {
-            self.insert(asset_inv_back(), tex, Vec2::new(44.2, 44.2));
+        for kind in FancyTex::ALL {
+            if let Some((tex, w, h)) = chrome.fancy(kind) {
+                self.insert(asset_fancy(kind), tex, Vec2::new(w, h));
+            }
         }
         if let Some((tex, w, h)) = chrome.world_icon_tex(true) {
             self.insert(asset_world_icon(true), tex, Vec2::new(w, h));
