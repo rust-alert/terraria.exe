@@ -1,6 +1,6 @@
 //! 战斗飘字与短时粒子特效。
 
-use spark_types::{Color, Rect};
+use spark_types::Color;
 use spark_renderer::DrawList;
 
 #[derive(Debug, Clone)]
@@ -149,19 +149,3 @@ pub fn tick_dust(list: &mut Vec<DustParticle>, dt: f32) {
     list.retain(|p| p.ttl > 0.0);
 }
 
-pub fn draw_dust(list: &[DustParticle], draw: &mut DrawList, cam_x: f32, cam_y: f32) {
-    for p in list {
-        let t = (p.ttl / p.max_ttl).clamp(0.0, 1.0);
-        let a = t * 0.55;
-        let sx = p.x - cam_x;
-        let sy = p.y - cam_y;
-        let c = match p.tint {
-            1 => Color::rgba(0.72, 0.48, 0.28, a),
-            2 => Color::rgba(0.72, 0.32, 0.92, a * 1.15),
-            3 => Color::rgba(0.28, 0.62, 0.22, a * 1.05),
-            _ => Color::rgba(0.42, 0.38, 0.32, a),
-        };
-        let s = p.size * (0.65 + 0.35 * t);
-        draw.fill_rect(Rect::new(sx - s * 0.5, sy - s * 0.5, s, s), c);
-    }
-}

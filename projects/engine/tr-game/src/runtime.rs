@@ -193,6 +193,10 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
                     .ensure_for(draw, &state.content_assets, &p.appearance);
             }
             state.render.npc_atlas.ensure(draw, &state.content_assets);
+            state
+                .render
+                .dust_atlas
+                .ensure(draw, &state.content_assets);
             if let Some(root) = state.content_assets.install_root.as_ref() {
                 state.audio.sfx.ensure(root);
             }
@@ -245,6 +249,10 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
                     .ensure_for(draw, &state.content_assets, &p.appearance);
             }
             state.render.npc_atlas.ensure(draw, &state.content_assets);
+            state
+                .render
+                .dust_atlas
+                .ensure(draw, &state.content_assets);
             if let Some(root) = state.content_assets.install_root.as_ref() {
                 state.audio.sfx.ensure(root);
             }

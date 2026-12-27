@@ -154,6 +154,7 @@ pub struct RenderKit {
     pub tree_atlas: TreeAtlas,
     pub player_atlas: PlayerAtlas,
     pub npc_atlas: NpcAtlas,
+    pub dust_atlas: crate::render::dust::DustAtlas,
     pub proof_gpu: ProofGpu,
 }
 
@@ -168,6 +169,7 @@ impl Default for RenderKit {
             tree_atlas: TreeAtlas::new(),
             player_atlas: PlayerAtlas::new(),
             npc_atlas: NpcAtlas::new(),
+            dust_atlas: crate::render::dust::DustAtlas::default(),
             proof_gpu: ProofGpu::new(),
         }
     }

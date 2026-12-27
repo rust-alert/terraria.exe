@@ -268,7 +268,12 @@ impl TerrariaState {
         }
         crate::weapon::draw_projectiles(&self.play.projectiles, draw, self.camera.x, self.camera.y);
         crate::fx::draw_floaters(&self.play.damage_fx, draw, self.camera.x, self.camera.y);
-        crate::fx::draw_dust(&self.play.dust_fx, draw, self.camera.x, self.camera.y);
+        self.render.dust_atlas.draw_dust(
+            draw,
+            &self.play.dust_fx,
+            self.camera.x,
+            self.camera.y,
+        );
     }
 
     /// 液体帧推进：对应原版 `LiquidRenderer.Update`，16 帧循环。

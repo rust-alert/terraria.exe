@@ -2,6 +2,8 @@
 //!
 //! Spark 负责怎么画。这里只决定画什么。
 
+/// 尘粒贴图。
+pub(crate) mod dust;
 /// 游戏内 HUD。
 pub(crate) mod hud;
 /// 标题与选单屏幕。
