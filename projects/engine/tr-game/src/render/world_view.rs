@@ -250,7 +250,12 @@ impl TerrariaState {
         crate::postprocess::paint_hurt_flash(draw, sw, sh, hurt_t);
     }
 
-    /// 液体后层：格内水体，不含水面高光。
+    /// 液体帧推进：对应原版 `LiquidRenderer.Update`，16 帧循环。
+    fn liquid_anim_frame(&self) -> u32 {
+        ((self.play.day_t * 6.0).floor() as i64).rem_euclid(16) as u32
+    }
+
+    /// 液体后层：原版 `Misc/water_0.xnb` / `water_1.xnb` 16×16 真贴图格。
     fn draw_water_body(
         &self,
         draw: &mut DrawList,
@@ -266,24 +271,17 @@ impl TerrariaState {
         let tile_px = screen_len(TILE);
         let h = tile_px * fill;
         let top = sy + tile_px - h;
-        let deep = lv.is_source() || lv.is_falling();
-        let base_a = if deep { 0.58 } else { 0.45 };
-        let body = shade(
-            Color::rgba(
-                crate::palette::WATER.base.r,
-                crate::palette::WATER.base.g,
-                crate::palette::WATER.base.b,
-                base_a,
-            ),
-            light.max_with(0.35),
-        );
-        draw.fill_rect(Rect::new(sx, top, tile_px, h), body);
-        if world.get(tx, ty - 1) == BlockId::WATER {
-            draw.fill_rect(
-                Rect::new(sx, sy, tile_px, tile_px),
-                shade(crate::palette::WATER.shade, light.max_with(0.3)),
-            );
-        }
+        let surface = fill < 0.999 || world.get(tx, ty - 1) != BlockId::WATER;
+        let Some(view) = self
+            .render
+            .tile_atlas
+            .liquid_frame(false, surface, self.liquid_anim_frame())
+        else {
+            return;
+        };
+        // 原版 LiquidRenderer.DEFAULT_OPACITY[0] = 0.6f
+        let body = shade(Color::rgba(1.0, 1.0, 1.0, 0.6), light);
+        draw.tex_rect(view.tex, Rect::new(sx, top, tile_px, h), view.uv, body);
     }
 
     fn draw_lava_body(
@@ -296,16 +294,25 @@ impl TerrariaState {
         sy: f32,
         _light: LightSample,
     ) {
-        // 岩浆自发光：不乘环境暗光，保持熔岩亮橙色。
+        // 原版 LiquidRenderer.DEFAULT_OPACITY[1] = 0.95f，岩浆自发光不乘环境暗光。
         let lv = world.fluid_level(tx, ty);
         let fill = lv.fill_ratio().clamp(0.12, 1.0);
         let tile_px = screen_len(TILE);
         let h = tile_px * fill;
         let top = sy + tile_px - h;
-        let hot = (self.play.day_t * 3.0 + tx as f32 * 0.6 + ty as f32 * 0.4).sin() * 0.03;
-        draw.fill_rect(
-            Rect::new(sx, top, tile_px + 1.0, h + 1.0),
-            Color::rgba(0.96 + hot, 0.38 + hot, 0.07, 0.96),
+        let surface = fill < 0.999 || world.get(tx, ty - 1) != BlockId::LAVA;
+        let Some(view) = self
+            .render
+            .tile_atlas
+            .liquid_frame(true, surface, self.liquid_anim_frame())
+        else {
+            return;
+        };
+        draw.tex_rect(
+            view.tex,
+            Rect::new(sx, top, tile_px, h),
+            view.uv,
+            Color::rgba(1.0, 1.0, 1.0, 0.95),
         );
     }
 

@@ -40,6 +40,8 @@ pub struct TileAtlas {
     walls: HashMap<u8, TextureId>,
     white: Option<TextureId>,
     crack_sheet: Option<SheetMeta>,
+    liquid_water: Option<SheetMeta>,
+    liquid_lava: Option<SheetMeta>,
     ready: bool,
 }
 
@@ -52,6 +54,8 @@ impl TileAtlas {
             walls: HashMap::new(),
             white: None,
             crack_sheet: None,
+            liquid_water: None,
+            liquid_lava: None,
             ready: false,
         }
     }
@@ -78,6 +82,8 @@ impl TileAtlas {
         }
 
         self.crack_sheet = self.load_crack_sheet(draw, assets);
+        self.liquid_water = self.load_liquid_sheet(draw, assets, "water_0.xnb");
+        self.liquid_lava = self.load_liquid_sheet(draw, assets, "water_1.xnb");
         self.white = upload_rgba(
             draw,
             4,
@@ -115,6 +121,42 @@ impl TileAtlas {
             h,
             default_uv: FULL_UV,
         })
+    }
+
+    /// 原版现代液体渲染器纹理：`Content/Images/Misc/water_0.xnb`（水）与 `water_1.xnb`（岩浆）。
+    fn load_liquid_sheet(
+        &self,
+        draw: &mut DrawList,
+        assets: &tr_assets::content_boot::ContentAssets,
+        file: &str,
+    ) -> Option<SheetMeta> {
+        let dir = assets
+            .hud_inv_back
+            .as_ref()
+            .and_then(|p| p.parent().map(Path::to_path_buf))
+            .or_else(|| assets.tile_sheets.values().next().and_then(|p| p.parent().map(Path::to_path_buf)))?;
+        let path = dir.join("Misc").join(file);
+        let tex = tr_assets::xnb::decode_texture_file(&path).ok()?;
+        let w = tex.width;
+        let h = tex.height;
+        let gpu = upload_rgba(draw, w, h, tex.rgba)?;
+        Some(SheetMeta {
+            tex: gpu,
+            w,
+            h,
+            default_uv: FULL_UV,
+        })
+    }
+
+    /// 原版 `LiquidRenderer.DrawNormalLiquids` 的 16×16 源格：
+    /// 表面液体用 `y=1280`，普通液体用 `animationFrame * 80`（0..15 共 16 帧）。
+    pub fn liquid_frame(&self, lava: bool, surface: bool, anim: u32) -> Option<TileView> {
+        let meta = if lava {
+            self.liquid_lava.as_ref()?
+        } else {
+            self.liquid_water.as_ref()?
+        };
+        liquid_frame_uv(meta.w, meta.h, surface, anim).map(|uv| TileView { tex: meta.tex, uv })
     }
 
     /// 视口内出现的方块 / 墙：缺图集则立刻 decode 一张，禁止一次挂全 Content。
@@ -331,6 +373,26 @@ impl TileAtlas {
     }
 }
 
+fn liquid_frame_uv(sheet_w: u32, sheet_h: u32, surface: bool, anim: u32) -> Option<Rect> {
+    if sheet_w < 16 || sheet_h < 16 {
+        return None;
+    }
+    let y = if surface {
+        1280u32
+    } else {
+        (anim % 16) * 80
+    };
+    if y + 16 > sheet_h {
+        return None;
+    }
+    Some(Rect::new(
+        0.0,
+        y as f32 / sheet_h as f32,
+        16.0 / sheet_w as f32,
+        16.0 / sheet_h as f32,
+    ))
+}
+
 fn block_file_key(id: BlockId) -> u32 {
     if id == BlockId::AIR {
         return u32::MAX;
@@ -348,6 +410,33 @@ fn upload_rgba(draw: &mut DrawList, w: u32, h: u32, rgba: Vec<u8>) -> Option<Tex
             tracing::warn!(?e, "瓦片纹理上传失败");
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod liquid_frame_tests {
+    use super::liquid_frame_uv;
+
+    #[test]
+    fn body_frame_uses_vanilla_80px_animation_stride() {
+        let uv = liquid_frame_uv(48, 1360, false, 3).expect("body frame");
+        assert!((uv.x - 0.0).abs() < f32::EPSILON);
+        assert!((uv.y - 240.0 / 1360.0).abs() < 1e-6);
+        assert!((uv.w - 16.0 / 48.0).abs() < 1e-6);
+        assert!((uv.h - 16.0 / 1360.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn surface_frame_uses_vanilla_1280_row() {
+        let uv = liquid_frame_uv(48, 1360, true, 9).expect("surface frame");
+        assert!((uv.y - 1280.0 / 1360.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn short_sheet_rejects_out_of_range_frames() {
+        assert!(liquid_frame_uv(48, 1024, true, 0).is_none());
+        assert!(liquid_frame_uv(16, 1200, false, 15).is_none());
+        assert!(liquid_frame_uv(8, 1360, false, 0).is_none());
     }
 }
 
