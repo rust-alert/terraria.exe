@@ -294,24 +294,23 @@ impl TitleChrome {
     pub fn paint_backdrop(&self, canvas: &mut impl HudCanvas, sw: f32, sh: f32, t: f32) {
         self.paint_sky_layer(canvas, sw, sh);
         self.paint_clouds(canvas, sw, sh, t);
-        self.paint_moon(canvas, sw, sh, t);
+        self.paint_moon(canvas, sw, sh);
         self.paint_mountain_layer(canvas, sw, sh, t);
         self.paint_forest_layer(canvas, sw, sh, t);
         self.paint_foreground_trees(canvas, sw, sh);
     }
 
     fn paint_sky_layer(&self, canvas: &mut impl HudCanvas, sw: f32, sh: f32) {
-        if let Some(sky) = self.sky {
-            // Background_0：竖向色带，横拉铺满；自上而下采样。
-            canvas.tex_rect(
-                sky.id,
-                Rect::new(0.0, 0.0, sw, sh),
-                Rect::new(0.0, 0.0, 1.0, 1.0),
-                Color::rgba(1.0, 1.0, 1.0, 1.0),
-            );
-        } else {
-            paint_night_sky_gradient(canvas, sw, sh);
-        }
+        let Some(sky) = self.sky else {
+            return;
+        };
+        // Background_0：原版天空色带，横拉铺满；自上而下采样。
+        canvas.tex_rect(
+            sky.id,
+            Rect::new(0.0, 0.0, sw, sh),
+            Rect::new(0.0, 0.0, 1.0, 1.0),
+            Color::rgba(1.0, 1.0, 1.0, 1.0),
+        );
     }
 
     fn paint_mountain_layer(&self, canvas: &mut impl HudCanvas, sw: f32, sh: f32, t: f32) {
@@ -406,12 +405,11 @@ impl TitleChrome {
         }
     }
 
-    fn paint_moon(&self, canvas: &mut impl HudCanvas, sw: f32, sh: f32, t: f32) {
+    fn paint_moon(&self, canvas: &mut impl HudCanvas, sw: f32, sh: f32) {
         let body_x = sw * 0.82;
         let body_y = sh * 0.14;
         let body_s = (sh * 0.09).clamp(36.0, 64.0);
-        let pulse = 0.98 + 0.02 * (t * 0.5).sin();
-        let dest = Rect::new(body_x, body_y, body_s * pulse, body_s * pulse);
+        let dest = Rect::new(body_x, body_y, body_s, body_s);
         if let Some(moon) = self.moon {
             let frame = moon.w.max(1);
             let frames = (moon.h / frame).max(1);
@@ -588,19 +586,6 @@ fn paint_cover_bottom(
     }
 }
 
-fn paint_night_sky_gradient(canvas: &mut impl HudCanvas, sw: f32, sh: f32) {
-    // 夜空：上深蓝 → 下略亮青，替代旧暮色品红。
-    let bands = 32;
-    for i in 0..bands {
-        let t = i as f32 / (bands - 1) as f32;
-        let y0 = sh * t;
-        let y1 = sh * ((i + 1) as f32 / bands as f32);
-        let r = 0.04 + 0.06 * t;
-        let g = 0.05 + 0.10 * t;
-        let b = 0.14 + 0.18 * t;
-        canvas.fill_rect(Rect::new(0.0, y0, sw, (y1 - y0).max(1.0)), Color::rgb(r, g, b));
-    }
-}
 
 fn upload_slot(
     draw: &mut DrawList,
