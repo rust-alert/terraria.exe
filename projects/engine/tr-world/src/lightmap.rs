@@ -166,9 +166,7 @@ impl LightMap {
             }
         }
 
-        // 3) BFS：按乘性衰减逐格传播，避免两三格后线性归零。
-        const AIR_MUL: f32 = 0.91;
-        const SOLID_MUL: f32 = 0.82;
+        // 3) BFS：按原版 `LightingEngine.UpdateLightDecay` 与 `LightMap.ApplyDecay` 逐通道衰减。
         while let Some((lx, ly)) = queue.pop_front() {
             let i = map.idx(lx, ly);
             let cr = map.r[i];
@@ -177,7 +175,6 @@ impl LightMap {
             if cr.max(cg).max(cb) <= 0.045 {
                 continue;
             }
-            let mut m = AIR_MUL;
             for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
                 let nlx = lx + dx;
                 let nly = ly + dy;
@@ -187,24 +184,11 @@ impl LightMap {
                 let ntx = world.wrap_tx(bx0 + nlx);
                 let nty = by0 + nly;
                 let nid = world.get(ntx, nty);
-                m = if nid.blocks_light() { SOLID_MUL } else { AIR_MUL };
-                if matches!(nid, BlockId::LEAF | BlockId::WATER) {
-                    m -= 0.03;
-                }
+                let (mr, mg, mb) = decay_through(nid);
                 let ni = map.idx(nlx, nly);
-                if map.bump_rgb(ni, cr * m, cg * m, cb * m) {
+                if map.bump_rgb(ni, cr * mr, cg * mg, cb * mb) {
                     queue.push_back((nlx, nly));
                 }
-            }
-        }
-
-        // 洞穴保留极弱冷底光，让未插火把的岩壁轮廓可辨而不发黑死。
-        for i in 0..n {
-            let peak = map.r[i].max(map.g[i]).max(map.b[i]);
-            if peak < 0.035 {
-                map.r[i] = 0.034;
-                map.g[i] = 0.037;
-                map.b[i] = 0.048;
             }
         }
 
@@ -224,10 +208,57 @@ fn sky_tint(dayness: f32) -> (f32, f32, f32) {
     )
 }
 
+/// 原版衰减系数：空气 0.91，实心 0.56，水默认样式 0 `(0.88,0.96,1.015)*0.91`。
+pub const LIGHT_DECAY_THROUGH_AIR: f32 = 0.91;
+pub const LIGHT_DECAY_THROUGH_SOLID: f32 = 0.56;
+pub const LIGHT_DECAY_THROUGH_WATER: (f32, f32, f32) = (0.88 * 0.91, 0.96 * 0.91, 1.015 * 0.91);
+
+fn decay_through(id: BlockId) -> (f32, f32, f32) {
+    if id == BlockId::WATER {
+        LIGHT_DECAY_THROUGH_WATER
+    } else if id.blocks_light() {
+        (
+            LIGHT_DECAY_THROUGH_SOLID,
+            LIGHT_DECAY_THROUGH_SOLID,
+            LIGHT_DECAY_THROUGH_SOLID,
+        )
+    } else {
+        (
+            LIGHT_DECAY_THROUGH_AIR,
+            LIGHT_DECAY_THROUGH_AIR,
+            LIGHT_DECAY_THROUGH_AIR,
+        )
+    }
+}
+
 fn emitter_rgb(id: BlockId) -> (f32, f32, f32, f32) {
         match id {
         BlockId::TORCH => (1.0, 1.0, 0.72, 0.32),
         BlockId::FURNACE => (0.92, 1.0, 0.45, 0.18),
         _ => (0.75, 1.0, 0.85, 0.55),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decay_matches_vanilla_lighting_engine() {
+        assert_eq!(decay_through(BlockId::AIR), (0.91, 0.91, 0.91));
+        let solid = decay_through(BlockId::STONE);
+        assert_eq!(solid, (0.56, 0.56, 0.56));
+        let water = decay_through(BlockId::WATER);
+        assert!((water.0 - 0.8008).abs() < 1e-5);
+        assert!((water.1 - 0.8736).abs() < 1e-5);
+        assert!((water.2 - 0.92365).abs() < 1e-5);
+    }
+
+    #[test]
+    fn solid_strata_attenuate_much_harder_than_air() {
+        let through_solid = 0.56f32.powi(4);
+        let through_air = 0.91f32.powi(4);
+        assert!(through_solid < 0.10);
+        assert!(through_air > 0.65);
     }
 }
