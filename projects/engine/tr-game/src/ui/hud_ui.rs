@@ -12,8 +12,8 @@ use crate::render::hud::HOTBAR_SLOTS;
 use tr_content::queries::ItemQueries;
 
 use super::components::{
-    BagPanel, BagPanelSnap, BrandToast, HotbarSlot, MapPanel, MapPanelSnap, MinimapChip, ShopPanel,
-    ShopPanelSnap, VitalsChrome, VitalsSnap,
+    BagPanel, BagPanelSnap, BrandToast, HotbarSlot, ShopPanel, ShopPanelSnap, VitalsChrome,
+    VitalsSnap,
 };
 use super::item_icon::ItemIconSnap;
 
@@ -28,13 +28,11 @@ const HOTBAR_SCALE_STEP: f32 = 0.05;
 pub struct PlayingHudUi {
     runtime: UiRuntime,
     brand_toast: BrandToast,
-    minimap: MinimapChip,
     hotbar: [HotbarSlot; HOTBAR_SLOTS],
     hotbar_scale: [f32; HOTBAR_SLOTS],
     hotbar_name: WidgetId,
     bag: BagPanel,
     shop: ShopPanel,
-    map: MapPanel,
     vitals: VitalsChrome,
 }
 
@@ -47,11 +45,8 @@ pub struct PlayingHudSnap<'a> {
     pub toast_t: f32,
     pub hotbar_sel: usize,
     pub hotbar_items: &'a [Option<ItemIconSnap>],
-    pub biome_clock: &'a str,
-    pub coords: &'a str,
     pub bag: Option<BagPanelSnap<'a>>,
     pub shop: Option<ShopPanelSnap<'a>>,
-    pub map_open: bool,
     pub vitals: Option<VitalsSnap>,
 }
 
@@ -91,10 +86,8 @@ impl PlayingHudUi {
             })
             .child(BrandToast::build_toast())
             .child(build_hotbar_name())
-            .child(MinimapChip::build())
             .child(BagPanel::build())
             .child(ShopPanel::build())
-            .child(MapPanel::build())
             .child(VitalsChrome::build());
 
         for i in 0..HOTBAR_SLOTS {
@@ -103,14 +96,12 @@ impl PlayingHudUi {
 
         let hud = runtime.mount_hud(root).expect("mount playing hud");
         let brand_toast = BrandToast::bind(&runtime.tree, hud).expect("bind toast");
-        let minimap = MinimapChip::bind(&runtime.tree, hud).expect("bind minimap");
         let hotbar_name = runtime
             .tree
             .child_by_key(hud, "hotbar-name")
             .expect("bind hotbar name");
         let bag = BagPanel::bind(&runtime.tree, hud).expect("bind bag panel");
         let shop = ShopPanel::bind(&runtime.tree, hud).expect("bind shop panel");
-        let map = MapPanel::bind(&runtime.tree, hud).expect("bind map panel");
         let vitals = VitalsChrome::bind(&runtime.tree, hud).expect("bind vitals");
         let hotbar = std::array::from_fn(|i| {
             let key = HotbarSlot::key_for(i);
@@ -124,13 +115,11 @@ impl PlayingHudUi {
         Self {
             runtime,
             brand_toast,
-            minimap,
             hotbar,
             hotbar_scale: std::array::from_fn(|i| if i == 0 { 1.0 } else { 0.75 }),
             hotbar_name,
             bag,
             shop,
-            map,
             vitals,
         }
     }
@@ -144,9 +133,6 @@ impl PlayingHudUi {
             snap.toast,
             snap.toast_t,
         );
-        self.minimap
-            .sync(&mut self.runtime.tree, snap.biome_clock, snap.coords);
-
         // 原版 `hotbarScale` 逐 tick 逼近 1.0 / 0.75。
         let sel = snap.hotbar_sel % HOTBAR_SLOTS;
         for (i, s) in self.hotbar_scale.iter_mut().enumerate() {
@@ -248,15 +234,6 @@ impl PlayingHudUi {
                 },
             ),
         }
-
-        self.map.sync(
-            &mut self.runtime.tree,
-            &MapPanelSnap {
-                open: snap.map_open,
-                screen_w: snap.screen_w,
-                screen_h: snap.screen_h,
-            },
-        );
 
         if let Some(v) = &snap.vitals {
             self.vitals.sync(&mut self.runtime.tree, v);

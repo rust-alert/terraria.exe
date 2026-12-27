@@ -6,9 +6,7 @@ mod chrome;
 mod cmds;
 mod hotbar_slot;
 mod inv_slot;
-mod map_panel;
 mod menu_rows;
-mod minimap_chip;
 mod shop_panel;
 mod vitals;
 
@@ -21,8 +19,6 @@ pub use chrome::{
 pub use cmds::*;
 pub use hotbar_slot::HotbarSlot;
 pub use inv_slot::InvSlotChrome;
-pub use map_panel::{MapPanel, MapPanelSnap};
 pub use menu_rows::{character_row_from_state, world_row_from_state};
-pub use minimap_chip::MinimapChip;
 pub use shop_panel::{ShopPanel, ShopPanelSnap};
 pub use vitals::{VitalsChrome, VitalsSnap, heart_rows_for, vitals_from_player};

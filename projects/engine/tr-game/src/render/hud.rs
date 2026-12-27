@@ -206,33 +206,11 @@ fn vitals_rect(screen_w: f32, dpi_scale: f32) -> Rect {
     Rect::new(screen_w - 300.0 * k, 6.0 * k, 300.0 * k, 112.0 * k)
 }
 
-pub(crate) fn minimap_chip_rect() -> Rect {
-    Rect::new(16.0, 16.0, 150.0, 64.0)
-}
-
-
-pub(crate) fn map_panel_rect(screen_w: f32, screen_h: f32) -> Rect {
-    let w = (screen_w * 0.62).clamp(420.0, 720.0);
-    let h = (screen_h * 0.58).clamp(320.0, 480.0);
-    Rect::new((screen_w - w) * 0.5, (screen_h - h) * 0.5 - 20.0, w, h)
-}
-
 impl TerrariaState {
-    pub(crate) fn toggle_map(&mut self) {
-        self.play.map_open = !self.play.map_open;
-        if self.play.map_open {
-            self.play.craft_open = false;
-            self.play.bag_open = false;
-            self.play.shop_open = false;
-            self.flush_cursor_to_inv();
-        }
-    }
-
     pub(crate) fn toggle_bag(&mut self) {
         self.play.bag_open = !self.play.bag_open;
         if self.play.bag_open {
             self.play.craft_open = false;
-            self.play.map_open = false;
             self.play.shop_open = false;
         } else {
             self.flush_cursor_to_inv();
@@ -247,7 +225,6 @@ impl TerrariaState {
         if self.play.shop_open {
             self.play.craft_open = false;
             self.play.bag_open = false;
-            self.play.map_open = false;
             self.play.chest_open = None;
             self.flush_cursor_to_inv();
         }
@@ -338,10 +315,6 @@ impl TerrariaState {
                 }
             }
         }
-        if self.play.map_open && map_panel_rect(self.view.screen_w, self.view.screen_h).contains(p) {
-            return HudPointer::Chrome;
-        }
-
         let k = self.view.dpi_scale.max(0.01);
         let sel = self
             .play
@@ -592,9 +565,6 @@ impl TerrariaState {
         if self.play.shop_open {
             self.paint_shop(canvas);
         }
-        if self.play.map_open {
-            self.paint_map(canvas);
-        }
 
         // 光标携带物跟鼠标：原版 `ItemSlot.Draw(ref inv, 21, mousePos)`，context 21 不画槽底，
         // 图标中心 = mouse + 52*cursorScale/2（cursorScale ≈ 1.0），数量在 mouse+(10,26)*scale、0.8 字号。
@@ -685,64 +655,6 @@ impl TerrariaState {
                 );
             }
         }
-    }
-
-    pub(crate) fn paint_map(&self, canvas: &mut impl HudCanvas) {
-        let Some(world) = self.play.world.as_ref() else {
-            return;
-        };
-        let Some(player) = self.play.player.as_ref() else {
-            return;
-        };
-        let box_r = map_panel_rect(self.view.screen_w, self.view.screen_h);
-        // 面板 / 标题 / 视口底由 `MapPanel` retained 层绘制。
-
-        let mx = box_r.x + 16.0;
-        let my = box_r.y + 48.0;
-        let mw = box_r.w - 32.0;
-        let mh = box_r.h - 72.0;
-        let scale_x = mw / world.width() as f32;
-        let scale_y = mh / world.height() as f32;
-        for x in 0..world.width() {
-            let h = world.surface_at(x);
-            let top = my + h as f32 * scale_y;
-            let col_h = (my + mh - top).max(2.0);
-            let ground = match world.biome_at_x(x) {
-                tr_world::BiomeId::Meadow => Color::rgb(0.22, 0.42, 0.22),
-                tr_world::BiomeId::Forest | tr_world::BiomeId::Jungle => Color::rgb(0.10, 0.32, 0.16),
-                tr_world::BiomeId::Desert => Color::rgb(0.55, 0.42, 0.22),
-                tr_world::BiomeId::Tundra => Color::rgb(0.42, 0.55, 0.68),
-                tr_world::BiomeId::Underworld => Color::rgb(0.50, 0.14, 0.08),
-            };
-            canvas.fill_rect(
-                Rect::new(mx + x as f32 * scale_x, top, scale_x.max(1.0), col_h),
-                ground,
-            );
-        }
-        let (sx, sy) = world.spawn_pos();
-        let stx = world.wrap_tx((sx / TILE).floor() as i32);
-        let sty = (sy / TILE).floor() as i32;
-        canvas.fill_rect(
-            Rect::new(
-                mx + stx as f32 * scale_x - 3.0,
-                my + sty as f32 * scale_y - 3.0,
-                7.0,
-                7.0,
-            ),
-            Color::rgb(0.35, 0.75, 0.95),
-        );
-        let (px, _, _, _) = player.hitbox();
-        let ptx = world.wrap_tx((px / TILE).floor() as i32);
-        let pty = (player.y / TILE).floor() as i32;
-        canvas.fill_rect(
-            Rect::new(
-                mx + ptx as f32 * scale_x - 3.0,
-                my + pty as f32 * scale_y - 3.0,
-                7.0,
-                7.0,
-            ),
-            Color::rgb(1.0, 0.95, 0.55),
-        );
     }
 }
 

@@ -36,7 +36,6 @@ impl TerrariaState {
         self.play.craft_open = false;
         self.play.bag_open = false;
         self.play.shop_open = false;
-        self.play.map_open = false;
         self.play.chest_open = None;
         self.play.cursor_stack = None;
         self.play.projectiles.clear();
@@ -125,7 +124,6 @@ impl TerrariaState {
         self.play.craft_open = false;
         self.play.bag_open = false;
         self.play.shop_open = false;
-        self.play.map_open = false;
         self.play.survived_night = false;
         self.play.night_warned = false;
         self.play.chest_open = None;

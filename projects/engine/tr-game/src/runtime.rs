@@ -68,7 +68,7 @@ fn terraria_update(world: &mut World) {
             let toast_t = state.ui.toast_t;
             let sw = state.view.screen_w;
             let sh = state.view.screen_h;
-            let (hotbar_sel, biome_clock, coords) = playing_hud_labels(&state);
+            let hotbar_sel = playing_hotbar_sel(&state);
             let hotbar_items = playing_hotbar_items(&state);
             let bag_owned = playing_bag_owned(&state, sw, sh);
             let shop_owned = playing_shop_owned(&state);
@@ -110,11 +110,8 @@ fn terraria_update(world: &mut World) {
                 toast_t,
                 hotbar_sel,
                 hotbar_items: &hotbar_items,
-                biome_clock: &biome_clock,
-                coords: &coords,
                 bag: bag_snap,
                 shop: shop_snap,
-                map_open: state.play.map_open,
                 vitals: playing_vitals(&state, sw, dpi),
             });
             hud_ui.tick(frame.input, frame.dt, sw, sh, state.view.dpi_scale);
@@ -266,19 +263,13 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
     world.resources.insert(state);
 }
 
-fn playing_hud_labels(state: &TerrariaState) -> (usize, String, String) {
-    let Some(player) = state.play.player.as_ref() else {
-        return (0, String::new(), String::new());
-    };
-    let Some(world) = state.play.world.as_ref() else {
-        return (player.inv.hotbar_sel, String::new(), String::new());
-    };
-    let tx = world.wrap_tx(((player.x + crate::player::HIT_W * 0.5) / tr_world::TILE).floor() as i32);
-    let ty = (player.y / tr_world::TILE).floor() as i32;
-    let (hh, mm) = clock_hm(state.play.day_t);
-    let biome_clock = format!("{}  {:02}:{:02}", world.biome_at_x(tx).name(), hh, mm);
-    let coords = format!("X:{tx}  Y:{ty}");
-    (player.inv.hotbar_sel, biome_clock, coords)
+fn playing_hotbar_sel(state: &TerrariaState) -> usize {
+    state
+        .play
+        .player
+        .as_ref()
+        .map(|p| p.inv.hotbar_sel)
+        .unwrap_or(0)
 }
 
 struct BagOwned {
@@ -409,14 +400,6 @@ fn playing_vitals(state: &TerrariaState, screen_w: f32, dpi_scale: f32) -> Optio
         player.mp,
         player.max_mp,
     ))
-}
-
-fn clock_hm(day_t: f32) -> (u32, u32) {
-    let phase = (day_t / 180.0).rem_euclid(1.0);
-    let hours = phase * 24.0;
-    let h = hours.floor() as u32;
-    let m = ((hours - h as f32) * 60.0).floor() as u32;
-    (h % 24, m % 60)
 }
 
 static TITLE_DRAW_LOGGED: AtomicBool = AtomicBool::new(false);

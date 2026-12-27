@@ -7,8 +7,7 @@ pub(crate) mod item_icon;
 mod menus;
 
 pub use components::{
-    BagPanelSnap, MapPanelSnap, ShopPanelSnap, VitalsSnap, CRAFT_ROW_CAP, heart_rows_for,
-    vitals_from_player,
+    BagPanelSnap, ShopPanelSnap, VitalsSnap, CRAFT_ROW_CAP, heart_rows_for, vitals_from_player,
 };
 pub use hud_ui::{PlayingHudSnap, PlayingHudUi};
 pub use item_icon::ItemIconSnap;

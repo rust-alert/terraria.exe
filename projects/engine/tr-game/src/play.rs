@@ -29,8 +29,6 @@ impl TerrariaState {
             } else if self.play.chest_open.is_some() {
                 self.play.chest_open = None;
                 self.flush_cursor_to_inv();
-            } else if self.play.map_open {
-                self.play.map_open = false;
             } else if self.play.craft_open {
                 self.play.craft_open = false;
             } else if self.play.bag_open {
@@ -68,9 +66,6 @@ impl TerrariaState {
                 let msg = player.quick_buff();
                 self.set_toast(msg);
             }
-        }
-        if frame.input.key_pressed(Key::M) {
-            self.toggle_map();
         }
         if frame.input.key_pressed(Key::F3) {
             self.ui.debug_hud = !self.ui.debug_hud;
@@ -277,7 +272,6 @@ impl TerrariaState {
                         if self.play.shop_open {
                             self.play.craft_open = false;
                             self.play.bag_open = false;
-                            self.play.map_open = false;
                             self.play.chest_open = None;
                             if let Some(left) = crate::container::absorb_cursor(
                                 &mut player.inv,
@@ -311,7 +305,6 @@ impl TerrariaState {
                         self.play.chest_open = Some(pos);
                         self.play.craft_open = false;
                         self.play.bag_open = true;
-                        self.play.map_open = false;
                         self.play.shop_open = false;
                         toast = Some("木箱 · 拖放物品，Shift 快移".into());
                     }
