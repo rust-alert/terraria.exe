@@ -183,6 +183,13 @@ impl TerrariaState {
                 );
             }
             self.play.day_t = (self.play.day_t + frame.dt * 0.125) % 180.0;
+            // 原版 `TileDrawing.Update`：`_treeWindCounter += 1/240 + 1/240 * t * 2`，
+            // 其中 `t = GetLerpValue(0.08, 1.2, |WindForVisuals|)`。
+            let wind = self.render.sky_atlas.wind_current();
+            let wind_abs = wind.abs();
+            let wind_t = ((wind_abs - 0.08) / (1.2 - 0.08)).clamp(0.0, 1.0);
+            self.play.tree_wind_counter +=
+                (frame.dt * 60.0) * (1.0 / 240.0 + (1.0 / 240.0) * wind_t * 2.0);
             let night = night_factor(self.play.day_t);
             if night > 0.55 && !self.play.night_warned {
                 self.play.night_warned = true;
@@ -219,7 +226,8 @@ impl TerrariaState {
                 self.camera.y,
                 tr_world::view_extent(self.view.screen_w),
                 tr_world::view_extent(self.view.screen_h),
-                self.play.day_t,
+                self.play.tree_wind_counter,
+                wind,
                 frame.dt,
             );
             if let Some(msg) = crate::weapon::update_projectiles(

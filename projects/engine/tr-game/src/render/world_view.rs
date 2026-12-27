@@ -135,7 +135,8 @@ impl TerrariaState {
             y0,
             x1,
             y1,
-            self.play.day_t,
+            self.play.tree_wind_counter,
+            self.render.sky_atlas.wind_current(),
             |tx, ty| shade(Color::rgb(1.0, 1.0, 1.0), lmap.sample(tx, ty)),
         );
 

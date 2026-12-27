@@ -88,7 +88,8 @@ impl TreeAtlas {
         y0: i32,
         x1: i32,
         y1: i32,
-        _wind_t: f32,
+        tree_wind_counter: f32,
+        wind: f32,
         tint_at: F,
     ) where
         F: Fn(i32, i32) -> Color,
@@ -97,6 +98,7 @@ impl TreeAtlas {
             if !world.x_in_bounds(tx) {
                 continue;
             }
+            let surface_y = world.surface_at(tx);
             for ty in y0 - 2..=y1 + 2 {
                 if !world.get(tx, ty).is_tree() {
                     continue;
@@ -124,15 +126,16 @@ impl TreeAtlas {
                 }
                 if fy >= FOLIAGE_FRAME_Y && fy <= FOLIAGE_FRAME_Y + 44 {
                     let frame = ((fy - FOLIAGE_FRAME_Y) / 22) as u32;
+                    let cycle = wind_cycle(tx, ty, tree_wind_counter, wind, surface_y);
                     if fx == 22 {
                         if let Some(tops) = &self.tops {
-                            // 风场未接入前按原版公式风输入为 0，不做自造相位摆动。
-                            paint_top(draw, tops, frame, tx, ty, cam_x, cam_y, 0.0, tint);
+                            // 原版 `DrawTrees` case 22：位置偏移 `(cycle*2, |cycle|*2)`，旋转 `cycle*0.08`。
+                            paint_top(draw, tops, frame, tx, ty, cam_x, cam_y, cycle, tint);
                         }
                     } else if (fx == 44 || fx == 66) && frame < 3 {
                         if let Some(branches) = &self.branches {
                             paint_branch(
-                                draw, branches, fx == 44, frame, tx, ty, cam_x, cam_y, 0.0,
+                                draw, branches, fx == 44, frame, tx, ty, cam_x, cam_y, cycle,
                                 tint,
                             );
                         }
@@ -196,9 +199,15 @@ fn trunk_at(world: &World, tx: i32) -> Option<Trunk> {
     None
 }
 
-fn wind_sway(wind_t: f32, tx: i32, top: i32) -> f32 {
-    let phase = wind_t * 1.15 + tx as f32 * 0.37 + top as f32 * 0.11;
-    phase.sin() * TILE * 0.12
+/// 原版 `TileDrawing.GetWindCycle(x, y, _treeWindCounter)`。
+fn wind_cycle(x: i32, y: i32, counter: f32, wind: f32, surface_y: i32) -> f32 {
+    if y >= surface_y {
+        return 0.0;
+    }
+    let num = x as f32 * 0.5 + (y / 100) as f32 * 0.5;
+    let sway = (counter * std::f32::consts::TAU + num).cos() * 0.5 + wind;
+    let lerp = ((wind.abs() - 0.08) / (0.18 - 0.08)).clamp(0.0, 1.0);
+    sway * lerp
 }
 
 /// `Tiles_5` 每格 22×22（内含 16×16 图元及边距）：按 `.wld` 像素 `fx/fy` 采样，22×22 居中绘制。
@@ -234,7 +243,7 @@ fn paint_top(
     top: i32,
     cam_x: f32,
     cam_y: f32,
-    sway_x: f32,
+    cycle: f32,
     tint: Color,
 ) {
     let u = (frame * TOP_STRIDE) as f32 / TOP_SHEET_W;
@@ -245,13 +254,21 @@ fn paint_top(
         TOP_CELL as f32 / TOP_SHEET_H,
     );
     let sprite = screen_len(TILE * (TOP_CELL as f32 / 16.0));
-    let foot_x = screen_of(tx as f32 * TILE + TILE * 0.5, cam_x) + screen_len(sway_x);
-    let foot_y = screen_of((top as f32 + 1.0) * TILE, cam_y);
-    draw.tex_rect(
+    // 原版：`position.X += cycle*2; position.Y += |cycle|*2; rotation = cycle*0.08`，
+    // 原点为树冠底部中心 `(80/2, 80)`。
+    let foot_x = screen_of(tx as f32 * TILE + TILE * 0.5 + cycle * 2.0, cam_x);
+    let foot_y = screen_of(
+        (top as f32 + 1.0) * TILE + cycle.abs() * 2.0,
+        cam_y,
+    );
+    draw.tex_rect_rot(
         sheet.tex,
         Rect::new(foot_x - sprite * 0.5, foot_y - sprite, sprite, sprite),
         uv,
         tint,
+        cycle * 0.08,
+        sprite * 0.5,
+        sprite,
     );
 }
 
@@ -267,7 +284,7 @@ fn paint_branch(
     ty: i32,
     cam_x: f32,
     cam_y: f32,
-    sway_x: f32,
+    cycle: f32,
     tint: Color,
 ) {
     let src_x = if is_left { 0.0 } else { BRANCH_STRIDE as f32 };
@@ -279,16 +296,31 @@ fn paint_branch(
     );
     let scale = screen_len(TILE) / 16.0;
     let size = BRANCH_CELL as f32 * scale;
-    let (anchor_x, anchor_y, origin_x, origin_y) = if is_left {
-        // position = (x*16 + 16, y*16 + 12), origin = (40, 24)
+    let (base_x, base_y, origin_x, origin_y) = if is_left {
+        // fx=44：position = (x*16+16, y*16+12)，origin = (40,24)。
         (tx as f32 * TILE + TILE, ty as f32 * TILE + 12.0, 40.0, 24.0)
     } else {
-        // position = (x*16, y*16 + 18), origin = (0, 30)
+        // fx=66：position = (x*16, y*16+18)，origin = (0,30)。
         (tx as f32 * TILE, ty as f32 * TILE + 18.0, 0.0, 30.0)
     };
-    let sx = screen_of(anchor_x, cam_x) + screen_len(sway_x) - origin_x * scale;
-    let sy = screen_of(anchor_y, cam_y) - origin_y * scale;
-    draw.tex_rect(sheet.tex, Rect::new(sx, sy, size, size), uv, tint);
+    // 原版：左枝 cycle>0 时 X+=cycle，随后 X+=|cycle|*2；右枝 cycle<0 时 X+=cycle，
+    // 随后 X-=|cycle|*2；旋转均为 cycle*0.06。
+    let shift = if is_left {
+        cycle.max(0.0) + cycle.abs() * 2.0
+    } else {
+        cycle.min(0.0) - cycle.abs() * 2.0
+    };
+    let sx = screen_of(base_x + shift, cam_x) - origin_x * scale;
+    let sy = screen_of(base_y, cam_y) - origin_y * scale;
+    draw.tex_rect_rot(
+        sheet.tex,
+        Rect::new(sx, sy, size, size),
+        uv,
+        tint,
+        cycle * 0.06,
+        origin_x * scale,
+        origin_y * scale,
+    );
 }
 
 /// 视野内树冠偶发落叶。`dt` 控制发射率。
@@ -299,15 +331,18 @@ pub fn emit_falling_leaves(
     cam_y: f32,
     view_w: f32,
     view_h: f32,
-    wind_t: f32,
+    tree_wind_counter: f32,
+    wind: f32,
     dt: f32,
 ) {
     let x0 = (cam_x / TILE).floor() as i32 - 2;
     let x1 = ((cam_x + view_w) / TILE).ceil() as i32 + 2;
     let y0 = (cam_y / TILE).floor() as i32 - 2;
     let y1 = ((cam_y + view_h) / TILE).ceil() as i32 + 2;
-    // 约每秒每棵树 0.35 片，按列相位打散。
-    let chance = (0.35 * dt).clamp(0.0, 0.2);
+    // 原版 `TileDrawing.UpdateLeafFrequency` + `EmitTreeLeaves` 的 `_rand.Next(freq)`。
+    let freq = leaf_frequency(wind.abs());
+    let frames = (dt * 60.0).max(0.0);
+    let chance = (frames / freq).clamp(0.0, 1.0);
     for tx in x0..=x1 {
         let Some(trunk) = trunk_at(world, tx) else {
             continue;
@@ -315,17 +350,23 @@ pub fn emit_falling_leaves(
         if trunk.top < y0 - 4 || trunk.soil > y1 + 40 {
             continue;
         }
-        let phase = (wind_t * 2.7 + tx as f32 * 1.13).fract();
+        let phase = (tree_wind_counter * 60.0 + tx as f32 * 0.618).fract();
         if phase > chance {
             continue;
         }
-        let sway = wind_sway(wind_t, tx, trunk.top);
-        let ox = (tx as f32 + 0.5) * TILE + sway + (phase - 0.5) * TILE * 2.5;
-        let oy = trunk.top as f32 * TILE + TILE * 0.2;
+        let cycle = wind_cycle(
+            tx,
+            trunk.top,
+            tree_wind_counter,
+            wind,
+            world.surface_at(tx),
+        );
+        let ox = tx as f32 * TILE + TILE * 0.5 + cycle * 2.0;
+        let oy = trunk.top as f32 * TILE + TILE * 0.5;
         dust.push(DustParticle {
             x: ox,
             y: oy,
-            vx: sway * 0.05 + (phase - 0.5) * 0.3,
+            vx: wind + (phase - 0.5) * 0.3,
             vy: 0.13 + phase * 0.2,
             scale: 0.55 + phase * 0.4,
             rotation: 0.0,
@@ -335,10 +376,64 @@ pub fn emit_falling_leaves(
     }
 }
 
+/// 原版 `TileDrawing.UpdateLeafFrequency` 查表（阈值分段）后乘 7。
+fn leaf_frequency(wind_abs: f32) -> f32 {
+    let base = if wind_abs <= 0.1 {
+        2000.0
+    } else if wind_abs <= 0.2 {
+        1000.0
+    } else if wind_abs <= 0.3 {
+        450.0
+    } else if wind_abs <= 0.4 {
+        300.0
+    } else if wind_abs <= 0.5 {
+        200.0
+    } else if wind_abs <= 0.6 {
+        130.0
+    } else if wind_abs <= 0.7 {
+        75.0
+    } else if wind_abs <= 0.8 {
+        50.0
+    } else if wind_abs <= 0.9 {
+        40.0
+    } else if wind_abs <= 1.0 {
+        30.0
+    } else if wind_abs <= 1.1 {
+        20.0
+    } else {
+        10.0
+    };
+    base * 7.0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use tr_world::World;
+
+    #[test]
+    fn wind_cycle_matches_vanilla_formula_and_surface_cutoff() {
+        // 地下（y >= worldSurface）不摆；低风 0.04 被 0.08 下限压到 0。
+        assert_eq!(wind_cycle(10, 50, 0.25, 0.8, 40), 0.0);
+        assert_eq!(wind_cycle(10, 10, 0.25, 0.04, 40), 0.0);
+        // 风 0.18 达到完整权重；x=10,y=10 时 num=5.0。
+        let expected = ((0.25f32 * std::f32::consts::TAU + 5.0).cos() * 0.5 + 0.18) * 1.0;
+        let got = wind_cycle(10, 10, 0.25, 0.18, 40);
+        assert!((got - expected).abs() < 1e-5);
+        // 权重在 0.08..0.18 间线性过渡。
+        let half = wind_cycle(10, 10, 0.25, 0.13, 40);
+        let full = wind_cycle(10, 10, 0.25, 0.18, 40);
+        assert!(half.abs() < full.abs());
+    }
+
+    #[test]
+    fn leaf_frequency_matches_vanilla_thresholds() {
+        assert_eq!(leaf_frequency(0.0), 14000.0);
+        assert_eq!(leaf_frequency(0.2), 7000.0);
+        assert_eq!(leaf_frequency(0.35), 2100.0);
+        assert_eq!(leaf_frequency(0.8), 350.0);
+        assert_eq!(leaf_frequency(1.3), 70.0);
+    }
 
     #[test]
     fn tree_frames_survive_terrain_stamp() {

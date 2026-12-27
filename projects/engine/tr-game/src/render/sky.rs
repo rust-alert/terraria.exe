@@ -373,6 +373,14 @@ impl SkyAtlas {
         Self::default()
     }
 
+    /// 原版 `Main.WindForVisuals` / `Main.windSpeedCurrent`，供树冠等视觉摆动读取。
+    pub fn wind_current(&self) -> f32 {
+        self.cloud_field
+            .lock()
+            .map(|f| f.wind_current)
+            .unwrap_or(0.0)
+    }
+
     pub fn ensure(&mut self, draw: &mut DrawList, assets: &tr_assets::content_boot::ContentAssets) {
         if self.ready {
             return;

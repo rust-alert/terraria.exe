@@ -106,6 +106,8 @@ pub struct PlayBoard {
     pub town_npcs: Vec<TownNpc>,
     pub houses: Vec<HouseSlot>,
     pub day_t: f32,
+    /// 原版 `TileDrawing._treeWindCounter`：按风速推进的树冠相位。
+    pub tree_wind_counter: f32,
     pub survived_night: bool,
     pub night_warned: bool,
     pub craft_open: bool,
@@ -129,6 +131,7 @@ impl Default for PlayBoard {
             town_npcs: Vec::new(),
             houses: Vec::new(),
             day_t: 40.0,
+            tree_wind_counter: 0.0,
             survived_night: false,
             night_warned: false,
             craft_open: false,
