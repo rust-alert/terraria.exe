@@ -190,6 +190,17 @@ impl PlayingHudUi {
         self.runtime.end_frame();
     }
 
+    /// 安装当前帧 HUD 贴图（物品图标 / 心 / 魔力星 / 按钮），与世界层使用的图集句柄保持一致。
+    pub fn install_textures(
+        &mut self,
+        icons: &crate::icons::IconAtlas,
+        chrome: &crate::hud_chrome::HudChrome,
+    ) {
+        let mut textures = super::hud_textures::HudTextureResolver::new();
+        textures.ingest_atlases(icons, chrome);
+        self.runtime.set_texture_resolver(Box::new(textures));
+    }
+
     /// 写入 UI 批次（不经世界 `DrawList`）。
     pub fn paint_into(&mut self, batch: &mut UiRenderBatch) {
         self.runtime.paint_into(batch);

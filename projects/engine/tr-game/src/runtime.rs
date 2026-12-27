@@ -181,6 +181,7 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
                 .hud_ui
                 .take()
                 .unwrap_or_else(crate::ui::PlayingHudUi::new);
+            hud_ui.install_textures(&state.render.icon_atlas, &state.render.hud_chrome);
             hud_ui.paint_into(&mut ui_batch);
             state.hud_ui = Some(hud_ui);
             state.paint_hud(&mut ui_batch);

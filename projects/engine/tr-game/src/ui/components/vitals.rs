@@ -2,8 +2,8 @@
 
 use spark_types::{Color, Rect, Vec2};
 use spark_widget::{
-    LayoutSpec, Style, UiImage, WidgetBuilder, WidgetId, WidgetTree, image_widget, label_widget,
-    panel, set_absolute_bounds, set_absolute_offset, set_foreground, set_image, set_text, set_visible,
+    LayoutSpec, Style, UiImage, WidgetBuilder, WidgetId, WidgetTree, column, image_widget, label_widget,
+    set_absolute_bounds, set_absolute_offset, set_foreground, set_image, set_text, set_visible,
 };
 use tr_types::ItemId;
 
@@ -41,7 +41,8 @@ impl VitalsChrome {
     pub const KEY: &'static str = "vitals";
 
     pub fn build() -> WidgetBuilder {
-        let mut root = panel()
+        // 容器根必须透明且无 Panel 边框，否则会铺满全屏盖住下层世界画面。
+        let mut root = column()
             .key(Self::KEY)
             .layout(LayoutSpec {
                 kind: spark_widget::Layout::Absolute,
