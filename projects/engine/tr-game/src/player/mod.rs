@@ -660,6 +660,23 @@ impl Player {
         }
         let mut parts = Vec::new();
         for (item, n) in got {
+            // 原版 `Player.PickupItem`：心/星不进背包，直接结算回复。
+            // 心（type 58）`Heal(20)`；星（type 184）`statMana += 100` 后封顶。
+            match item {
+                ItemId::HEART => {
+                    let before = self.hp;
+                    self.hp = (self.hp + 20.0 * n as f32).min(self.max_hp);
+                    parts.push(format!("心 +{:.0} 生命", self.hp - before));
+                    continue;
+                }
+                ItemId::STAR => {
+                    let before = self.mp;
+                    self.mp = (self.mp + 100.0 * n as f32).min(self.max_mp);
+                    parts.push(format!("星星 +{:.0} 魔力", self.mp - before));
+                    continue;
+                }
+                _ => {}
+            }
             let left = self.inv.add(item, n);
             let took = n.saturating_sub(left);
             if took > 0 {
@@ -981,5 +998,37 @@ mod tests {
         assert_eq!(legacy.armor[0], None);
         assert_eq!(legacy.armor[1].as_ref().map(|s| s.id), Some(ItemId::COPPER_CHAINMAIL));
         assert_eq!(legacy.armor[2], None);
+    }
+
+    #[test]
+    fn hearts_and_stars_heal_on_pickup_instead_of_entering_inventory() {
+        tr_content::register_play_content();
+        let mut world = World::generate(7);
+        let (sx, sy) = world.spawn_pos();
+        let mut p = Player::new(sx, sy);
+        let tx = world.wrap_tx(((sx + HIT_W * 0.5) / TILE).floor() as i32);
+        let ty = ((sy + HIT_H * 0.5) / TILE).floor() as i32;
+        p.hp = 50.0;
+        p.mp = 20.0;
+        world.spawn_drop_at_tile(tx, ty, ItemId::HEART, 2);
+        world.spawn_drop_at_tile(tx, ty, ItemId::STAR, 1);
+        world.spawn_drop_at_tile(tx, ty, ItemId::GEL, 3);
+        let msg = p.pickup_nearby(&mut world).expect("附近掉落应被拾取");
+        assert_eq!(p.hp, 90.0, "2 颗心各回复 20：{msg}");
+        assert_eq!(p.mp, 100.0, "星星 +100 后封顶 100：{msg}");
+        assert_eq!(p.inv.get(ItemId::HEART), 0, "心不得进入背包");
+        assert_eq!(p.inv.get(ItemId::STAR), 0, "星不得进入背包");
+        assert_eq!(p.inv.get(ItemId::GEL), 3, "普通物品仍进背包");
+        assert!(world.drops.is_empty());
+        assert!(msg.contains("心 +40 生命") && msg.contains("星星 +80 魔力"), "{msg}");
+
+        // 满血满魔仍可拾取但不溢出上限。
+        world.spawn_drop_at_tile(tx, ty, ItemId::HEART, 1);
+        world.spawn_drop_at_tile(tx, ty, ItemId::STAR, 1);
+        let _ = p.pickup_nearby(&mut world);
+        assert_eq!(p.hp, 100.0);
+        assert_eq!(p.mp, 100.0);
+        assert_eq!(p.inv.get(ItemId::HEART), 0);
+        assert_eq!(p.inv.get(ItemId::STAR), 0);
     }
 }
