@@ -37,7 +37,7 @@ pub use plr::{
 pub use tile_frame::{
     CELL, STRIDE, WALL_CELL, WALL_STRIDE, frame_to_uv, stamp_region, stamp_terrain_all,
     stamp_terrain_around, stamp_terrain_cell, stamp_wall_cell, stamp_walls_all, stamp_walls_around,
-    wall_frame_to_uv,
+    wall_frame_to_uv, wall_occluded,
 };
 pub use tree_frame::{TREE_STRIDE, stamp_column, stamp_frames};
 pub use wld::{

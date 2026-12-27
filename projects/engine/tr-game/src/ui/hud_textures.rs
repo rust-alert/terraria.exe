@@ -21,6 +21,11 @@ pub fn asset_white() -> AssetId {
     AssetId(0x1000_0006)
 }
 
+/// 快捷栏槽底图 `Inventory_Back.xnb`。
+pub fn asset_inv_back() -> AssetId {
+    AssetId(0x1000_0017)
+}
+
 /// 世界预览图标（`IconCrimson` / `IconCorruption`）。
 pub fn asset_world_icon(crimson: bool) -> AssetId {
     if crimson {
@@ -117,6 +122,9 @@ impl HudTextureResolver {
         }
         if let Some(tex) = chrome.white_tex() {
             self.insert(asset_white(), tex, Vec2::new(4.0, 4.0));
+        }
+        if let Some(tex) = chrome.inv_back_tex() {
+            self.insert(asset_inv_back(), tex, Vec2::new(44.2, 44.2));
         }
         if let Some((tex, w, h)) = chrome.world_icon_tex(true) {
             self.insert(asset_world_icon(true), tex, Vec2::new(w, h));

@@ -1,13 +1,13 @@
-//! 热栏单槽：环 / 面 / 高亮 / 数字键 / 图标 / 数量 / 耐久。
+//! 热栏单槽：原版 `Inventory_Back.xnb` 槽底 + 物品图标 / 数量 / 耐久。
 
-use spark_types::Color;
+use spark_types::{Color, Vec2};
 use spark_widget::{
-    Layout, LayoutSpec, Size, Style, WidgetBuilder, WidgetId, WidgetTree, label_widget, panel,
+    Layout, LayoutSpec, Size, Style, UiImage, WidgetBuilder, WidgetId, WidgetTree, image_widget,
+    label_widget, panel, set_image,
 };
 
-use crate::palette::{
-    HUD_HOTBAR_IDLE, HUD_HOTBAR_RING, HUD_HOTBAR_RING_IDLE, HUD_HOTBAR_SELECTED, HUD_TEXT_DIM,
-};
+use crate::palette::HUD_TEXT_DIM;
+use crate::ui::hud_textures::asset_inv_back;
 
 use super::super::item_icon::{
     ItemIconSnap, build_count_leaf, build_dur_leaf, build_icon_leaf, place_item_count,
@@ -38,39 +38,44 @@ impl HotbarSlot {
             .key(Self::key_for(index))
             .layout(LayoutSpec {
                 kind: Layout::Absolute,
-                width: Size::Px(48.0),
-                height: Size::Px(48.0),
+                width: Size::Px(44.2),
+                height: Size::Px(44.2),
                 ..LayoutSpec::default()
             })
             .child(
                 panel()
                     .key("ring")
                     .style(Style {
-                        background: Some(HUD_HOTBAR_RING_IDLE),
+                        background: None,
                         ..Style::default()
                     })
                     .layout(LayoutSpec {
                         kind: Layout::Absolute,
                         offset_x: 0.0,
                         offset_y: 0.0,
-                        width: Size::Px(48.0),
-                        height: Size::Px(48.0),
+                        width: Size::Px(44.2),
+                        height: Size::Px(44.2),
                         ..LayoutSpec::default()
                     }),
             )
             .child(
-                panel()
+                image_widget()
                     .key("face")
+                    .image(
+                        UiImage::new(asset_inv_back())
+                            .with_tint(Color::rgba(0.85, 0.88, 0.95, 0.92))
+                            .with_preferred_size(Vec2::new(44.2, 44.2)),
+                    )
                     .style(Style {
-                        background: Some(HUD_HOTBAR_IDLE),
+                        background: None,
                         ..Style::default()
                     })
                     .layout(LayoutSpec {
                         kind: Layout::Absolute,
-                        offset_x: 2.0,
-                        offset_y: 2.0,
-                        width: Size::Px(44.0),
-                        height: Size::Px(44.0),
+                        offset_x: 0.0,
+                        offset_y: 0.0,
+                        width: Size::Px(44.2),
+                        height: Size::Px(44.2),
                         ..LayoutSpec::default()
                     }),
             )
@@ -78,14 +83,14 @@ impl HotbarSlot {
                 panel()
                     .key("hilite")
                     .style(Style {
-                        background: Some(Color::rgba(1.0, 0.92, 0.35, 0.95)),
+                        background: None,
                         ..Style::default()
                     })
                     .layout(LayoutSpec {
                         kind: Layout::Absolute,
                         offset_x: 0.0,
                         offset_y: 0.0,
-                        width: Size::Px(48.0),
+                        width: Size::Px(44.2),
                         height: Size::Px(2.0),
                         ..LayoutSpec::default()
                     }),
@@ -133,58 +138,46 @@ impl HotbarSlot {
         selected: bool,
         item: Option<&ItemIconSnap>,
     ) {
-        let ring_c = if selected {
-            HUD_HOTBAR_RING
+        let tint = if selected {
+            Color::rgba(1.0, 1.0, 0.85, 1.0)
         } else {
-            HUD_HOTBAR_RING_IDLE
-        };
-        let face_c = if selected {
-            HUD_HOTBAR_SELECTED
-        } else {
-            HUD_HOTBAR_IDLE
+            Color::rgba(0.85, 0.88, 0.95, 0.92)
         };
 
         if let Some(n) = tree.node_mut(self.root) {
             n.state.visible = true;
             n.layout.kind = Layout::Absolute;
-            n.layout.offset_x = x - 2.0;
-            n.layout.offset_y = y - 2.0;
-            n.layout.width = Size::Px(slot + 4.0);
-            n.layout.height = Size::Px(slot + 4.0);
+            n.layout.offset_x = x;
+            n.layout.offset_y = y;
+            n.layout.width = Size::Px(slot);
+            n.layout.height = Size::Px(slot);
         }
         if let Some(n) = tree.node_mut(self.ring) {
-            n.state.visible = true;
-            n.style.background = Some(ring_c);
-            n.layout.offset_x = 0.0;
-            n.layout.offset_y = 0.0;
-            n.layout.width = Size::Px(slot + 4.0);
-            n.layout.height = Size::Px(slot + 4.0);
+            n.state.visible = false;
         }
+        set_image(
+            tree,
+            self.face,
+            Some(UiImage::new(asset_inv_back()).with_tint(tint)),
+        );
         if let Some(n) = tree.node_mut(self.face) {
             n.state.visible = true;
-            n.style.background = Some(face_c);
-            n.layout.offset_x = 2.0;
-            n.layout.offset_y = 2.0;
+            n.style.background = None;
+            n.layout.kind = Layout::Absolute;
+            n.layout.offset_x = 0.0;
+            n.layout.offset_y = 0.0;
             n.layout.width = Size::Px(slot);
             n.layout.height = Size::Px(slot);
         }
         if let Some(n) = tree.node_mut(self.hilite) {
-            n.state.visible = selected;
-            n.layout.offset_x = 0.0;
-            n.layout.offset_y = 0.0;
-            n.layout.width = Size::Px(slot + 4.0);
+            n.state.visible = false;
         }
         if let Some(n) = tree.node_mut(self.key_label) {
-            n.state.visible = true;
-            n.layout.offset_x = 6.0;
-            n.layout.offset_y = 4.0;
+            n.state.visible = false;
         }
 
-        // 子节点坐标相对 root（已平移到 x-2,y-2）。
-        let local_x = 2.0;
-        let local_y = 2.0;
-        place_item_icon(tree, self.icon, item, local_x, local_y, slot, 28.0);
-        place_item_dur(tree, self.dur, item, local_x, local_y, slot);
-        place_item_count(tree, self.count, item, local_x, local_y, slot);
+        place_item_icon(tree, self.icon, item, 2.0, 2.0, slot - 4.0, 28.0);
+        place_item_dur(tree, self.dur, item, 0.0, 0.0, slot);
+        place_item_count(tree, self.count, item, 0.0, 0.0, slot);
     }
 }

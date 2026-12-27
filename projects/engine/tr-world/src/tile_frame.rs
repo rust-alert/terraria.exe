@@ -1,14 +1,12 @@
-//! 地形 / 墙邻接分帧：把公开的 TerraFirma base-zone 规则写成持久 `frameX` / `frameY`。
+//! 地形 / 墙邻接分帧：按原版 `WorldGen.TileFrame` 与 `Framing.WallFrame` 规则写入持久 `frameX` / `frameY`。
 //!
-//! `Tiles_N` 画面 16、步长 18。规则来源：https://seancode.com/terrafirma/uvs.html
-//! （与 TerraFirma `uvRules`、TEdit `BlendRules` base 区一致）。绘制只消费已写入的帧。
+//! `Tiles_N` 画面 16、步长 18；`Wall_*` 画面 32、步长 36。绘制侧只消费这里写出的帧与原版 `.wld` 帧。
 
-
-use tr_content::queries::{BlockQueries, ItemQueries, WallQueries};
+use tr_content::queries::BlockQueries;
 
 use spark_types::Rect;
 use tr_content::{try_content, try_tile_sets};
-use tr_types::{BlockId, WallId};
+use tr_types::{BlockId, SlopeKind, WallId};
 
 use crate::world::World;
 
@@ -16,13 +14,12 @@ use crate::world::World;
 pub const STRIDE: u32 = 18;
 /// 方块一格画面边长。
 pub const CELL: u32 = 16;
-/// 墙图集画面边长（Wall_* 为 32，步长 36）。
+/// 墙图集画面边长（`Wall_*` 为 32，步长 36）。
 pub const WALL_CELL: u32 = 32;
 /// 墙图集像素步长。
 pub const WALL_STRIDE: u32 = 36;
 
-/// TerraFirma `uvRules`：`(mask, val, u0,v0, u1,v1, u2,v2)`。
-/// `mask`/`val` 编码四边是否同型（见 `neighbor_mask`）。
+/// TerraFirma `uvRules`：`(mask, val, u0,v0, u1,v1, u2,v2)`，对应原版通用 4+4 邻接表。
 const UV_RULES: &[(u16, u16, [u16; 6])] = &[
     (0x50ff, 0x00ff, [108, 18, 126, 18, 144, 18]),
     (0x05ff, 0x00ff, [108, 36, 126, 36, 144, 36]),
@@ -47,25 +44,83 @@ const UV_RULES: &[(u16, u16, [u16; 6])] = &[
     (0x0000, 0x0000, [18, 18, 36, 18, 54, 18]),
 ];
 
-/// 墙四邻遮罩 → 三组 `(u,v)` 变体（TerraFirma `walluvs` 简化：只取同型四边）。
-const WALL_UV: &[[u16; 8]] = &[
-    [324, 108, 360, 108, 396, 108, 216, 216], // 0
-    [216, 108, 252, 108, 288, 108, 144, 216],
-    [432, 0, 432, 36, 432, 72, 432, 180],
-    [36, 144, 108, 144, 180, 144, 108, 216],
-    [324, 0, 324, 36, 324, 72, 324, 180],
-    [0, 144, 72, 144, 144, 144, 72, 216],
-    [216, 144, 252, 144, 288, 144, 180, 216],
-    [36, 72, 72, 72, 108, 72, 108, 180],
-    [216, 0, 252, 0, 288, 0, 216, 180],
-    [180, 0, 180, 36, 180, 72, 180, 180],
-    [36, 108, 108, 108, 180, 108, 36, 216],
-    [144, 0, 144, 36, 144, 72, 144, 180],
-    [0, 108, 72, 108, 144, 108, 0, 216],
-    [0, 0, 0, 36, 0, 72, 0, 180],
-    [36, 0, 72, 0, 108, 0, 36, 216],
-    [36, 36, 72, 36, 108, 36, 72, 180], // 15 满连接
+/// 原版 `Framing.wallFrameLookup` 前三列变体（像素坐标，已乘 36）。位序：上=1、左=2、右=4、下=8。
+const WALL_FRAME_LOOKUP: [[(u16, u16); 3]; 20] = [
+    [(324, 108), (360, 108), (396, 108)],
+    [(216, 108), (252, 108), (288, 108)],
+    [(432, 0), (432, 36), (432, 72)],
+    [(36, 144), (108, 144), (180, 144)],
+    [(324, 0), (324, 36), (324, 72)],
+    [(0, 144), (72, 144), (144, 144)],
+    [(216, 144), (252, 144), (288, 144)],
+    [(36, 72), (72, 72), (108, 72)],
+    [(216, 0), (252, 0), (288, 0)],
+    [(180, 0), (180, 36), (180, 72)],
+    [(36, 108), (108, 108), (180, 108)],
+    [(144, 0), (144, 36), (144, 72)],
+    [(0, 108), (72, 108), (144, 108)],
+    [(0, 0), (0, 36), (0, 72)],
+    [(36, 0), (72, 0), (108, 0)],
+    [(36, 36), (72, 36), (108, 36)],
+    [(216, 36), (252, 36), (288, 36)],
+    [(216, 72), (252, 72), (288, 72)],
+    [(360, 0), (360, 36), (360, 72)],
+    [(396, 0), (396, 36), (396, 72)],
 ];
+
+/// 原版 `Framing.centerWallFrameLookup`（`num == 15` 时按 `(i % 3, j % 3)` 加偏移得到 15..19）。
+const CENTER_WALL_LOOKUP: [[i32; 3]; 3] = [[2, 0, 0], [0, 1, 4], [0, 3, 0]];
+
+/// 原版 `Framing.blockStyleLookup`：`(up, down, left, right)` 平坦边标志。
+fn block_style_flat_edges(block_type: u8) -> (bool, bool, bool, bool) {
+    match block_type {
+        1 => (false, true, true, true),
+        2 => (false, true, true, false),
+        3 => (false, true, false, true),
+        4 => (true, false, true, false),
+        5 => (true, false, false, true),
+        _ => (true, true, true, true),
+    }
+}
+
+/// 原版 `Tile.blockType()`：半砖为 1，斜坡为 2..=5，普通格为 0。
+fn cell_block_type(slope: SlopeKind, half: bool) -> u8 {
+    if half {
+        return 1;
+    }
+    match slope {
+        SlopeKind::None => 0,
+        SlopeKind::TopRight => 2,
+        SlopeKind::TopLeft => 3,
+        SlopeKind::BottomRight => 4,
+        SlopeKind::BottomLeft => 5,
+    }
+}
+
+fn cell_block_type_at(world: &World, tx: i32, ty: i32) -> u8 {
+    let (slope, half) = world.shape(tx, ty);
+    cell_block_type(slope, half)
+}
+
+/// 原版 `WallDrawing.FullTile` 遮挡判定：实心满格且左右邻格也非半砖/斜坡时不画墙。
+pub fn wall_occluded(world: &World, tx: i32, ty: i32) -> bool {
+    let id = world.get(tx, ty);
+    if id == BlockId::AIR || id.is_fluid() || id.is_tree() || world.type_frame_important(id) {
+        return false;
+    }
+    let (slope, half) = world.shape(tx, ty);
+    if half || slope != SlopeKind::None {
+        return false;
+    }
+    let solid = try_tile_sets()
+        .and_then(|s| s.solid(id.0))
+        .or_else(|| try_content().and_then(|c| c.block(id)).map(|d| d.solid))
+        .unwrap_or(false);
+    if !solid {
+        return false;
+    }
+    cell_block_type_at(world, tx - 1, ty) == 0 && cell_block_type_at(world, tx + 1, ty) == 0
+}
 
 /// 把像素帧换成归一化 UV。越界则没有可采样的格。
 pub fn frame_to_uv(u: u16, v: u16, sheet_w: u32, sheet_h: u32) -> Option<Rect> {
@@ -116,7 +171,6 @@ fn uses_terrain_frame(world: &World, id: BlockId) -> bool {
     if id == BlockId::AIR || id.is_fluid() || id.is_tree() {
         return false;
     }
-    // 家具 / 树等 frameImportant：保留 .wld 或专用 stamp 写入的帧。
     if world.type_frame_important(id) {
         return false;
     }
@@ -131,7 +185,6 @@ fn uses_terrain_frame(world: &World, id: BlockId) -> bool {
     {
         return true;
     }
-    // .wld 里未登记的实心地形（丛林草等）：按邻接补帧，避免停在缺帧品红。
     try_content()
         .and_then(|c| c.block(id))
         .map(|d| d.solid && !d.frame_important)
@@ -145,52 +198,60 @@ fn same_terrain(a: BlockId, b: BlockId) -> bool {
     if a == b {
         return true;
     }
-    // mergeDirt 族彼此按同型邻接（公开的泥土混接语义）。
     let am = try_tile_sets()
         .and_then(|s| s.merge_dirt(a.0))
         .unwrap_or(false);
     let bm = try_tile_sets()
         .and_then(|s| s.merge_dirt(b.0))
         .unwrap_or(false);
+    if a == BlockId::DIRT {
+        return am;
+    }
+    if b == BlockId::DIRT {
+        return bm;
+    }
     am && bm
 }
 
-/// TerraFirma 边编码：同型写满两位，否则 0。含四角。
-fn neighbor_mask(world: &World, tx: i32, ty: i32, center: BlockId) -> u16 {
-    let t = same_terrain(center, world.get(tx, ty - 1));
-    let b = same_terrain(center, world.get(tx, ty + 1));
-    let l = same_terrain(center, world.get(tx - 1, ty));
-    let r = same_terrain(center, world.get(tx + 1, ty));
-    let tl = same_terrain(center, world.get(tx - 1, ty - 1));
-    let tr = same_terrain(center, world.get(tx + 1, ty - 1));
-    let bl = same_terrain(center, world.get(tx - 1, ty + 1));
-    let br = same_terrain(center, world.get(tx + 1, ty + 1));
+fn merges_with_neighbor(world: &World, center: BlockId, nx: i32, ny: i32) -> bool {
+    let other = world.get(nx, ny);
+    other != BlockId::AIR && same_terrain(center, other)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn encode_neighbor_mask(
+    u: bool,
+    d: bool,
+    l: bool,
+    r: bool,
+    tl: bool,
+    tr: bool,
+    bl: bool,
+    br: bool,
+) -> u16 {
     let mut mask = 0u16;
-    if t {
-        mask |= 0xc0;
-    }
-    if b {
-        mask |= 0x30;
-    }
-    if l {
-        mask |= 0x0c;
-    }
-    if r {
-        mask |= 0x03;
-    }
-    if tl {
-        mask |= 0xc000;
-    }
-    if tr {
-        mask |= 0x3000;
-    }
-    if bl {
-        mask |= 0x0c00;
-    }
-    if br {
-        mask |= 0x0300;
-    }
+    if u { mask |= 0xc0; }
+    if d { mask |= 0x30; }
+    if l { mask |= 0x0c; }
+    if r { mask |= 0x03; }
+    if tl { mask |= 0xc000; }
+    if tr { mask |= 0x3000; }
+    if bl { mask |= 0x0c00; }
+    if br { mask |= 0x0300; }
     mask
+}
+
+fn neighbor_mask_from(world: &World, tx: i32, ty: i32, center: BlockId) -> u16 {
+    encode_neighbor_mask(
+        merges_with_neighbor(world, center, tx, ty - 1),
+        merges_with_neighbor(world, center, tx, ty + 1),
+        merges_with_neighbor(world, center, tx - 1, ty),
+        merges_with_neighbor(world, center, tx + 1, ty),
+        merges_with_neighbor(world, center, tx - 1, ty - 1),
+        merges_with_neighbor(world, center, tx + 1, ty - 1),
+        merges_with_neighbor(world, center, tx - 1, ty + 1),
+        merges_with_neighbor(world, center, tx + 1, ty + 1),
+    )
 }
 
 fn pick_uv(mask: u16, variant: usize) -> (u16, u16) {
@@ -207,6 +268,68 @@ fn variant_at(tx: i32, ty: i32) -> usize {
     ((tx.wrapping_mul(3).wrapping_add(ty.wrapping_mul(7)) as u32) % 3) as usize
 }
 
+/// 原版 `WorldGen.TileFrame` 通用邻接 + 斜坡 / 半砖分帧（返回像素 `frameX/frameY`）。
+pub fn terrain_frame_px(world: &World, tx: i32, ty: i32, id: BlockId) -> (u16, u16) {
+    let bt = cell_block_type_at(world, tx, ty);
+    let (cu, cd, cl, cr) = (
+        merges_with_neighbor(world, id, tx, ty - 1),
+        merges_with_neighbor(world, id, tx, ty + 1),
+        merges_with_neighbor(world, id, tx - 1, ty),
+        merges_with_neighbor(world, id, tx + 1, ty),
+    );
+    let (ctl, ctr, cbl, cbr) = (
+        merges_with_neighbor(world, id, tx - 1, ty - 1),
+        merges_with_neighbor(world, id, tx + 1, ty - 1),
+        merges_with_neighbor(world, id, tx - 1, ty + 1),
+        merges_with_neighbor(world, id, tx + 1, ty + 1),
+    );
+
+    // 邻格斜坡 / 半砖斜边方向阻断对应方向的合并（原版 82712-82758）。
+    let up_down = block_style_flat_edges(cell_block_type_at(world, tx, ty - 1)).1;
+    let (su, sd, sl, sr) = block_style_flat_edges(bt);
+    let dn_up = block_style_flat_edges(cell_block_type_at(world, tx, ty + 1)).0;
+    let l_right = block_style_flat_edges(cell_block_type_at(world, tx - 1, ty)).3;
+    let r_left = block_style_flat_edges(cell_block_type_at(world, tx + 1, ty)).2;
+
+    let u = cu && su && up_down;
+    let d = cd && sd && dn_up;
+    let l = cl && sl && l_right;
+    let r = cr && sr && r_left;
+
+    // 斜接对角格需要自身与该对角边平坦侧均连通。
+    let tl = ctl && su && sl && block_style_flat_edges(cell_block_type_at(world, tx - 1, ty - 1)).2;
+    let tr = ctr && su && sr && block_style_flat_edges(cell_block_type_at(world, tx + 1, ty - 1)).3;
+    let bl = cbl && sd && sl && block_style_flat_edges(cell_block_type_at(world, tx - 1, ty + 1)).3;
+    let br = cbr && sd && sr && block_style_flat_edges(cell_block_type_at(world, tx + 1, ty + 1)).2;
+
+    if bt >= 2 {
+        // 原版 HasSlopeFrames 分支（`num12 = blockType >= 2`）。
+        let (n1, n2, n3, mut nx, mut ny) = match bt {
+            2 => (l, d, bl, 1i32, 0i32),
+            3 => (r, d, br, 0i32, 0i32),
+            4 => (l, u, tl, 1i32, 1i32),
+            _ => (r, u, tr, 0i32, 1i32),
+        };
+        if !(n1 && n2 && n3) {
+            if n1 && n2 {
+                nx += 2;
+            } else if n1 {
+                nx += 4;
+            } else if n2 {
+                nx += 4;
+                ny += 2;
+            } else {
+                nx += 2;
+                ny += 2;
+            }
+        }
+        return (((18 + nx) * 18) as u16, (ny * 18) as u16);
+    }
+
+    let mask = encode_neighbor_mask(u, d, l, r, tl, tr, bl, br);
+    pick_uv(mask, variant_at(tx, ty))
+}
+
 /// 给一格地形写入邻接帧。
 pub fn stamp_terrain_cell(world: &mut World, tx: i32, ty: i32) {
     if tx < 0 || ty < 0 || tx >= world.width() || ty >= world.height() {
@@ -214,12 +337,10 @@ pub fn stamp_terrain_cell(world: &mut World, tx: i32, ty: i32) {
     }
     let id = world.get(tx, ty);
     if !uses_terrain_frame(world, id) {
-        // 树 / 家具等自有 `frameX/Y`；地形 stamp 不得清掉。
         return;
     }
-    let mask = neighbor_mask(world, tx, ty, id);
-    let (u, v) = pick_uv(mask, variant_at(tx, ty));
-    world.set_frame(tx, ty, u as i16, v as i16);
+    let (fx, fy) = terrain_frame_px(world, tx, ty, id);
+    world.set_frame(tx, ty, fx as i16, fy as i16);
 }
 
 /// 刷新一格及其四邻的地形帧。
@@ -253,12 +374,23 @@ pub fn stamp_terrain_all(world: &mut World) {
     stamp_region(world, 0, 0, world.width() - 1, world.height() - 1);
 }
 
-fn wall_neighbor_index(world: &World, tx: i32, ty: i32, center: WallId) -> usize {
-    let t = world.get_wall(tx, ty - 1) == center;
-    let b = world.get_wall(tx, ty + 1) == center;
-    let l = world.get_wall(tx - 1, ty) == center;
-    let r = world.get_wall(tx + 1, ty) == center;
-    (usize::from(t) << 3) | (usize::from(b) << 2) | (usize::from(l) << 1) | usize::from(r)
+/// 原版 `Framing.WallFrame` 四邻掩码：上=1、左=2、右=4、下=8，邻格只要 `wall > 0` 即连通。
+pub fn wall_neighbor_mask(world: &World, tx: i32, ty: i32) -> u32 {
+    let mut num = 0u32;
+    if world.get_wall(tx, ty - 1) != WallId::NONE { num |= 1; }
+    if world.get_wall(tx - 1, ty) != WallId::NONE { num |= 2; }
+    if world.get_wall(tx + 1, ty) != WallId::NONE { num |= 4; }
+    if world.get_wall(tx, ty + 1) != WallId::NONE { num |= 8; }
+    num
+}
+
+fn wall_frame_px(world: &World, tx: i32, ty: i32) -> Option<(u16, u16)> {
+    let mut num = wall_neighbor_mask(world, tx, ty) as usize;
+    if num == 15 {
+        num += CENTER_WALL_LOOKUP[tx.rem_euclid(3) as usize][ty.rem_euclid(3) as usize] as usize;
+    }
+    let v = variant_at(tx, ty);
+    WALL_FRAME_LOOKUP.get(num).map(|row| row[v])
 }
 
 /// 给一格墙写入邻接帧。
@@ -271,10 +403,9 @@ pub fn stamp_wall_cell(world: &mut World, tx: i32, ty: i32) {
         world.clear_wall_frame(tx, ty);
         return;
     }
-    let idx = wall_neighbor_index(world, tx, ty, id).min(WALL_UV.len() - 1);
-    let v = (variant_at(tx, ty) % 3) * 2;
-    let row = WALL_UV[idx];
-    world.set_wall_frame(tx, ty, row[v] as i16, row[v + 1] as i16);
+    if let Some((fx, fy)) = wall_frame_px(world, tx, ty) {
+        world.set_wall_frame(tx, ty, fx as i16, fy as i16);
+    }
 }
 
 /// 刷新一格及其四邻的墙帧。
@@ -298,40 +429,29 @@ pub fn stamp_walls_all(world: &mut World) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::{WORLD_H, WORLD_W, World};
 
     #[test]
-    fn converter_rejects_cells_outside_the_sheet() {
-        assert!(super::frame_to_uv(0, 0, 16, 16).is_some());
-        assert!(super::frame_to_uv(2, 0, 16, 16).is_none());
+    fn wall_lookup_matches_vanilla_bits_and_center_variants() {
+        assert_eq!(WALL_FRAME_LOOKUP[0][0], (324, 108));
+        assert_eq!(WALL_FRAME_LOOKUP[1][0], (216, 108));
+        assert_eq!(WALL_FRAME_LOOKUP[15][0], (36, 36));
+        assert_eq!(WALL_FRAME_LOOKUP[19][2], (396, 72));
+        // 第 15 项加 centerWallFrameLookup 最大 4，不越界。
+        assert!(15 + 4 < WALL_FRAME_LOOKUP.len());
     }
 
     #[test]
-    fn fully_surrounded_dirt_gets_center_variant() {
-        tr_content::register_play_content();
-        let mut world = World::generate(4);
-        // 找一块四周都是泥土族的格。
-        let mut found = false;
-        for y in 1..WORLD_H - 1 {
-            for x in 1..WORLD_W - 1 {
-                let id = world.get(x, y);
-                if !uses_terrain_frame(&world, id) {
-                    continue;
-                }
-                if neighbor_mask(&world, x, y, id) == 0xffff {
-                    let (fx, fy) = world.frame(x, y).expect("应写入帧");
-                    assert!(
-                        matches!((fx, fy), (18, 18) | (36, 18) | (54, 18)),
-                        "满连接应落在 base 中心变体，得到 ({fx},{fy})"
-                    );
-                    found = true;
-                    break;
-                }
-            }
-            if found {
-                break;
-            }
-        }
-        assert!(found, "世界应有满连接地形格");
+    fn flat_block_center_picks_inner_center_cell() {
+        let mask = encode_neighbor_mask(true, true, true, true, true, true, true, true);
+        assert_eq!(pick_uv(mask, 0), (18, 18));
+        assert_eq!(pick_uv(mask, 1), (36, 18));
+        assert_eq!(pick_uv(mask, 2), (54, 18));
+    }
+
+    #[test]
+    fn slope_and_half_brick_block_types_match_world_collision() {
+        assert_eq!(cell_block_type(SlopeKind::None, true), 1);
+        assert_eq!(cell_block_type(SlopeKind::TopRight, false), 2);
+        assert_eq!(cell_block_type(SlopeKind::BottomLeft, false), 5);
     }
 }

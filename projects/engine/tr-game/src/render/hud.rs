@@ -57,12 +57,13 @@ fn item_swatch(id: ItemId) -> Color {
 }
 
 pub(crate) fn hotbar_geom(screen_w: f32, screen_h: f32) -> (f32, f32, f32, f32, usize) {
-    let slot = 44.0;
-    let gap = 4.0;
+    // 原版 DrawInventory：左上角 (20, 20)，格背景 52×52、步长 56，缩放 inventoryScale=0.85。
+    let slot = 52.0 * 0.85;
+    let step = 56.0 * 0.85;
+    let gap = step - slot;
     let n = HOTBAR_SLOTS;
-    let total = n as f32 * slot + (n - 1) as f32 * gap;
-    let base_x = (screen_w - total) * 0.5;
-    let base_y = screen_h - slot - 18.0;
+    let base_x = 20.0;
+    let base_y = 20.0;
     (base_x, base_y, slot, gap, n)
 }
 
@@ -346,7 +347,6 @@ impl TerrariaState {
 
         if brand_rect(self.view.screen_w, self.view.screen_h).contains(p)
             || vitals_rect(self.view.screen_w).contains(p)
-            || minimap_chip_rect().contains(p)
         {
             return HudPointer::Chrome;
         }

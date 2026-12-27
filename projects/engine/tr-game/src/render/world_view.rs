@@ -14,22 +14,6 @@ use tr_world::{
     TILE, World, screen_len, screen_of, view_extent, wrap_delta_x,
 };
 
-fn paint_cracks(draw: &mut DrawList, sx: f32, sy: f32, ratio: f32) {
-    let a = (0.35 + ratio * 0.55).clamp(0.0, 0.9);
-    let c = Color::rgba(0.05, 0.05, 0.08, a);
-    let stage = (ratio * 3.0).ceil() as i32;
-    draw.fill_rect(Rect::new(sx + 3.0, sy + 4.0, 8.0, 2.0), c);
-    draw.fill_rect(Rect::new(sx + 9.0, sy + 8.0, 2.0, 7.0), c);
-    if stage >= 2 {
-        draw.fill_rect(Rect::new(sx + 2.0, sy + 12.0, 10.0, 2.0), c);
-        draw.fill_rect(Rect::new(sx + 14.0, sy + 3.0, 2.0, 9.0), c);
-    }
-    if stage >= 3 {
-        draw.fill_rect(Rect::new(sx + 5.0, sy + 15.0, 9.0, 2.0), c);
-        draw.fill_rect(Rect::new(sx + 11.0, sy + 10.0, 6.0, 2.0), c);
-    }
-}
-
 /// 材质色 × 彩色光照（通道可 >1 做局部过曝暖感）。
 fn shade(c: Color, light: LightSample) -> Color {
     // 彩色光材质响应：主导通道略抬、非主导略压，避免只做均匀变暗。
@@ -41,115 +25,13 @@ fn shade(c: Color, light: LightSample) -> Color {
     Color::rgba(r.clamp(0.0, 1.0), g.clamp(0.0, 1.0), b.clamp(0.0, 1.0), c.a)
 }
 
+#[allow(dead_code)]
 fn tile_hash(tx: i32, ty: i32) -> u32 {
     let mut n = (tx as u32)
         .wrapping_mul(374761393)
         .wrapping_add((ty as u32).wrapping_mul(668265263));
     n = (n ^ (n >> 13)).wrapping_mul(1274126177);
     n ^ (n >> 16)
-}
-
-/// 按格子镜像同一张贴图，打破整面墙的重复印章。
-fn varied_uv(uv: Rect, tx: i32, ty: i32, flip_y: bool) -> Rect {
-    let h = tile_hash(tx, ty);
-    let mut uv = uv;
-    if h & 1 != 0 {
-        uv.x += uv.w;
-        uv.w = -uv.w;
-    }
-    if flip_y && (h >> 1) & 1 != 0 {
-        uv.y += uv.h;
-        uv.h = -uv.h;
-    }
-    uv
-}
-
-fn stamp_can_flip_y(id: BlockId) -> bool {
-    matches!(
-        id,
-        BlockId::DIRT
-            | BlockId::STONE
-            | BlockId::SAND
-            | BlockId::SNOW
-            | BlockId::COPPER_ORE
-            | BlockId::IRON_ORE
-    )
-}
-
-/// 半砖 / 斜坡：把整格绘制拆成若干 dest+uv 条带，避免斜坡仍画成满格。
-fn shaped_tile_quads(
-    sx: f32,
-    sy: f32,
-    tile_px: f32,
-    uv: Rect,
-    slope: tr_types::SlopeKind,
-    half: bool,
-) -> Vec<(Rect, Rect)> {
-    if half {
-        return vec![(
-            Rect::new(sx, sy + tile_px * 0.5, tile_px, tile_px * 0.5),
-            Rect::new(uv.x, uv.y + uv.h * 0.5, uv.w, uv.h * 0.5),
-        )];
-    }
-    // 细条近似斜边；相邻细条高度方向重叠 1 像素，避免小数像素接缝漏出背景。
-    let strips = 8.0_f32;
-    let sh = tile_px / strips;
-    let uvh = uv.h / strips;
-    let strip_uvh = uvh + uv.h / tile_px.max(1.0);
-    let at = |i: usize| (i as f32 / strips, (i as f32 + 0.5) / strips);
-    match slope {
-        tr_types::SlopeKind::None => vec![(Rect::new(sx, sy, tile_px, tile_px), uv)],
-        tr_types::SlopeKind::TopRight => {
-            (0..8)
-                .map(|i| {
-                    let (t0, mid) = at(i);
-                    let w_frac = mid.clamp(0.05, 1.0);
-                    (
-                        Rect::new(sx, sy + t0 * tile_px, tile_px * w_frac, sh + 1.0),
-                        Rect::new(uv.x, uv.y + t0 * uv.h, uv.w * w_frac, strip_uvh),
-                    )
-                })
-                .collect()
-        }
-        tr_types::SlopeKind::TopLeft => {
-            (0..8)
-                .map(|i| {
-                    let (t0, mid) = at(i);
-                    let empty = (1.0 - mid).clamp(0.0, 0.95);
-                    let w_frac = 1.0 - empty;
-                    (
-                        Rect::new(sx + tile_px * empty, sy + t0 * tile_px, tile_px * w_frac, sh + 1.0),
-                        Rect::new(uv.x + uv.w * empty, uv.y + t0 * uv.h, uv.w * w_frac, strip_uvh),
-                    )
-                })
-                .collect()
-        }
-        tr_types::SlopeKind::BottomLeft => {
-            (0..8)
-                .map(|i| {
-                    let (t0, mid) = at(i);
-                    let empty = mid.clamp(0.0, 0.95);
-                    let w_frac = (1.0 - empty).max(0.05);
-                    (
-                        Rect::new(sx + tile_px * empty, sy + t0 * tile_px, tile_px * w_frac, sh + 1.0),
-                        Rect::new(uv.x + uv.w * empty, uv.y + t0 * uv.h, uv.w * w_frac, strip_uvh),
-                    )
-                })
-                .collect()
-        }
-        tr_types::SlopeKind::BottomRight => {
-            (0..8)
-                .map(|i| {
-                    let (t0, mid) = at(i);
-                    let w_frac = (1.0 - mid).clamp(0.05, 1.0);
-                    (
-                        Rect::new(sx, sy + t0 * tile_px, tile_px * w_frac, sh + 1.0),
-                        Rect::new(uv.x, uv.y + t0 * uv.h, uv.w * w_frac, strip_uvh),
-                    )
-                })
-                .collect()
-        }
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -192,50 +74,6 @@ fn light_tint(kind: BlockId) -> Color {
     }
 }
 
-/// 光源加性光晕（伪 bloom）：叠在瓦片之上、实体之前。
-fn paint_light_halos(
-    draw: &mut DrawList,
-    cam_x: f32,
-    cam_y: f32,
-    lights: &[LightSrc],
-    day_t: f32,
-    atlas: Option<crate::tiles::TileView>,
-) {
-    for src in lights {
-        let cx = src.x as f32 * TILE + TILE * 0.5 - cam_x;
-        let cy = src.y as f32 * TILE + TILE * 0.35 - cam_y;
-        let tint = light_tint(src.kind);
-        let flicker = match src.kind {
-            BlockId::TORCH | BlockId::FURNACE => {
-                0.85 + 0.15 * (day_t * 9.0 + src.x as f32 * 0.7).sin()
-            }
-            _ => 1.0,
-        };
-        let base_r = src.radius as f32 * TILE * 0.55;
-        if let Some(halo) = atlas {
-            for (scale, a) in [(1.0, 0.10), (0.62, 0.14), (0.32, 0.22), (0.14, 0.32)] {
-                let r = base_r * scale;
-                draw.tex_rect(
-                    halo.tex,
-                    Rect::new(cx - r, cy - r, r * 2.0, r * 2.0),
-                    halo.uv,
-                    Color::rgba(tint.r, tint.g, tint.b, a * flicker),
-                );
-            }
-        } else {
-            for (scale, a) in [(1.0, 0.07), (0.62, 0.11), (0.32, 0.18), (0.14, 0.28)] {
-                fill_disc(
-                    draw,
-                    cx,
-                    cy,
-                    base_r * scale,
-                    Color::rgba(tint.r, tint.g, tint.b, a * flicker),
-                );
-            }
-        }
-    }
-}
-
 pub(crate) fn dayness_for_phase(phase: f32) -> f32 {
     let phase = phase.rem_euclid(1.0);
     // 04:30..06:00 日出 (0.1875..0.25)，06:00..18:00 白昼，18:00..19:30 日落 (0.75..0.8125)。
@@ -257,6 +95,7 @@ fn dayness_from_phase(phase: f32) -> f32 {
 }
 
 /// 近似实心圆（逐行扫描，层数少时开销可接受）。
+#[allow(dead_code)]
 fn fill_disc(draw: &mut DrawList, cx: f32, cy: f32, radius: f32, color: Color) {
     let r = radius.max(1.0);
     let y0 = (cy - r).floor() as i32;
@@ -492,35 +331,6 @@ fn paint_biome_weather(
     }
 }
 
-/// 挥击短暂弧光：朝面向一侧扇形短条。
-fn paint_swing_arc(draw: &mut DrawList, player: &crate::player::Player, cam_x: f32, cam_y: f32) {
-    let flash = player.swing_flash();
-    if flash < 0.35 {
-        return;
-    }
-    let fade = ((flash - 0.35) / 0.65).clamp(0.0, 1.0);
-    let dir = if player.facing >= 0.0 { 1.0 } else { -1.0 };
-    let px = cam_x + wrap_delta_x(cam_x, player.x);
-    let cx = px + crate::player::HIT_W * 0.5 - cam_x + dir * 10.0;
-    let cy = player.y + crate::player::HIT_H * 0.45 - cam_y;
-    let a = 0.35 * fade;
-    let item = player.selected_item();
-    let tint = if item.melee_damage().is_some() || item.is_tool() {
-        Color::rgba(1.0, 0.92, 0.55, a)
-    } else {
-        Color::rgba(0.85, 0.9, 1.0, a * 0.7)
-    };
-    for i in 0..5 {
-        let t = i as f32 / 4.0;
-        let ang = (t - 0.5) * 1.1;
-        let reach = 18.0 + fade * 10.0;
-        let ox = cx + dir * ang.cos() * reach;
-        let oy = cy + ang.sin() * reach * 0.85;
-        let s = 3.0 + (1.0 - (t - 0.5).abs() * 2.0) * 2.0;
-        draw.fill_rect(Rect::new(ox - s * 0.5, oy - s * 0.5, s, s * 0.7), tint);
-    }
-}
-
 impl TerrariaState {
     pub(crate) fn draw_world(&self, draw: &mut DrawList) {
         let sw = self.view.screen_w;
@@ -561,54 +371,31 @@ impl TerrariaState {
         let lmap = LightMap::build(world, x0, y0, x1, y1, sky_amb, dayness);
 
         // 背景墙整层先画。后面的实心块盖住同一格；平台、火把、家具不再挡住墙。
+        // 原版墙：32×32 源格居中盖在格子上（四边各伸出半格），实心满格遮挡或黑光格不画。
         for ty in y0..=y1 {
             for tx in x0..=x1 {
                 let wall = world.get_wall(tx, ty);
-                if wall == tr_types::WallId::NONE {
+                if wall == tr_types::WallId::NONE || tr_world::wall_occluded(world, tx, ty) {
                     continue;
                 }
-                let (r, g, b) = wall.color().unwrap_or((0.30, 0.30, 0.34));
                 let light = lmap.sample(tx, ty);
-                let sx = screen_of(tx as f32 * TILE, self.camera.x);
-                let sy = screen_of(ty as f32 * TILE, self.camera.y);
+                if light.r <= 0.02 && light.g <= 0.02 && light.b <= 0.02 {
+                    continue;
+                }
                 if let Some(view) = self.render.tile_atlas.wall_framed(world, tx, ty) {
+                    let sx = screen_of(tx as f32 * TILE, self.camera.x);
+                    let sy = screen_of(ty as f32 * TILE, self.camera.y);
                     draw.tex_rect(
                         view.tex,
-                        Rect::new(sx, sy, tile_px, tile_px),
+                        Rect::new(
+                            sx - tile_px * 0.5,
+                            sy - tile_px * 0.5,
+                            tile_px * 2.0,
+                            tile_px * 2.0,
+                        ),
                         view.uv,
                         shade(Color::rgb(1.0, 1.0, 1.0), light),
                     );
-                } else if self.render.tile_atlas.missing_wall_frame(world, tx, ty) {
-                    // 图集在、帧不对：品红标错，禁止静默猜 UV。
-                    draw.fill_rect(
-                        Rect::new(sx, sy, tile_px, tile_px),
-                        shade(Color::rgb(1.0, 0.0, 1.0), light),
-                    );
-                } else if let Some(view) = self.render.tile_atlas.wall(wall) {
-                    draw.tex_rect(
-                        view.tex,
-                        Rect::new(sx, sy, tile_px, tile_px),
-                        varied_uv(view.uv, tx, ty, true),
-                        shade(Color::rgb(1.0, 1.0, 1.0), light),
-                    );
-                } else {
-                    draw.fill_rect(
-                        Rect::new(sx, sy, tile_px, tile_px),
-                        shade(Color::rgb(r, g, b), light),
-                    );
-                }
-                let crack = world.wall_damage_ratio(tx, ty);
-                if crack > 0.05 {
-                    if let Some(view) = self.render.tile_atlas.crack() {
-                        draw.tex_rect(
-                            view.tex,
-                            Rect::new(sx, sy, tile_px, tile_px),
-                            view.uv,
-                            Color::rgba(1.0, 1.0, 1.0, (0.25 + crack * 0.45).clamp(0.0, 0.75)),
-                        );
-                    } else {
-                        paint_cracks(draw, sx, sy, crack * 0.85);
-                    }
                 }
             }
         }
@@ -650,7 +437,6 @@ impl TerrariaState {
                 if id == BlockId::AIR {
                     continue;
                 }
-                // 自然树已由背景层绘制；液体已画；遗留假叶不画。
                 if id.is_tree()
                     || id == BlockId::LEAF
                     || id == BlockId::WATER
@@ -663,165 +449,43 @@ impl TerrariaState {
                 let sx = screen_of(tx as f32 * TILE, self.camera.x);
                 let sy = screen_of(ty as f32 * TILE, self.camera.y);
 
-                let drawn_atlas = if let Some(view) = self.render.tile_atlas.block_framed(world, tx, ty) {
-                    // 地形 framing 已含变体；家具等仍可轻微镜像打破印章。
-                    let uv = if matches!(
-                        id,
-                        BlockId::DIRT
-                            | BlockId::GRASS
-                            | BlockId::STONE
-                            | BlockId::SAND
-                            | BlockId::SNOW
-                            | BlockId::COPPER_ORE
-                            | BlockId::IRON_ORE
-                    ) {
-                        view.uv
-                    } else {
-                        varied_uv(view.uv, tx, ty, stamp_can_flip_y(id))
-                    };
-                    let (slope, half) = world.shape(tx, ty);
+                if let Some(view) = self.render.tile_atlas.block_framed(world, tx, ty) {
                     let tint = shade(Color::rgb(1.0, 1.0, 1.0), light);
-                    for (dest, quv) in shaped_tile_quads(sx, sy, tile_px, uv, slope, half) {
-                        draw.tex_rect(view.tex, dest, quv, tint);
-                    }
-                    true
-                } else if self.render.tile_atlas.missing_block_frame(world, tx, ty) {
-                    // 图集在、帧不对：品红标错，禁止静默猜 UV。
-                    let (slope, half) = world.shape(tx, ty);
-                    let tint = shade(Color::rgb(1.0, 0.0, 1.0), light);
-                    for (dest, _) in shaped_tile_quads(
-                        sx,
-                        sy,
-                        tile_px,
-                        Rect::new(0.0, 0.0, 1.0, 1.0),
-                        slope,
-                        half,
-                    ) {
-                        draw.fill_rect(dest, tint);
-                    }
-                    true
-                } else {
-                    false
-                };
-
-                if !drawn_atlas {
-                    let c = id.color();
-                    let color = Color::rgba(c[0], c[1], c[2], c[3]);
-                    if id.is_ladder() && !id.is_platform() {
-                        // 本地木梯用横档剪影；绳索类用竖条。
-                        let ladder_rails = id == BlockId::LADDER;
-                        if ladder_rails {
-                            draw.fill_rect(
-                                Rect::new(sx + TILE * 0.28, sy, TILE * 0.12, TILE),
-                                shade(Color::rgb(0.55, 0.35, 0.16), light),
-                            );
-                            draw.fill_rect(
-                                Rect::new(sx + TILE * 0.6, sy, TILE * 0.12, TILE),
-                                shade(Color::rgb(0.55, 0.35, 0.16), light),
-                            );
-                            for k in 0..3 {
-                                let ry = sy + 4.0 + k as f32 * (TILE / 3.0);
-                                draw.fill_rect(
-                                    Rect::new(sx + TILE * 0.28, ry, TILE * 0.44, 3.0),
-                                    shade(Color::rgb(0.7, 0.48, 0.22), light),
-                                );
-                            }
-                        } else {
-                            draw.fill_rect(
-                                Rect::new(sx + TILE * 0.42, sy, TILE * 0.16, TILE),
-                                shade(Color::rgb(0.72, 0.55, 0.28), light),
-                            );
-                            for k in 0..4 {
-                                let ry = sy + 2.0 + k as f32 * (TILE / 4.0);
-                                draw.fill_rect(
-                                    Rect::new(sx + TILE * 0.34, ry, TILE * 0.32, 2.0),
-                                    shade(Color::rgb(0.55, 0.40, 0.18), light),
-                                );
-                            }
-                        }
-                    } else if id.is_platform() {
-                        draw.fill_rect(
-                            Rect::new(sx, sy + TILE * 0.55, TILE, TILE * 0.35),
-                            shade(Color::rgb(0.62, 0.4, 0.2), light),
-                        );
-                        draw.fill_rect(
-                            Rect::new(sx, sy + TILE * 0.55, TILE, 3.0),
-                            shade(Color::rgb(0.8, 0.55, 0.3), light),
+                    let (_slope, half) = world.shape(tx, ty);
+                    if half {
+                        // 原版半砖：取帧上半 8px 画在格子下半 8px。
+                        let quv = Rect::new(view.uv.x, view.uv.y, view.uv.w, view.uv.h * 0.5);
+                        draw.tex_rect(
+                            view.tex,
+                            Rect::new(sx, sy + tile_px * 0.5, tile_px, tile_px * 0.5),
+                            quv,
+                            tint,
                         );
                     } else {
-                        let (slope, half) = world.shape(tx, ty);
-                        let tint = shade(color, light);
-                        for (dest, _) in shaped_tile_quads(
-                            sx,
-                            sy,
-                            tile_px,
-                            Rect::new(0.0, 0.0, 1.0, 1.0),
-                            slope,
-                            half,
-                        ) {
-                            draw.fill_rect(dest, tint);
-                        }
-                    }
-                }
-
-                if id.emits_light() && id.light_radius() >= 8 && !drawn_atlas {
-                    let flicker = 0.75 + 0.25 * (self.play.day_t * 11.0 + tx as f32).sin();
-                    draw.fill_rect(
-                        Rect::new(sx + TILE * 0.42, sy + TILE * 0.35, TILE * 0.16, TILE * 0.5),
-                        shade(Color::rgb(0.4, 0.25, 0.12), light),
-                    );
-                    draw.fill_rect(
-                        Rect::new(sx + TILE * 0.32, sy + TILE * 0.12, TILE * 0.36, TILE * 0.32),
-                        Color::rgba(1.0, 0.7, 0.25, 0.55 + 0.35 * flicker),
-                    );
-                }
-
-                // 地形边缘由真实 Tiles_* 邻接帧本身表现，不再叠加程序化伪边缘/泡沫点线。
-
-                let crack = world.damage_ratio(tx, ty);
-                if crack > 0.05 {
-                    if let Some(view) = self.render.tile_atlas.crack() {
                         draw.tex_rect(
                             view.tex,
                             Rect::new(sx, sy, tile_px, tile_px),
                             view.uv,
-                            Color::rgba(1.0, 1.0, 1.0, (0.35 + crack * 0.55).clamp(0.0, 0.9)),
+                            tint,
                         );
-                    } else {
-                        paint_cracks(draw, sx, sy, crack);
                     }
                 }
-            }
-        }
 
-        // 液体前层：水面高光与落水条纹，盖在物块边缘上，仍在实体之前。
-        for ty in y0..=y1 {
-            for tx in x0..=x1 {
-                let id = world.get(tx, ty);
-                if id != BlockId::WATER && id != BlockId::LAVA {
-                    continue;
-                }
-                let light = lmap.sample(tx, ty);
-                let sx = screen_of(tx as f32 * TILE, self.camera.x);
-                let sy = screen_of(ty as f32 * TILE, self.camera.y);
-                if id == BlockId::LAVA {
-                    self.draw_lava_front(draw, world, tx, ty, sx, sy, light);
-                } else {
-                    self.draw_water_front(draw, world, tx, ty, sx, sy, light);
+                if let Some(view) =
+                    self.render.tile_atlas.crack_frame(world.damage_ratio(tx, ty), tx, ty)
+                {
+                    draw.tex_rect(
+                        view.tex,
+                        Rect::new(sx, sy, tile_px, tile_px),
+                        view.uv,
+                        shade(Color::rgb(1.0, 1.0, 1.0), light),
+                    );
                 }
             }
         }
 
-        paint_light_halos(
-            draw,
-            self.camera.x,
-            self.camera.y,
-            &lights,
-            self.play.day_t,
-            self.render.tile_atlas.halo(),
-        );
 
-
+        let _ = &lights;
         for d in &world.drops {
             if let Some(icon) = self.render.icon_atlas.view(d.item) {
                 let sx = screen_of(d.x, self.camera.x);
@@ -841,7 +505,6 @@ impl TerrariaState {
         }
 
         player.draw(draw, self.camera.x, self.camera.y, &self.render.player_atlas);
-        paint_swing_arc(draw, player, self.camera.x, self.camera.y);
         crate::grapple::draw(player, draw, self.camera.x, self.camera.y);
         for npc in &self.play.town_npcs {
             npc.draw(draw, self.camera.x, self.camera.y, &self.render.npc_atlas);
@@ -876,15 +539,7 @@ impl TerrariaState {
 
 
 
-        // 后期叠层：盖住世界与角色，不盖 HUD。
-        {
-            let ptx = world.wrap_tx(((player.x + crate::player::HIT_W * 0.5) / TILE).floor() as i32);
-            let pty = (player.y / TILE).floor() as i32;
-            let depth = (world.surface_at(ptx) - pty).max(0) as f32;
-            let cave = ((depth - 4.0) / 18.0).clamp(0.0, 1.0);
-            crate::postprocess::paint_cave_vignette(draw, sw, sh, cave);
-        }
-        crate::postprocess::paint_color_grade(draw, sw, sh, dayness);
+        // 受伤闪红保留，其余色带/暗角后处理叠层移除。
         // iframes 刚触发时接近 0.7，映射成闪屏强度。
         let hurt_t = ((player.iframes - 0.35) / 0.35).clamp(0.0, 1.0);
         crate::postprocess::paint_hurt_flash(draw, sw, sh, hurt_t);
@@ -926,38 +581,6 @@ impl TerrariaState {
         }
     }
 
-    /// 液体前层：只在暴露水面的格子上画满宽高光，避免窄宽条在格间形成虚线。
-    fn draw_water_front(
-        &self,
-        draw: &mut DrawList,
-        world: &World,
-        tx: i32,
-        ty: i32,
-        sx: f32,
-        sy: f32,
-        light: LightSample,
-    ) {
-        let lv = world.fluid_level(tx, ty);
-        let fill = lv.fill_ratio().clamp(0.0, 1.0);
-        if fill < 0.3 {
-            return;
-        }
-        let tile_px = screen_len(TILE);
-        if world.get(tx, ty - 1) != BlockId::WATER {
-            let wave = (self.play.day_t * 2.4 + tx as f32 * 0.7 + ty as f32 * 0.3).sin();
-            let hl = crate::palette::WATER.highlight;
-            let highlight = Color::rgba(hl.r + 0.05 * wave, hl.g + 0.04 * wave, hl.b, 0.45 + 0.1 * wave);
-            let top = sy + tile_px * (1.0 - fill);
-            draw.fill_rect(Rect::new(sx, top, tile_px + 1.0, 2.0), highlight);
-        }
-        if lv.is_falling() {
-            draw.fill_rect(
-                Rect::new(sx + tile_px * 0.35, sy, tile_px * 0.12, tile_px),
-                shade(Color::rgba(0.65, 0.85, 1.0, 0.22), light.max_with(0.35)),
-            );
-        }
-    }
-
     fn draw_lava_body(
         &self,
         draw: &mut DrawList,
@@ -981,28 +604,5 @@ impl TerrariaState {
         );
     }
 
-    fn draw_lava_front(
-        &self,
-        draw: &mut DrawList,
-        world: &World,
-        tx: i32,
-        ty: i32,
-        sx: f32,
-        sy: f32,
-        _light: LightSample,
-    ) {
-        let lv = world.fluid_level(tx, ty);
-        if lv.fill_ratio() < 0.3 || world.get(tx, ty - 1) == BlockId::LAVA {
-            return;
-        }
-        let tile_px = screen_len(TILE);
-        let h = tile_px * lv.fill_ratio().clamp(0.12, 1.0);
-        let top = sy + tile_px - h;
-        let glow = (self.play.day_t * 5.0 + tx as f32 * 0.9 + ty as f32 * 0.4).sin();
-        draw.fill_rect(
-            Rect::new(sx, top, tile_px + 1.0, 2.0),
-            Color::rgba(1.0, 0.78 + 0.06 * glow, 0.32, 0.85),
-        );
-    }
 }
 
