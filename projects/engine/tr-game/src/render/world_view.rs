@@ -13,15 +13,18 @@ use tr_world::{
     TILE, World, screen_len, screen_of, view_extent, wrap_delta_x,
 };
 
-/// 材质色 × 彩色光照（通道可 >1 做局部过曝暖感）。
+/// 原版 `Lighting.GetColor` 只把材质颜色按通道乘光照，不另加自造色偏。
 fn shade(c: Color, light: LightSample) -> Color {
-    // 彩色光材质响应：主导通道略抬、非主导略压，避免只做均匀变暗。
-    let mean = (light.r + light.g + light.b) * (1.0 / 3.0);
-    let lift = 0.18;
-    let r = c.r * light.r * (1.0 + (light.r - mean).max(0.0) * lift);
-    let g = c.g * light.g * (1.0 + (light.g - mean).max(0.0) * lift);
-    let b = c.b * light.b * (1.0 + (light.b - mean).max(0.0) * lift);
-    Color::rgba(r.clamp(0.0, 1.0), g.clamp(0.0, 1.0), b.clamp(0.0, 1.0), c.a)
+    Color::rgba(
+        (c.r * light.r).clamp(0.0, 1.0),
+        (c.g * light.g).clamp(0.0, 1.0),
+        (c.b * light.b).clamp(0.0, 1.0),
+        c.a,
+    )
+}
+
+fn entity_light(lmap: &LightMap, x: f32, y: f32) -> LightSample {
+    lmap.sample((x / TILE).floor() as i32, (y / TILE).floor() as i32)
 }
 
 
@@ -224,12 +227,31 @@ impl TerrariaState {
             }
         }
 
-        player.draw(draw, self.camera.x, self.camera.y, &self.render.player_atlas);
+        let player_light = entity_light(
+            &lmap,
+            player.x + crate::player::HIT_W * 0.5,
+            player.y + crate::player::HIT_H * 0.5,
+        );
+        player.draw(
+            draw,
+            self.camera.x,
+            self.camera.y,
+            &self.render.player_atlas,
+            player_light,
+        );
         crate::grapple::draw(player, draw, self.camera.x, self.camera.y);
         for npc in &self.play.town_npcs {
-            npc.draw(draw, self.camera.x, self.camera.y, &self.render.npc_atlas);
+            let light = entity_light(&lmap, npc.x, npc.y + 21.0);
+            npc.draw(
+                draw,
+                self.camera.x,
+                self.camera.y,
+                &self.render.npc_atlas,
+                light,
+            );
         }
-                for e in &self.play.enemies {
+        for e in &self.play.enemies {
+            let light = entity_light(&lmap, e.x + e.kind.width() * 0.5, e.y + e.kind.height() * 0.5);
             e.draw(
                 draw,
                 self.camera.x,
@@ -237,6 +259,7 @@ impl TerrariaState {
                 self.render.npc_atlas.slime(),
                 self.render.npc_atlas.zombie(),
                 self.render.npc_atlas.demon_eye(),
+                light,
             );
         }
         crate::weapon::draw_projectiles(&self.play.projectiles, draw, self.camera.x, self.camera.y);

@@ -10,7 +10,7 @@ use spark_renderer::DrawList;
 
 use tr_world::HouseSlot;
 use crate::sprite_sheet::{CharacterSheet, SpriteAnchor};
-use tr_world::{TILE, World, screen_len, screen_of};
+use tr_world::{LightSample, TILE, World, screen_len, screen_of};
 
 /// 城镇 NPC 种类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -176,7 +176,14 @@ impl TownNpc {
         }
     }
 
-    pub fn draw(&self, draw: &mut DrawList, cam_x: f32, cam_y: f32, atlas: &NpcAtlas) {
+    pub fn draw(
+        &self,
+        draw: &mut DrawList,
+        cam_x: f32,
+        cam_y: f32,
+        atlas: &NpcAtlas,
+        light: LightSample,
+    ) {
         let (hw, hh) = (
             screen_len(TILE * (20.0 / 16.0)),
             screen_len(TILE * (42.0 / 16.0)),
@@ -193,7 +200,12 @@ impl TownNpc {
                 sheet.tex,
                 dest,
                 uv,
-                Color::rgba(1.0, 1.0, 1.0, 1.0),
+                Color::rgba(
+                    light.r.clamp(0.0, 1.0),
+                    light.g.clamp(0.0, 1.0),
+                    light.b.clamp(0.0, 1.0),
+                    1.0,
+                ),
             );
         }
     }

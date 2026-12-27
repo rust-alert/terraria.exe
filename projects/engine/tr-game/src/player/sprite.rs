@@ -6,7 +6,7 @@ use spark_renderer::DrawList;
 
 use crate::player::{HIT_H, HIT_W, Player};
 use crate::sprite_sheet::{CharacterSheet, SpriteAnchor};
-use tr_world::{TILE, screen_len, screen_of, wrap_delta_x};
+use tr_world::{LightSample, TILE, screen_len, screen_of, wrap_delta_x};
 
 /// 玩家动画态（四态 + 步行子帧）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -293,7 +293,14 @@ impl PlayerAtlas {
 }
 
 impl Player {
-    pub fn draw(&self, draw: &mut DrawList, cam_x: f32, cam_y: f32, atlas: &PlayerAtlas) {
+    pub fn draw(
+        &self,
+        draw: &mut DrawList,
+        cam_x: f32,
+        cam_y: f32,
+        atlas: &PlayerAtlas,
+        light: LightSample,
+    ) {
         let facing_right = self.facing >= 0.0;
         let px = cam_x + wrap_delta_x(cam_x, self.x);
         let hit_sx = screen_of(px, cam_x);
@@ -306,74 +313,25 @@ impl Player {
         };
 
         let dest = sheet.dest_rect(hit_sx, hit_sy, hit_sw, hit_sh);
-        paint_ground_shadow(draw, self, cam_x, cam_y, dest.w);
-
-        // 无敌帧闪烁：跳过若干帧制造受击反馈，不改图集。
+        // 原版 `PlayerDrawSet` 用角色所在格 `Lighting.GetColorClamped` 乘角色颜色。
+        // 不画程序化地面投影：原版玩家精灵没有该层。
         if self.iframes > 0.0 {
             let blink = ((self.iframes * 18.0) as i32) & 1 == 0;
             if blink {
                 return;
             }
         }
-        let hurt_tint = if self.iframes > 0.35 {
-            Color::rgb(1.0, 0.55, 0.55)
-        } else {
-            Color::rgb(1.0, 1.0, 1.0)
-        };
-
         let mut uv = sheet.frame_uv(self.sheet_frame());
         if !facing_right {
             uv = CharacterSheet::flip_uv_x(uv);
         }
-        draw.tex_rect(sheet.tex, dest, uv, hurt_tint);
-    }
-}
-
-/// 触地椭圆阴影：落地时更实，腾空随高度衰减。
-fn paint_ground_shadow(
-    draw: &mut DrawList,
-    player: &Player,
-    cam_x: f32,
-    cam_y: f32,
-    sprite_w: f32,
-) {
-    let px = cam_x + wrap_delta_x(cam_x, player.x);
-    let foot_x = screen_of(px + HIT_W * 0.5, cam_x);
-    let foot_y = screen_of(player.y + HIT_H, cam_y);
-
-    let height = if player.on_ground {
-        0.0
-    } else {
-        // 近似离地：用竖直速度与未着地状态压暗
-        (player.vy.abs() * 0.04 + 4.0).min(28.0)
-    };
-    let fade = (1.0 - height / 28.0).clamp(0.15, 1.0);
-    let strength = if player.on_ground { 0.55 } else { 0.22 * fade };
-    let rx = sprite_w * (0.44 + 0.06 * fade);
-    let ry = if player.on_ground {
-        3.6
-    } else {
-        2.4 + 1.6 * fade
-    };
-
-    // 三层软椭圆（逐行填充）。
-    for layer in 0..3 {
-        let t = layer as f32 / 2.0;
-        let a = strength * (1.0 - t * 0.45);
-        let w = rx * (1.0 + t * 0.35);
-        let h = ry * (1.0 + t * 0.55);
-        let color = Color::rgba(0.02, 0.02, 0.05, a);
-        let y0 = (foot_y - h).floor() as i32;
-        let y1 = (foot_y + h * 0.35).ceil() as i32;
-        for y in y0..=y1 {
-            let dy = (y as f32 + 0.5 - foot_y) / h.max(0.5);
-            let inner = 1.0 - dy * dy;
-            if inner <= 0.0 {
-                continue;
-            }
-            let half = w * inner.sqrt();
-            draw.fill_rect(Rect::new(foot_x - half, y as f32, half * 2.0, 1.0), color);
-        }
+        let tint = Color::rgba(
+            light.r.clamp(0.0, 1.0),
+            light.g.clamp(0.0, 1.0),
+            light.b.clamp(0.0, 1.0),
+            1.0,
+        );
+        draw.tex_rect(sheet.tex, dest, uv, tint);
     }
 }
 

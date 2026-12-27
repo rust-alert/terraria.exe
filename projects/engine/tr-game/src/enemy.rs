@@ -9,7 +9,7 @@ use tr_types::{DamageHit, ItemId, ResistProfile, resolve_damage};
 
 use crate::player::Player;
 use tr_world::{
-    TILE, World, screen_len, screen_of, wrap_delta_x,
+    LightSample, TILE, World, screen_len, screen_of, wrap_delta_x,
 };
 
 const GRAVITY: f32 = TILE * 40.0;
@@ -73,7 +73,7 @@ impl EnemyKind {
         }
     }
 
-    fn width(self) -> f32 {
+    pub(crate) fn width(self) -> f32 {
         match self {
             Self::BlueSlime => SLIME_W,
             Self::Zombie => ZOMBIE_W,
@@ -81,7 +81,7 @@ impl EnemyKind {
         }
     }
 
-    fn height(self) -> f32 {
+    pub(crate) fn height(self) -> f32 {
         match self {
             Self::BlueSlime => SLIME_H,
             Self::Zombie => ZOMBIE_H,
@@ -254,11 +254,14 @@ impl Enemy {
         slime: Option<crate::sprite_sheet::CharacterSheet>,
         zombie: Option<crate::sprite_sheet::CharacterSheet>,
         eye: Option<crate::sprite_sheet::CharacterSheet>,
+        light: LightSample,
     ) {
         match self.kind {
-            EnemyKind::Zombie => self.draw_sheet(draw, cam_x, cam_y, zombie, Self::walk_frame),
-            EnemyKind::DemonEye => self.draw_sheet(draw, cam_x, cam_y, eye, Self::eye_frame),
-            EnemyKind::BlueSlime => self.draw_sheet(draw, cam_x, cam_y, slime, Self::slime_frame),
+            EnemyKind::Zombie => self.draw_sheet(draw, cam_x, cam_y, zombie, Self::walk_frame, light),
+            EnemyKind::DemonEye => self.draw_sheet(draw, cam_x, cam_y, eye, Self::eye_frame, light),
+            EnemyKind::BlueSlime => {
+                self.draw_sheet(draw, cam_x, cam_y, slime, Self::slime_frame, light)
+            }
         }
     }
 
@@ -297,22 +300,6 @@ impl Enemy {
         screen_of(self.x, cam_x)
     }
 
-    fn draw_hp_bar(&self, draw: &mut DrawList, sx: f32, sy: f32, bw: f32) {
-        // 通常仅在受伤后短暂显示；不常驻血条。
-        if self.hurt_cd <= 0.0 {
-            return;
-        }
-        let ratio = (self.hp / self.max_hp).clamp(0.0, 1.0);
-        draw.fill_rect(
-            Rect::new(sx, sy - 6.0, bw, 3.0),
-            Color::rgb(0.12, 0.08, 0.14),
-        );
-        draw.fill_rect(
-            Rect::new(sx, sy - 6.0, bw * ratio, 3.0),
-            Color::rgb(0.85, 0.28, 0.42),
-        );
-    }
-
     fn draw_sheet(
         &self,
         draw: &mut DrawList,
@@ -320,6 +307,7 @@ impl Enemy {
         cam_y: f32,
         sheet: Option<crate::sprite_sheet::CharacterSheet>,
         frame_of: impl FnOnce(&Self, u32) -> u32,
+        light: LightSample,
     ) {
         let bw = screen_len(self.kind.width());
         let bh = screen_len(self.kind.height());
@@ -332,56 +320,32 @@ impl Enemy {
         let sy = screen_of(self.y, cam_y) + bob;
         let flash = self.hurt_cd > 0.0 || self.windup_t > 0.0;
 
-        if let Some(sheet) = sheet {
-            let frame = frame_of(self, sheet.frames);
-            let mut uv = sheet.frame_uv(frame);
-            if self.facing < 0.0 {
-                uv = crate::sprite_sheet::CharacterSheet::flip_uv_x(uv);
-            }
-            let dest = sheet.dest_rect(sx, sy, bw, bh);
-            let tint = match self.kind {
-                EnemyKind::BlueSlime => {
-                    let body = self.kind.body();
-                    if flash {
-                        Color::rgb(1.0, 0.72, 0.88)
-                    } else {
-                        // `NPC_1` 为灰度，乘蓝史莱姆色。
-                        Color::rgba(body.r, body.g, body.b, 1.0)
-                    }
-                }
-                _ => {
-                    if flash {
-                        Color::rgb(1.0, 0.72, 0.72)
-                    } else {
-                        Color::rgba(1.0, 1.0, 1.0, 1.0)
-                    }
-                }
-            };
-            draw.tex_rect(sheet.tex, dest, uv, tint);
-            self.draw_hp_bar(draw, dest.x, dest.y, dest.w);
+        // 缺真实贴图时放弃绘制，不用程序化色块伪装敌人。
+        let Some(sheet) = sheet else {
             return;
-        }
-
-        let body = if flash {
-            Color::rgb(0.95, 0.55, 0.55)
-        } else {
-            self.kind.body()
         };
-        draw.fill_rect(Rect::new(sx, sy, bw, bh), body);
-        self.draw_hp_bar(draw, sx, sy, bw);
+        let frame = frame_of(self, sheet.frames);
+        let mut uv = sheet.frame_uv(frame);
+        if self.facing < 0.0 {
+            uv = crate::sprite_sheet::CharacterSheet::flip_uv_x(uv);
+        }
+        let dest = sheet.dest_rect(sx, sy, bw, bh);
+        let base = if flash {
+            Color::rgb(1.0, 0.72, 0.72)
+        } else {
+            Color::rgb(1.0, 1.0, 1.0)
+        };
+        let tint = Color::rgba(
+            base.r * light.r.clamp(0.0, 1.0),
+            base.g * light.g.clamp(0.0, 1.0),
+            base.b * light.b.clamp(0.0, 1.0),
+            1.0,
+        );
+        draw.tex_rect(sheet.tex, dest, uv, tint);
     }
 }
 
-
-fn rim_pre(enemy: &Enemy, flash: bool) -> Color {
-    if flash {
-        Color::rgb(1.0, 0.85, 0.95)
-    } else {
-        enemy.kind.rim()
-    }
-}
-
-/// 在地表远离出生点刷几只凝胶。
+/// 地表远离出生点刷凝胶。
 pub fn spawn_surface_slimes(world: &World, out: &mut Vec<Enemy>) {
     out.clear();
     let spawn_tx = world.spawn_tx;
