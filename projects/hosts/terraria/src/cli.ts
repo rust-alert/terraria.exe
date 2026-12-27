@@ -11,6 +11,8 @@
 
 import { loadTerraria } from "./index";
 
+class UsageError extends Error {}
+
 function usage(): never {
     console.error(`用法：
   terraria emulate --path <Terraria 安装根>
@@ -20,13 +22,12 @@ function usage(): never {
 须传入已安装的 Terraria 根目录（含 Content/）。
 本仓库不附带商业素材。unpack / extract 的 --out 必须在仓库和安装目录之外。
 不能用 cargo run 启动游戏。`);
-    process.exitCode = 2;
-    throw new Error("usage");
+    throw new UsageError("usage");
 }
 
 function takeValue(argv: string[], i: number, flag: string): string {
     const value = argv[i];
-    if (!value || value.startsWith("--")) {
+    if (!value || value.trim() === "" || value.startsWith("-")) {
         console.error(`${flag} 缺少值。`);
         usage();
     }
@@ -101,4 +102,13 @@ function main() {
     console.log(line);
 }
 
-main();
+try {
+    main();
+} catch (error) {
+    if (error instanceof UsageError) {
+        process.exitCode = 2;
+    } else {
+        console.error(error instanceof Error ? error.message : String(error));
+        process.exitCode = 1;
+    }
+}

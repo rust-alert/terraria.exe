@@ -2,6 +2,10 @@
 //!
 //! 宿主是 Spark [`spark_engine::SparkRuntime`]。这里只有游戏状态，没有主循环。
 
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use spark_audio::AudioBus;
 
 use tr_assets::content_boot::ContentAssets;
@@ -45,7 +49,54 @@ pub struct UiFlow {
     pub demo_t: f32,
     pub demo_phase: u8,
     pub status_acc: f32,
+    /// 默认关闭；只有显式设置 `TR_DEV_STATUS=1` 才周期性写调试状态。
+    pub status_enabled: bool,
+    /// 按会话隔离的状态文件路径；未启用时为 `None`。
+    pub status_path: Option<PathBuf>,
     pub debug_hud: bool,
+}
+
+static STATUS_SEQ: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn session_status_path(dir: &Path) -> PathBuf {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let seq = STATUS_SEQ.fetch_add(1, Ordering::Relaxed);
+    dir.join(format!(
+        "terraria_status_{}_{}_{}.txt",
+        std::process::id(),
+        nanos,
+        seq
+    ))
+}
+
+pub(crate) fn dev_status_path() -> PathBuf {
+    if let Some(path) = std::env::var_os("TR_DEV_STATUS_PATH") {
+        if !path.is_empty() {
+            return PathBuf::from(path);
+        }
+    }
+    let dir = std::env::temp_dir()
+        .join("TerrariaRewrite")
+        .join("dev-status");
+    session_status_path(&dir)
+}
+
+impl UiFlow {
+    /// 默认不启用调试状态文件；环境变量显式开启时分配独立会话路径。
+    fn from_env() -> Self {
+        let mut ui = Self::default();
+        let enabled = std::env::var("TR_DEV_STATUS")
+            .map(|v| matches!(v.as_str(), "1" | "true" | "TRUE" | "True"))
+            .unwrap_or(false);
+        if enabled {
+            ui.status_enabled = true;
+            ui.status_path = Some(dev_status_path());
+        }
+        ui
+    }
 }
 
 impl Default for UiFlow {
@@ -60,6 +111,8 @@ impl Default for UiFlow {
             demo_t: 0.0,
             demo_phase: 0,
             status_acc: 0.0,
+            status_enabled: false,
+            status_path: None,
             debug_hud: false,
         }
     }
@@ -222,7 +275,7 @@ pub struct TerrariaState {
 impl TerrariaState {
     pub fn new() -> Self {
         Self {
-            ui: UiFlow::default(),
+            ui: UiFlow::from_env(),
             view: ViewMetrics::default(),
             camera: Camera::default(),
             play: PlayBoard::default(),

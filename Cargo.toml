@@ -23,18 +23,19 @@ tr-world = { path = "projects/engine/tr-world" }
 tr-game = { path = "projects/engine/tr-game" }
 tr-napi = { path = "projects/bindings/tr-napi" }
 tr-wasm = { path = "projects/bindings/tr-wasm" }
-# Spark 走 git `dev`。本机 path 覆盖放在已 gitignore 的 `.cargo/config.toml`。
-spark-types = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
-spark-ecs = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
-spark-input = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
-spark-localization = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
-spark-renderer = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
-spark-engine = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
-spark-widget = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
-spark-audio = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
-spark-texture = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
-spark-png = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
-spark-asset = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
+# Spark 依赖固定到已验证的完整 Git 修订；升级须成组更新并重新验证。
+# 本机 path 覆盖只放在已 gitignore 的 `.cargo/config.toml`，不改变发行解析。
+spark-types = { git = "https://github.com/game-gpt/SparkleEngine.git", rev = "a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf" }
+spark-ecs = { git = "https://github.com/game-gpt/SparkleEngine.git", rev = "a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf" }
+spark-input = { git = "https://github.com/game-gpt/SparkleEngine.git", rev = "a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf" }
+spark-localization = { git = "https://github.com/game-gpt/SparkleEngine.git", rev = "a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf" }
+spark-renderer = { git = "https://github.com/game-gpt/SparkleEngine.git", rev = "a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf" }
+spark-engine = { git = "https://github.com/game-gpt/SparkleEngine.git", rev = "a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf" }
+spark-widget = { git = "https://github.com/game-gpt/SparkleEngine.git", rev = "a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf" }
+spark-audio = { git = "https://github.com/game-gpt/SparkleEngine.git", rev = "a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf" }
+spark-texture = { git = "https://github.com/game-gpt/SparkleEngine.git", rev = "a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf" }
+spark-png = { git = "https://github.com/game-gpt/SparkleEngine.git", rev = "a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf" }
+spark-asset = { git = "https://github.com/game-gpt/SparkleEngine.git", rev = "a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf" }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 serde_json = "1"

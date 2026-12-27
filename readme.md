@@ -35,10 +35,12 @@ pnpm launch -- --path "<Terraria 安装根>"
 
 环境变量：
 
-| 变量             | 含义                                 |
-|------------------|--------------------------------------|
-| `TR_CONTENT`     | 由 `emulate` 自动写入，指向 `--path` |
-| `TR_NATIVE_NODE` | 可选，强制指定 `.node` 路径          |
+| 变量                 | 含义                                                                 |
+|----------------------|----------------------------------------------------------------------|
+| `TR_NATIVE_NODE`     | 可选，强制指定 `.node` 路径                                          |
+| `TR_DEV_SESSION_DIR` | 可选，覆盖开发会话快照目录（默认各平台用户状态目录下的 `TerrariaRewrite/dev-session`） |
+| `TR_DEV_STATUS`      | 可选，显式设为 `1` 才写入调试状态文件；默认关闭                     |
+| `TR_DEV_STATUS_PATH` | 可选，覆盖调试状态文件路径；默认按进程与会话生成独立临时文件         |
 
 ## 素材命令
 
@@ -54,8 +56,9 @@ terraria extract --path <Terraria 安装根> --out <仓库外目录> [--only Til
 
 ## 开发构建
 
-Spark 依赖根 `Cargo.toml` 的 git `dev` 分支。本机已有检出时，把 `.cargo/config.toml.example` 复制为 `.cargo/config.toml`（不入库），用 path 覆盖。不要改 `Cargo.toml`。
+Spark 依赖在根 `Cargo.toml` 中固定到完整 Git 修订（非浮动分支），正式构建与 CI 使用 `--locked`。本机已有 SparkEngine 检出时，可把 `.cargo/config.toml.example` 复制为 `.cargo/config.toml`（不入库）做 path 覆盖；该覆盖只用于本机调试，不改变发行解析，没有相邻 SparkEngine 仓库也能按锁定依赖构建。
 
 ```bash
-cargo check -p tr-napi
+cargo check --workspace --locked
+cargo test --workspace --locked --no-fail-fast
 ```

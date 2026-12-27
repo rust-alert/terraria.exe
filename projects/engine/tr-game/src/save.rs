@@ -1,10 +1,15 @@
 //! 开发会话快照：方块全表 + 玩家 / 日时（无第三方序列化）。
 //!
 //! 这不是 `.wld` / `.plr` 兼容格式，仅供本机构建调试。
+//! 快照放在独立用户目录（可用 `TR_DEV_SESSION_DIR` 覆盖），先写同目录临时文件
+//! 再整体替换；读档时先完整解析到临时状态，全部验证通过后才一次性提交。
 
-use std::path::PathBuf;
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use tr_types::ItemId;
+use tr_types::{BlockId, ItemId};
 
 use crate::enemy::Enemy;
 use crate::player::Player;
@@ -18,6 +23,8 @@ const MAGIC_V2: &str = "TR_DEV_SESSION_V2";
 const MAGIC_V1: &str = "TR_DEV_SESSION_V1";
 /// 更旧魔数：仅读档兼容。
 const MAGIC_LEGACY: &str = "TERRARIA_SAVE_V1";
+
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// 与方块/背包并列的会话元数据。
 #[derive(Debug, Clone, Copy)]
@@ -35,19 +42,72 @@ impl Default for SessionExtra {
     }
 }
 
-pub fn quick_save_path() -> PathBuf {
-    std::env::current_dir()
-        .unwrap_or_else(|_| PathBuf::from("."))
-        .join("tr_dev_session.sav")
+/// 开发会话快照目录：优先 `TR_DEV_SESSION_DIR`，否则使用各平台用户状态目录。
+pub fn dev_session_dir() -> PathBuf {
+    if let Some(dir) = std::env::var_os("TR_DEV_SESSION_DIR") {
+        let p = PathBuf::from(dir);
+        if !p.as_os_str().is_empty() {
+            return p;
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        for key in ["LOCALAPPDATA", "APPDATA"] {
+            if let Some(base) = std::env::var_os(key) {
+                if !base.is_empty() {
+                    return PathBuf::from(base)
+                        .join("TerrariaRewrite")
+                        .join("dev-session");
+                }
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(home) = std::env::var_os("HOME") {
+            if !home.is_empty() {
+                return PathBuf::from(home)
+                    .join("Library")
+                    .join("Application Support")
+                    .join("TerrariaRewrite")
+                    .join("dev-session");
+            }
+        }
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if let Some(state) = std::env::var_os("XDG_STATE_HOME") {
+            if !state.is_empty() {
+                return PathBuf::from(state)
+                    .join("TerrariaRewrite")
+                    .join("dev-session");
+            }
+        }
+        if let Some(home) = std::env::var_os("HOME") {
+            if !home.is_empty() {
+                return PathBuf::from(home)
+                    .join(".local")
+                    .join("state")
+                    .join("TerrariaRewrite")
+                    .join("dev-session");
+            }
+        }
+    }
+    std::env::temp_dir()
+        .join("TerrariaRewrite")
+        .join("dev-session")
 }
 
-pub fn save_session(
+pub fn quick_save_path() -> PathBuf {
+    dev_session_dir().join("tr_dev_session.sav")
+}
+
+fn encode_session(
     world: &World,
     player: &Player,
     enemies: &[Enemy],
     extra: SessionExtra,
-) -> Result<PathBuf, String> {
-    let path = quick_save_path();
+) -> String {
     let mut out = String::new();
     out.push_str(MAGIC_V3);
     out.push('\n');
@@ -117,18 +177,143 @@ pub fn save_session(
         .join(";");
     out.push_str(&eline);
     out.push('\n');
-    std::fs::write(&path, out).map_err(|e| e.to_string())?;
+    out
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .ok_or_else(|| "快照路径缺少父目录".to_string())?;
+    fs::create_dir_all(parent).map_err(|e| format!("创建快照目录失败：{e}"))?;
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or_else(|| "快照文件名无效".to_string())?;
+    let seq = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let tmp = parent.join(format!(".{name}.{}.{seq}.tmp", std::process::id()));
+
+    let result = (|| -> std::io::Result<()> {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&tmp, path)?;
+        Ok(())
+    })();
+
+    if let Err(e) = result {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("写入会话快照失败：{e}"));
+    }
+    Ok(())
+}
+
+/// 写到指定快照路径（原子替换）。
+pub(crate) fn save_session_to(
+    path: &Path,
+    world: &World,
+    player: &Player,
+    enemies: &[Enemy],
+    extra: SessionExtra,
+) -> Result<(), String> {
+    let out = encode_session(world, player, enemies, extra);
+    write_atomic(path, out.as_bytes())
+}
+
+pub fn save_session(
+    world: &World,
+    player: &Player,
+    enemies: &[Enemy],
+    extra: SessionExtra,
+) -> Result<PathBuf, String> {
+    let path = quick_save_path();
+    save_session_to(&path, world, player, enemies, extra)?;
     Ok(path)
 }
 
-pub fn load_session(
+fn parse_finite_f32(raw: &str, field: &str) -> Result<f32, String> {
+    let v: f32 = raw
+        .parse()
+        .map_err(|_| format!("{field} 不是有效数字"))?;
+    if !v.is_finite() {
+        return Err(format!("{field} 不是有限数"));
+    }
+    Ok(v)
+}
+
+fn validate_stacks(raw: &str, field: &str) -> Result<(), String> {
+    for part in raw.split(',').filter(|s| !s.is_empty()) {
+        if part == "-" {
+            continue;
+        }
+        let mut it = part.split(':');
+        let id = it.next().unwrap_or("");
+        let count = it.next().ok_or_else(|| format!("{field} 项缺少数量"))?;
+        id.parse::<u32>()
+            .map_err(|_| format!("{field} 物品编号无效"))?;
+        count
+            .parse::<u32>()
+            .map_err(|_| format!("{field} 物品数量无效"))?;
+        for extra in it {
+            extra
+                .parse::<u32>()
+                .map_err(|_| format!("{field} 附加字段无效"))?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_walls(raw: &str) -> Result<(), String> {
+    for part in raw.split(',').filter(|s| !s.is_empty()) {
+        part.parse::<u8>()
+            .map_err(|_| "walls 含无效编号".to_string())?;
+    }
+    Ok(())
+}
+
+fn validate_chests(raw: &str) -> Result<(), String> {
+    for part in raw.split(';').filter(|s| !s.is_empty()) {
+        let mut it = part.splitn(3, ',');
+        let x = it.next().ok_or("chests 缺 x")?;
+        let y = it.next().ok_or("chests 缺 y")?;
+        let body = it.next().ok_or("chests 缺物品段")?;
+        x.parse::<i32>().map_err(|_| "chests x 无效")?;
+        y.parse::<i32>().map_err(|_| "chests y 无效")?;
+        for entry in body.split('|').filter(|s| !s.is_empty()) {
+            let (a, b) = entry.split_once(':').ok_or("chests 物品段格式错误")?;
+            a.parse::<u32>().map_err(|_| "chests 物品编号无效")?;
+            b.parse::<u32>().map_err(|_| "chests 物品数量无效")?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_fluids(raw: &str) -> Result<(), String> {
+    for part in raw.split(';').filter(|s| !s.is_empty()) {
+        let f: Vec<&str> = part.split(',').collect();
+        if f.len() != 3 {
+            return Err("fluids 字段不完整".into());
+        }
+        f[0].parse::<i32>().map_err(|_| "fluids x 无效")?;
+        f[1].parse::<i32>().map_err(|_| "fluids y 无效")?;
+        f[2].parse::<u8>().map_err(|_| "fluids 水位无效")?;
+    }
+    Ok(())
+}
+
+/// 从指定路径读取快照：全部字段解析、世界解码成功后才替换调用方状态。
+pub(crate) fn load_session_from(
+    path: &Path,
     world: &mut World,
     player: &mut Player,
     enemies: &mut Vec<Enemy>,
     extra: &mut SessionExtra,
 ) -> Result<(), String> {
-    let path = quick_save_path();
-    let text = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
+    let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let mut lines = text.lines();
     let magic = lines.next().ok_or("空会话快照")?;
     let fixture_tiles = magic == MAGIC_V1 || magic == MAGIC_LEGACY;
@@ -136,6 +321,7 @@ pub fn load_session(
     if magic != MAGIC_V3 && magic != MAGIC_V2 && !fixture_tiles {
         return Err("会话快照版本不匹配（需要 TR_DEV_SESSION_V3）".into());
     }
+
     let mut seed = world.seed;
     let mut blocks_raw = None;
     let mut walls_raw = None;
@@ -144,7 +330,6 @@ pub fn load_session(
     let mut bag_raw = None;
     let mut armor_raw = None;
     let mut accessory_raw = None;
-    let mut tdur_raw = None;
     let mut player_raw = None;
     let mut enemies_raw = None;
     let mut meta_raw = None;
@@ -170,8 +355,6 @@ pub fn load_session(
             armor_raw = Some(rest.to_string());
         } else if let Some(rest) = line.strip_prefix("accessory=") {
             accessory_raw = Some(rest.to_string());
-        } else if let Some(rest) = line.strip_prefix("tdur=") {
-            tdur_raw = Some(rest.to_string());
         } else if let Some(rest) = line.strip_prefix("blocks=") {
             blocks_raw = Some(rest.to_string());
         } else if let Some(rest) = line.strip_prefix("walls=") {
@@ -184,112 +367,355 @@ pub fn load_session(
             enemies_raw = Some(rest.to_string());
         }
     }
-    if seed != world.seed {
- *world = World::generate(seed);
-    }
-    let blocks = blocks_raw.ok_or("缺 blocks")?;
-    if !world.decode_blocks(&blocks, fixture_tiles) {
-        return Err("方块表长度不匹配".into());
-    }
-    if let Some(walls) = walls_raw {
-        let _ = world.decode_walls(&walls, fixture_tiles);
-    }
-    if let Some(chests) = chests_raw {
-        let _ = world.decode_chests(&chests, fixture_items);
-    }
-    if let Some(fluids) = fluids_raw {
-        let _ = world.decode_fluids(&fluids);
-    } else {
-        let _ = world.decode_fluids("");
-    }
+
+    // 1. 解析并校验玩家与背包到临时对象。
+    let mut scratch_player = Player::new(0.0, 0.0);
     let prow = player_raw.ok_or("缺 player")?;
     let p: Vec<&str> = prow.split(',').collect();
     if p.len() < 5 {
         return Err("player 字段不足".into());
     }
-    player.x = p[0].parse().map_err(|_| "x")?;
-    player.y = p[1].parse().map_err(|_| "y")?;
-    player.hp = p[2].parse().map_err(|_| "hp")?;
-    player.max_hp = p[3].parse().map_err(|_| "max_hp")?;
-    player
-        .inv
-        .select_hotbar(p[4].parse().map_err(|_| "hotbar")?);
-    if let Some(f) = p.get(5) {
-        player.facing = f.parse().unwrap_or(1.0);
+    let px = parse_finite_f32(p[0], "player.x")?;
+    let py = parse_finite_f32(p[1], "player.y")?;
+    let php = parse_finite_f32(p[2], "player.hp")?;
+    let pmax_hp = parse_finite_f32(p[3], "player.max_hp")?;
+    if pmax_hp <= 0.0 {
+        return Err("player.max_hp 必须为正数".into());
     }
-    if let Some(mp) = p.get(7) {
-        player.mp = mp.parse().unwrap_or(player.max_mp);
+    let hotbar_sel: usize = p[4].parse().map_err(|_| "player.hotbar_sel 无效")?;
+    let facing = match p.get(5) {
+        Some(v) => parse_finite_f32(v, "player.facing")?,
+        None => 1.0,
+    };
+    if let Some(v) = p.get(6) {
+        let _ = parse_finite_f32(v, "player.vx")?;
     }
-    if let Some(mmp) = p.get(8) {
-        player.max_mp = mmp.parse().unwrap_or(player.max_mp);
+    let mp = match p.get(7) {
+        Some(v) => parse_finite_f32(v, "player.mp")?,
+        None => scratch_player.mp,
+    };
+    let max_mp = match p.get(8) {
+        Some(v) => parse_finite_f32(v, "player.max_mp")?,
+        None => scratch_player.max_mp,
+    };
+    if max_mp < 0.0 {
+        return Err("player.max_mp 不能为负".into());
     }
-    player.vx = 0.0;
-    player.vy = 0.0;
-    player.pending_respawn = false;
-    player.home_spawn = None;
+    scratch_player.x = px;
+    scratch_player.y = py;
+    scratch_player.hp = php;
+    scratch_player.max_hp = pmax_hp;
+    scratch_player.facing = facing;
+    scratch_player.mp = mp;
+    scratch_player.max_mp = max_mp;
+    scratch_player.vx = 0.0;
+    scratch_player.vy = 0.0;
+    scratch_player.pending_respawn = false;
+    scratch_player.inv.select_hotbar(hotbar_sel);
+    scratch_player.home_spawn = None;
     if let Some(h) = home_raw {
         if !h.is_empty() {
             let parts: Vec<&str> = h.split(',').collect();
-            if parts.len() >= 2 {
-                if let (Ok(hx), Ok(hy)) = (parts[0].parse(), parts[1].parse()) {
-                    player.home_spawn = Some((hx, hy));
+            if parts.len() != 2 {
+                return Err("home 字段格式错误".into());
+            }
+            let hx = parse_finite_f32(parts[0], "home.x")?;
+            let hy = parse_finite_f32(parts[1], "home.y")?;
+            scratch_player.home_spawn = Some((hx, hy));
+        }
+    }
+
+    if hotbar_raw.is_some() != bag_raw.is_some() {
+        return Err("hotbar 与 bag 必须同时存在".into());
+    }
+    match (hotbar_raw.as_ref(), bag_raw.as_ref(), inv_raw.as_ref()) {
+        (Some(hb), Some(bg), _) => {
+            validate_stacks(hb, "hotbar")?;
+            validate_stacks(bg, "bag")?;
+            if let Some(ar) = armor_raw.as_ref() {
+                validate_stacks(ar, "armor")?;
+            }
+            if let Some(ac) = accessory_raw.as_ref() {
+                validate_stacks(ac, "accessory")?;
+            }
+            scratch_player.inv.clear();
+            scratch_player.inv.load_hotbar(hb);
+            scratch_player.inv.load_bag(bg);
+            if let Some(ar) = armor_raw.as_ref() {
+                scratch_player.inv.load_armor(ar);
+            }
+            if let Some(ac) = accessory_raw.as_ref() {
+                scratch_player.inv.load_accessory(ac);
+            }
+            if fixture_items {
+                scratch_player.inv.migrate_fixture_items();
+            }
+        }
+        (None, None, Some(inv)) => {
+            scratch_player.inv.clear();
+            for part in inv.split(',').filter(|s| !s.is_empty()) {
+                let (a, b) = part.split_once(':').ok_or("inv 项格式错误")?;
+                let raw_id: u32 = a.parse().map_err(|_| "inv item id 无效")?;
+                let id = if fixture_items {
+                    ItemId::from_fixture_id(raw_id)
+                } else {
+                    ItemId(raw_id)
+                };
+                let n: u32 = b.parse().map_err(|_| "inv item n 无效")?;
+                if n > 0 {
+                    let _ = scratch_player.inv.add(id, n);
                 }
             }
         }
+        (None, None, None) => return Err("缺 hotbar/bag/inv".into()),
+        _ => return Err("hotbar 与 bag 必须同时存在".into()),
     }
-    player.inv.clear();
-    if let (Some(hb), Some(bg)) = (hotbar_raw.as_ref(), bag_raw.as_ref()) {
-        player.inv.load_hotbar(hb);
-        player.inv.load_bag(bg);
-        if let Some(ar) = armor_raw.as_ref() {
-            player.inv.load_armor(ar);
-        }
-        if let Some(ac) = accessory_raw.as_ref() {
-            player.inv.load_accessory(ac);
-        }
-        if fixture_items {
-            player.inv.migrate_fixture_items();
-        }
-    } else if let Some(inv) = inv_raw {
-        for part in inv.split(',').filter(|s| !s.is_empty()) {
-            let (a, b) = part.split_once(':').ok_or("inv 项")?;
-            let id = if fixture_items {
-                ItemId::from_fixture_id(a.parse().map_err(|_| "item id")?)
-            } else {
-                ItemId(a.parse().map_err(|_| "item id")?)
-            };
-            let n: u32 = b.parse().map_err(|_| "item n")?;
-            let _ = player.inv.add(id, n);
-        }
-        let _ = tdur_raw;
-    }
-    enemies.clear();
+
+    // 2. 解析并校验敌人、元数据、世界辅助段。
+    let mut parsed_enemies = Vec::new();
     if let Some(eline) = enemies_raw {
         for part in eline.split(';').filter(|s| !s.is_empty()) {
             let f: Vec<&str> = part.split(',').collect();
-            if f.len() < 3 {
-                continue;
+            if f.len() != 4 {
+                return Err("enemies 字段不完整".into());
             }
-            let x: f32 = f[0].parse().unwrap_or(0.0);
-            let y: f32 = f[1].parse().unwrap_or(0.0);
-            let hp: f32 = f[2].parse().unwrap_or(36.0);
-            let facing: f32 = f.get(3).and_then(|s| s.parse().ok()).unwrap_or(1.0);
-            let mut e = Enemy::slime(x, y);
-            e.hp = hp;
-            e.facing = facing;
-            if e.hp > 0.0 {
-                enemies.push(e);
+            let x = parse_finite_f32(f[0], "enemy.x")?;
+            let y = parse_finite_f32(f[1], "enemy.y")?;
+            let hp = parse_finite_f32(f[2], "enemy.hp")?;
+            let facing = parse_finite_f32(f[3], "enemy.facing")?;
+            if hp > 0.0 {
+                let mut e = Enemy::slime(x, y);
+                e.hp = hp;
+                e.facing = facing;
+                parsed_enemies.push(e);
             }
         }
     }
+    let mut parsed_extra = SessionExtra::default();
     if let Some(m) = meta_raw {
         let parts: Vec<&str> = m.split(',').collect();
-        if !parts.is_empty() {
-            extra.day_t = parts[0].parse().unwrap_or(extra.day_t);
+        if parts.is_empty() || parts.len() > 2 {
+            return Err("meta 字段格式错误".into());
         }
-        if parts.len() >= 2 {
-            extra.survived_night = parts[1] == "1";
+        parsed_extra.day_t = parse_finite_f32(parts[0], "meta.day_t")?;
+        if let Some(flag) = parts.get(1) {
+            parsed_extra.survived_night = match *flag {
+                "0" => false,
+                "1" => true,
+                _ => return Err("meta.survived_night 必须为 0 或 1".into()),
+            };
         }
     }
+    if let Some(w) = walls_raw.as_ref() {
+        validate_walls(w)?;
+    }
+    if let Some(c) = chests_raw.as_ref() {
+        validate_chests(c)?;
+    }
+    if let Some(f) = fluids_raw.as_ref() {
+        validate_fluids(f)?;
+    }
+    let blocks = blocks_raw.ok_or("缺 blocks")?;
+
+    // 3. 在临时世界中完整解码，失败不会触碰当前世界。
+    let mut scratch_world = World::generate(seed);
+    if !scratch_world.decode_blocks(&blocks, fixture_tiles) {
+        return Err("方块表长度不匹配".into());
+    }
+    if let Some(walls) = walls_raw {
+        if !scratch_world.decode_walls(&walls, fixture_tiles) {
+            return Err("背景墙表长度不匹配".into());
+        }
+    }
+    if let Some(chests) = chests_raw {
+        if !scratch_world.decode_chests(&chests, fixture_items) {
+            return Err("宝箱段无效".into());
+        }
+    }
+    let fluids = fluids_raw.unwrap_or_default();
+    if !scratch_world.decode_fluids(&fluids) {
+        return Err("流体段无效".into());
+    }
+
+    // 4. 全部成功：一次性提交。
+    *world = scratch_world;
+    player.x = scratch_player.x;
+    player.y = scratch_player.y;
+    player.hp = scratch_player.hp;
+    player.max_hp = scratch_player.max_hp;
+    player.mp = scratch_player.mp;
+    player.max_mp = scratch_player.max_mp;
+    player.facing = scratch_player.facing;
+    player.vx = 0.0;
+    player.vy = 0.0;
+    player.pending_respawn = false;
+    player.home_spawn = scratch_player.home_spawn;
+    player.inv = scratch_player.inv;
+    *enemies = parsed_enemies;
+    *extra = parsed_extra;
     Ok(())
+}
+
+pub fn load_session(
+    world: &mut World,
+    player: &mut Player,
+    enemies: &mut Vec<Enemy>,
+    extra: &mut SessionExtra,
+) -> Result<(), String> {
+    let path = quick_save_path();
+    load_session_from(&path, world, player, enemies, extra)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicU32;
+
+    static TEST_SEQ: AtomicU32 = AtomicU32::new(0);
+
+    fn test_dir(tag: &str) -> PathBuf {
+        let n = TEST_SEQ.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "tr-save-{tag}-{}-{n}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn cleanup_dir(dir: &Path) {
+        if let Ok(entries) = fs::read_dir(dir) {
+            for e in entries.flatten() {
+                let _ = fs::remove_file(e.path());
+            }
+        }
+        let _ = fs::remove_dir(dir);
+    }
+
+    #[test]
+    fn snapshot_roundtrip_is_atomic_and_complete() {
+        tr_content::register_play_content();
+        let dir = test_dir("roundtrip");
+        let path = dir.join("session.sav");
+
+        let mut world = World::generate(7);
+        world.set(5, 5, BlockId::STONE);
+        let mut player = Player::new(10.0, 20.0);
+        player.hp = 77.0;
+        player.max_hp = 100.0;
+        let _ = player.inv.add(ItemId::WOOD, 5);
+        player.inv.select_hotbar(3);
+        player.home_spawn = Some((123.5, 456.25));
+        let enemies = vec![Enemy::slime(30.0, 40.0)];
+        let extra = SessionExtra {
+            day_t: 55.5,
+            survived_night: true,
+        };
+
+        save_session_to(&path, &world, &player, &enemies, extra).unwrap();
+        // 覆盖既有文件也必须原子成功，且目录不残留临时文件。
+        player.hp = 88.0;
+        let updated_extra = SessionExtra {
+            day_t: 66.0,
+            survived_night: false,
+        };
+        save_session_to(&path, &world, &player, &enemies, updated_extra).unwrap();
+        let names: Vec<String> = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, vec!["session.sav".to_string()]);
+
+        let mut target_world = World::generate(7);
+        let mut target_player = Player::new(0.0, 0.0);
+        let mut target_enemies = Vec::new();
+        let mut target_extra = SessionExtra::default();
+        load_session_from(
+            &path,
+            &mut target_world,
+            &mut target_player,
+            &mut target_enemies,
+            &mut target_extra,
+        )
+        .unwrap();
+        assert_eq!(target_world.get(5, 5), BlockId::STONE);
+        assert_eq!(target_world.encode_blocks(), world.encode_blocks());
+        assert_eq!(target_player.hp, 88.0);
+        assert_eq!(target_player.max_hp, 100.0);
+        assert_eq!(target_player.inv.hotbar_sel, 3);
+        assert_eq!(target_player.home_spawn, Some((123.5, 456.25)));
+        assert!(target_player.inv.entries().iter().any(|(id, n)| *id == ItemId::WOOD && *n >= 5));
+        assert_eq!(target_enemies.len(), 1);
+        assert_eq!(target_extra.day_t, 66.0);
+        assert!(!target_extra.survived_night);
+        cleanup_dir(&dir);
+    }
+
+    #[test]
+    fn failed_load_leaves_current_state_untouched() {
+        tr_content::register_play_content();
+        let dir = test_dir("reject");
+        let path = dir.join("session.sav");
+
+        let mut source_world = World::generate(7);
+        source_world.set(6, 6, BlockId::STONE);
+        let source_player = Player::new(99.0, 88.0);
+        save_session_to(
+            &path,
+            &source_world,
+            &source_player,
+            &[],
+            SessionExtra::default(),
+        )
+        .unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        let bad = text
+            .split('\n')
+            .map(|line| {
+                if line.starts_with("player=") {
+                    let rest = line.strip_prefix("player=").unwrap();
+                    let mut fields: Vec<&str> = rest.split(',').collect();
+                    fields[0] = "not-a-number";
+                    format!("player={}", fields.join(","))
+                } else {
+                    line.to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        fs::write(&path, bad).unwrap();
+
+        let mut world = World::generate(7);
+        let before_blocks = world.encode_blocks();
+        let mut player = Player::new(1.0, 2.0);
+        player.hp = 42.0;
+        let mut enemies = vec![Enemy::slime(3.0, 4.0)];
+        enemies[0].hp = 9.0;
+        let mut extra = SessionExtra {
+            day_t: 12.5,
+            survived_night: true,
+        };
+
+        let err = load_session_from(&path, &mut world, &mut player, &mut enemies, &mut extra)
+            .expect_err("损坏 player.x 必须拒绝加载");
+        assert!(err.contains("player.x"));
+        assert_eq!(world.encode_blocks(), before_blocks);
+        assert_eq!(world.get(6, 6), World::generate(7).get(6, 6));
+        assert_eq!(player.x, 1.0);
+        assert_eq!(player.hp, 42.0);
+        assert_eq!(enemies.len(), 1);
+        assert_eq!(enemies[0].hp, 9.0);
+        assert_eq!(extra.day_t, 12.5);
+        assert!(extra.survived_night);
+        cleanup_dir(&dir);
+    }
+
+    #[test]
+    fn quick_save_path_is_outside_working_directory() {
+        let path = quick_save_path();
+        assert_eq!(path.file_name().and_then(|n| n.to_str()), Some("tr_dev_session.sav"));
+        let cwd = std::env::current_dir().unwrap();
+        assert_ne!(path.parent(), Some(cwd.as_path()));
+    }
 }

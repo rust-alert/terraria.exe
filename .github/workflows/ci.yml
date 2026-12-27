@@ -5,7 +5,7 @@ on:
   pull_request:
 
 jobs:
-  check:
+  rust-linux:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -14,5 +14,82 @@ jobs:
           components: rustfmt, clippy
       - name: Install Linux audio headers
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
-      - name: cargo check
-        run: cargo check --workspace
+      - name: Cargo locked check
+        run: cargo check --workspace --locked
+      - name: Cargo workspace tests
+        run: cargo test --workspace --locked --no-fail-fast
+      - name: Cargo N-API node feature check
+        run: cargo check -p tr-napi --features node --locked
+
+  web-wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.24.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: TypeScript typecheck (host)
+        run: pnpm --filter @game-gpt/terraria typecheck
+      - name: TypeScript build (host + wasm package)
+        run: pnpm build
+      - name: Real wasm32 build
+        run: node projects/platforms/wasm/terraria-unknown-wasm32/scripts/build-wasm.mjs
+      - name: WASM loader contract (missing / corrupt / missing export / real wasm)
+        run: node projects/platforms/wasm/terraria-unknown-wasm32/scripts/test-loader.mjs
+      - name: Installed CLI usage errors exit with code 2 and no stack trace
+        run: |
+          set +e
+          pnpm exec terraria --path > /tmp/terraria-usage-1.log 2>&1
+          code1=$?
+          pnpm exec terraria --help > /tmp/terraria-usage-2.log 2>&1
+          code2=$?
+          pnpm exec terraria emulate --path > /tmp/terraria-usage-3.log 2>&1
+          code3=$?
+          set -e
+          cat /tmp/terraria-usage-1.log /tmp/terraria-usage-2.log /tmp/terraria-usage-3.log
+          test "$code1" -eq 2
+          test "$code2" -eq 2
+          test "$code3" -eq 2
+          ! grep -q "at main" /tmp/terraria-usage-1.log
+          ! test -f terraria_status.txt
+
+  windows-native:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.24.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build native N-API addon from Cargo message artifacts
+        run: node scripts/build/napi.mjs
+      - name: Build host TypeScript
+        run: pnpm --filter @game-gpt/terraria build
+      - name: Load real native addon and validate platform request contract
+        shell: pwsh
+        run: |
+          node -e "const {loadTerraria}=require('./projects/hosts/terraria'); const h=loadTerraria({platformPackage:'@game-gpt/terraria-win32-x64'}); const i=h.info(); if(i.name!=='Terraria'||h.vec2Length(3,4)!==5) process.exit(1); let badPath=false; try{h.validatePath('Z:\\no such path');}catch(e){badPath=true;} if(!badPath) process.exit(3); let rejected=false; try{loadTerraria({platformPackage:'@game-gpt/terraria-linux-arm64'});}catch(e){rejected=true;} if(!rejected) process.exit(2); console.log(JSON.stringify(i));"
+      - name: Installed CLI usage error exit code
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Continue'
+          pnpm exec terraria --path *> cli-usage.log
+          $code = $LASTEXITCODE
+          Get-Content cli-usage.log
+          if ($code -ne 2) { exit 1 }
+          if (Select-String -Path cli-usage.log -Pattern 'at main' -Quiet) { exit 1 }

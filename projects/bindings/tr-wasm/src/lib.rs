@@ -8,13 +8,15 @@
 //! ```
 
 /// npm 平台包名。
-pub const NPM_PLATFORM_PACKAGE: &str = "tr-unknown-wasm32";
+pub const NPM_PLATFORM_PACKAGE: &str = "@game-gpt/terraria-unknown-wasm32";
 
+/// 版本号编码为 `major * 1_000_000 + minor * 1_000 + patch`。
 #[unsafe(no_mangle)]
 pub extern "C" fn tr_version_code() -> u32 {
     parse_version_code(env!("CARGO_PKG_VERSION"))
 }
 
+/// 二维向量长度。
 #[unsafe(no_mangle)]
 pub extern "C" fn tr_vec2_length(x: f64, y: f64) -> f64 {
     (x * x + y * y).sqrt()

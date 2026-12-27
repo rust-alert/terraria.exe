@@ -97,18 +97,14 @@ pub fn validate_original_install(path: &Path) -> Result<(), String> {
 pub fn run_emulate(opts: EmulateOptions) -> Result<(), String> {
     validate_original_install(&opts.original_path)?;
 
-    // 供内容 / 资产管线读取安装根。禁止把盘符写进仓库。
-    // SAFETY: 单线程启动前设置，供本进程后续读取。
-    unsafe {
-        std::env::set_var("TR_CONTENT", &opts.original_path);
-    }
-
-    tracing_subscriber::fmt()
+    // 不修改进程环境：内容根通过 `EmulateOptions`→`boot_content` 显式传入。
+    // 若宿主已初始化全局 subscriber，则保留宿主的 logger，不重复 init。
+    let _ = tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
-        .init();
+        .try_init();
 
     tracing::info!(
         path = %opts.original_path.display(),

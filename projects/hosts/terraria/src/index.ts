@@ -60,13 +60,35 @@ let _cached: TerrariaHostBindings | undefined;
  * 窗口启动只能走 `host.emulate(originalInstallPath)`。
  * `unpack` / `extract` 不打开窗口。
  */
-export function loadTerraria(_options: LoadOptions = {}): TerrariaHostBindings {
-    if (_cached) return _cached;
-    if (_options.platformPackage === WASM_PLATFORM_PACKAGE) {
+function validatePlatformRequest(
+    requested: TerrariaPlatformPackage | undefined,
+): void {
+    const current = detectNativePlatformPackage();
+    if (requested === undefined) {
+        return;
+    }
+    if (requested === WASM_PLATFORM_PACKAGE) {
         throw new Error(
             "`loadTerraria` 只加载原生 `.node`。Wasm 请使用 `@game-gpt/terraria-unknown-wasm32`。",
         );
     }
+    const known = listPlatformPackages().find(
+        (p) => p.packageName === requested && p.kind === "native",
+    );
+    if (!known) {
+        throw new Error(`不受支持的平台包：${String(requested)}`);
+    }
+    if (requested !== current) {
+        throw new Error(
+            `请求的平台包 ${requested} 与当前宿主 ${current} 不匹配，拒绝加载。`,
+        );
+    }
+}
+
+export function loadTerraria(options: LoadOptions = {}): TerrariaHostBindings {
+    // 参数必须在缓存之前校验：已加载当前平台不能掩盖非法平台请求。
+    validatePlatformRequest(options.platformPackage);
+    if (_cached) return _cached;
     const addonPath = resolveNativePath();
     const addon = nodeRequire(addonPath) as TerrariaAddon;
     if (typeof addon.JsTerrariaHost !== "function") {

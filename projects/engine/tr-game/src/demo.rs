@@ -376,6 +376,12 @@ impl TerrariaState {
     }
 
     pub(crate) fn write_status(&self) {
+        if !self.ui.status_enabled {
+            return;
+        }
+        let Some(path) = self.ui.status_path.as_ref() else {
+            return;
+        };
         let screen = match self.ui.screen {
             Screen::Title => "title",
             Screen::CharacterSelect => "character_select",
@@ -396,7 +402,53 @@ impl TerrariaState {
             self.play.craft_open,
             self.ui.demo
         );
-        let path = std::env::temp_dir().join("terraria_status.txt");
-        let _ = std::fs::write(&path, line);
+        if let Some(parent) = path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Err(e) = std::fs::write(path, line) {
+            tracing::warn!(error = %e, path = %path.display(), "写入调试状态失败");
+        }
+    }
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::*;
+    use crate::resources::UiFlow;
+    use std::path::Path;
+
+    #[test]
+    fn status_output_is_opt_in_and_session_scoped() {
+        let ui = UiFlow::default();
+        assert!(!ui.status_enabled);
+        assert!(ui.status_path.is_none());
+
+        let dir = std::env::temp_dir().join(format!(
+            "tr-status-session-{}",
+            std::process::id()
+        ));
+        let a = crate::resources::session_status_path(&dir);
+        let b = crate::resources::session_status_path(&dir);
+        assert_ne!(a, b);
+        assert_eq!(a.parent(), Some(dir.as_path()));
+        assert!(a
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .contains(&std::process::id().to_string()));
+    }
+
+    #[test]
+    fn explicit_status_write_creates_isolated_file() {
+        let dir = std::env::temp_dir().join(format!(
+            "tr-status-write-{}",
+            std::process::id()
+        ));
+        let path = crate::resources::session_status_path(&dir);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "screen=title\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "screen=title\n");
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_dir(Path::new(&dir));
     }
 }

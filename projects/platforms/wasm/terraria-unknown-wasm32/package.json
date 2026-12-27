@@ -19,8 +19,9 @@
     ],
     "scripts": {
         "build": "tsc -p tsconfig.json",
-        "build:wasm": "cargo build -p tr-wasm --manifest-path ../../../../Cargo.toml --target wasm32-unknown-unknown --release && node ./scripts/copy-from-cargo.mjs",
-        "copy:wasm": "node ./scripts/copy-from-cargo.mjs"
+        "build:wasm": "node ./scripts/build-wasm.mjs",
+        "copy:wasm": "node ./scripts/copy-from-cargo.mjs",
+        "test:loader": "node ./scripts/test-loader.mjs"
     },
     "devDependencies": {
         "typescript": "^5.7.0"

@@ -2,14 +2,15 @@
  * Build `tr-napi` and install the `.node` into `projects/platforms/native/terraria-<short>/`.
  *
  * Usage: node scripts/build/napi.mjs [--release]
+ *
+ * 按 Cargo JSON 制品消息定位本次真正生成的动态库，不扫描旧候选文件。
  */
-
 import { spawnSync } from "node:child_process";
 import {
     copyFileSync,
     existsSync,
     mkdirSync,
-    readdirSync,
+    readFileSync,
     writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -20,7 +21,6 @@ const root = path.resolve(
     "../..",
 );
 const release = process.argv.includes("--release");
-const profile = release ? "release" : "debug";
 
 /** @returns {{ triple: string, short: string, os: string[], cpu: string[] }} */
 function platformInfo() {
@@ -85,69 +85,68 @@ const cargoArgs = [
     "tr-napi",
     "--features",
     "node",
+    "--locked",
+    "--message-format=json-render-diagnostics",
 ];
 if (release) cargoArgs.push("--release");
 
 console.log(`cargo ${cargoArgs.join(" ")}`);
 const build = spawnSync("cargo", cargoArgs, {
     cwd: root,
-    stdio: "inherit",
+    encoding: "utf8",
+    maxBuffer: 128 * 1024 * 1024,
     shell: false,
     windowsHide: true,
 });
+if (build.stdout && process.env.TR_CARGO_DEBUG === "1") {
+    process.stdout.write(build.stdout);
+}
+if (build.stderr) {
+    process.stderr.write(build.stderr);
+}
 if (build.error) {
-    console.error(build.error);
+    console.error(build.error.message);
     process.exit(1);
 }
 if (build.status !== 0) {
     process.exit(build.status ?? 1);
 }
 
-const cargoTarget = process.env.CARGO_TARGET_DIR;
-const targetDir = cargoTarget ? path.resolve(root, cargoTarget, profile) : path.join(root, "target", profile);
-const stem = "tr_napi";
-const candidates = [];
-if (process.platform === "win32") {
-    candidates.push(`${stem}.dll`, `${stem}.node`);
-} else if (process.platform === "darwin") {
-    candidates.push(`lib${stem}.dylib`, `${stem}.dylib`, `${stem}.node`);
-} else {
-    candidates.push(`lib${stem}.so`, `${stem}.so`, `${stem}.node`);
-}
-
+const wantedExt =
+    process.platform === "win32"
+        ? ".dll"
+        : process.platform === "darwin"
+          ? ".dylib"
+          : ".so";
 let artifact = null;
-for (const name of candidates) {
-    const p = path.join(targetDir, name);
-    if (existsSync(p)) {
-        artifact = p;
-        break;
+for (const line of build.stdout.split(/\r?\n/)) {
+    if (!line.startsWith("{")) continue;
+    let msg;
+    try {
+        msg = JSON.parse(line);
+    } catch {
+        continue;
+    }
+    if (msg.reason !== "compiler-artifact") continue;
+    if (msg.target?.name !== "tr_napi") continue;
+    if (!Array.isArray(msg.filenames)) continue;
+    const found = msg.filenames.find(
+        (f) =>
+            String(f).endsWith(wantedExt) && !String(f).endsWith(".d.lib"),
+    );
+    if (found) {
+        artifact = found;
     }
 }
 
-if (!artifact) {
-    const deps = path.join(targetDir, "deps");
-    if (existsSync(deps)) {
-        for (const name of readdirSync(deps)) {
-            const base = name.replace(/^lib/, "");
-            if (
-                (name === stem ||
-                    name.startsWith(`${stem}.`) ||
-                    base.startsWith(`${stem}.`) ||
-                    name.startsWith(`lib${stem}.`)) &&
-                (name.endsWith(".dll") ||
-                    name.endsWith(".so") ||
-                    name.endsWith(".dylib") ||
-                    name.endsWith(".node"))
-            ) {
-                artifact = path.join(deps, name);
-                break;
-            }
-        }
-    }
+if (!artifact || !existsSync(artifact)) {
+    console.error(
+        `Cargo 未报告 tr_napi 的 ${wantedExt} 制品（artifact=${artifact ?? "null"}）。`,
+    );
+    process.exit(1);
 }
-
-if (!artifact) {
-    console.error(`找不到 ${stem} 产物于 ${targetDir}`);
+if (readFileSync(artifact).length === 0) {
+    console.error(`tr_napi 制品为空：${artifact}`);
     process.exit(1);
 }
 

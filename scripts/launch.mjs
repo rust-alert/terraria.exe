@@ -15,9 +15,9 @@ import { fileURLToPath } from "node:url";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(path.join(root, "package.json"));
 
-function fail(message) {
+function fail(message, code = 1) {
     console.error(message);
-    process.exit(1);
+    process.exit(code);
 }
 
 function run(command, args) {
@@ -47,17 +47,29 @@ function parseArgs(argv) {
             continue;
         }
         if (arg === "--path" || arg === "-p") {
-            install = argv[++i];
+            const value = argv[++i];
+            if (
+                value === undefined ||
+                value.trim() === "" ||
+                value.startsWith("--")
+            ) {
+                fail(
+                    `\`${arg}\` 缺少 Terraria 安装根目录。用法：pnpm launch -- --path <安装根>`,
+                    2,
+                );
+            }
+            install = value;
             continue;
         }
         if (arg.startsWith("--path=")) {
-            install = arg.slice("--path=".length);
+            const value = arg.slice("--path=".length);
+            if (value.trim() === "") {
+                fail("`--path` 不能为空。", 2);
+            }
+            install = value;
             continue;
         }
-        fail(`未知参数：${arg}`);
-    }
-    if (install !== undefined && !install.trim()) {
-        fail("`--path` 不能为空。");
+        fail(`未知参数：${arg}`, 2);
     }
     return { install: install?.trim(), release };
 }

@@ -445,10 +445,12 @@ impl TerrariaState {
             self.ui.toast_t -= frame.dt;
         }
 
-        self.ui.status_acc += frame.dt;
-        if self.ui.status_acc >= 0.5 {
-            self.ui.status_acc = 0.0;
-            self.write_status();
+        if self.ui.status_enabled {
+            self.ui.status_acc += frame.dt;
+            if self.ui.status_acc >= 0.5 {
+                self.ui.status_acc = 0.0;
+                self.write_status();
+            }
         }
     }
 }
