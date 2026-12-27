@@ -184,21 +184,6 @@ pub(crate) fn map_panel_rect(screen_w: f32, screen_h: f32) -> Rect {
     Rect::new((screen_w - w) * 0.5, (screen_h - h) * 0.5 - 20.0, w, h)
 }
 
-pub(crate) fn shop_panel_rect(screen_w: f32) -> Rect {
-    let n = crate::shop::MERCHANT_OFFERS.len() as f32;
-    Rect::new(screen_w * 0.5 - 220.0, 88.0, 440.0, 64.0 + n * 40.0 + 36.0)
-}
-
-pub(crate) fn shop_row_rect(screen_w: f32, i: usize) -> Rect {
-    let panel = shop_panel_rect(screen_w);
-    Rect::new(
-        panel.x + 16.0,
-        panel.y + 56.0 + i as f32 * 40.0,
-        panel.w - 32.0,
-        34.0,
-    )
-}
-
 impl TerrariaState {
     pub(crate) fn toggle_map(&mut self) {
         self.play.map_open = !self.play.map_open;
@@ -254,13 +239,16 @@ impl TerrariaState {
         let p = Vec2::new(mx, my);
 
         if self.play.shop_open {
-            let panel = shop_panel_rect(self.view.screen_w);
-            if panel.contains(p) {
-                for i in 0..crate::shop::MERCHANT_OFFERS.len() {
-                    if shop_row_rect(self.view.screen_w, i).contains(p) {
-                        return HudPointer::ShopRow(i);
-                    }
+            let k = self.view.dpi_scale.max(0.01);
+            for i in 0..crate::shop::MERCHANT_OFFERS.len().min(40) {
+                if container_slot_rect(i, k).contains(p) {
+                    return HudPointer::ShopRow(i);
                 }
+            }
+            // 价格/钱币文字区（原版 `(504, 258)` 右侧）也吞点击但不购买。
+            let ui_w = self.view.screen_w / k;
+            let r = Rect::new(504.0 * k, 258.0 * k, ((ui_w - 504.0).max(0.0)) * k, 260.0 * k);
+            if r.contains(p) {
                 return HudPointer::Chrome;
             }
         }

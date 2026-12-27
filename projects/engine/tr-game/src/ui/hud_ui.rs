@@ -240,6 +240,8 @@ impl PlayingHudUi {
                 &ShopPanelSnap {
                     open: false,
                     screen_w: snap.screen_w,
+                    screen_h: snap.screen_h,
+                    dpi_scale: k,
                     subtitle: "",
                     rows: &[],
                 },

@@ -95,6 +95,8 @@ fn terraria_update(world: &mut World) {
             let shop_snap = shop_owned.as_ref().map(|s| crate::ui::ShopPanelSnap {
                 open: true,
                 screen_w: sw,
+                screen_h: sh,
+                dpi_scale: state.view.dpi_scale.max(0.01),
                 subtitle: s.subtitle.as_str(),
                 rows: &s.rows,
             });
