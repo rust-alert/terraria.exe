@@ -605,11 +605,10 @@ pub fn paint_title_backdrop(
     sw: f32,
     sh: f32,
     t: f32,
+    world_surface: i32,
+    world_height: i32,
 ) {
-    // 固定森林地表的标题世界基准：worldSurface 取 150 格、小世界高 1200 格。
-    const TITLE_SURFACE: i32 = 150;
-    const TITLE_WORLD_HEIGHT: i32 = 1200;
-    let cam_y = TITLE_SURFACE as f32 * 16.0 - sh;
+    let cam_y = world_surface as f32 * 16.0 - sh;
     // 4px/tick * 60tick/s。
     let cam_x = (t * 240.0).rem_euclid(1.0e7);
     // 以 24 分钟/游戏日推进，使云风场在标题屏按原版 dayRate=1 流动。
@@ -621,8 +620,8 @@ pub fn paint_title_backdrop(
         sh,
         cam_x,
         cam_y,
-        TITLE_SURFACE,
-        TITLE_WORLD_HEIGHT,
+        world_surface,
+        world_height,
         1.0,
         BiomeId::Forest,
         phase,

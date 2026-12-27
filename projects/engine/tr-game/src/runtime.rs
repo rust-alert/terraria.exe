@@ -165,12 +165,19 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
             if state.title_world.is_none() {
                 state.title_world = Some(tr_world::World::generate(7));
             }
+            let (world_surface, world_height) = state
+                .title_world
+                .as_ref()
+                .map(|w| (w.surface_at(w.width() / 2), w.height()))
+                .unwrap_or((150, 1200));
             crate::render::sky::paint_title_backdrop(
                 draw,
                 &state.render.sky_atlas,
                 state.view.screen_w,
                 state.view.screen_h,
                 state.ui.title_t,
+                world_surface,
+                world_height,
             );
             state.draw_title_world(draw);
             state.render.avatar_cache.sync(
