@@ -8,8 +8,6 @@ pub(crate) mod hud;
 pub(crate) mod screens;
 /// 天空背景。
 pub(crate) mod sky;
-/// 地形边缘。
-pub(crate) mod terrain_edges;
 /// 树冠与树干绘制。
 pub(crate) mod trees;
 /// 世界视口。
