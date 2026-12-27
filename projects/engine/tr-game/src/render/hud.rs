@@ -31,8 +31,6 @@ pub(crate) enum HudPointer {
     ShopRow(usize),
     ArmorSlot,
     AccessorySlot,
-    /// 背包内住房查询按钮。
-    HouseQuery,
 }
 
 const PANEL: Color = crate::palette::HUD_PANEL;
@@ -109,11 +107,6 @@ pub(crate) fn equip_acc_rect(screen_w: f32, k: f32) -> Rect {
     Rect::new((ui_w - 92.0) * k, y * k, s, s)
 }
 
-/// 住房查询按钮（本重写交互入口，不占原版槽位）。
-pub(crate) fn house_query_rect(screen_w: f32, _screen_h: f32, k: f32) -> Rect {
-    let ui_w = screen_w / k.max(0.01);
-    Rect::new((ui_w - 210.0) * k, 226.0 * k, 160.0 * k, 24.0 * k)
-}
 
 /// 原版 `CraftingUI.DrawRecipesList` 的 `adjY` 与 `middleY`（均由屏幕 UI 高度决定）。
 pub(crate) fn craft_adj_middle(ui_h: f32) -> (f32, f32) {
@@ -285,9 +278,6 @@ impl TerrariaState {
                 if equip_acc_rect(self.view.screen_w, k).contains(p) {
                     return HudPointer::AccessorySlot;
                 }
-                if house_query_rect(self.view.screen_w, self.view.screen_h, k).contains(p) {
-                    return HudPointer::HouseQuery;
-                }
                 if chest {
                     let entries_n = self.play.world
                         .as_ref()
@@ -456,43 +446,7 @@ impl TerrariaState {
                 }
                 (true, None)
             }
-            HudPointer::HouseQuery => {
-                if left {
-                    if let (Some(world), Some(player)) =
-                        (self.play.world.as_ref(), self.play.player.as_ref())
-                    {
-                        let (px, py, pw, ph) = player.hitbox();
-                        let cx = px + pw * 0.5;
-                        let cy = py + ph * 0.5;
-                        let (mut msg, tiles) = tr_world::query_near(world, cx, cy);
-                        self.play.house_query_ok = msg.contains("合格");
-                        self.play.house_query_tiles = tiles;
-                        self.play.house_flash_t = 2.5;
-                        if self.play.house_query_ok {
-                            let _ = tr_world::try_register(
-                                world,
-                                &mut self.play.houses,
-                                cx,
-                                cy,
-                            );
-                            if let Some(toast) = crate::npc::assign_homes(
-                                world,
-                                &mut self.play.houses,
-                                &mut self.play.town_npcs,
-                            ) {
-                                msg = toast;
-                            } else if self.play.houses.iter().any(|h| h.occupied.is_some()) {
-                                msg = format!("{msg} · 已有住客");
-                            } else {
-                                msg = format!("{msg} · 已登记，等待入住");
-                            }
-                        }
-                        return (true, Some(msg));
-                    }
-                }
-                (true, None)
             }
-        }
     }
 
     fn container_click(&mut self, slot: crate::container::SlotRef, left: bool, shift: bool) {

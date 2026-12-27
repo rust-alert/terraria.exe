@@ -509,20 +509,7 @@ impl TerrariaState {
         for npc in &self.play.town_npcs {
             npc.draw(draw, self.camera.x, self.camera.y, &self.render.npc_atlas);
         }
-        if self.play.house_flash_t > 0.0 {
-            let a = (self.play.house_flash_t / 2.5).clamp(0.0, 1.0) * 0.35;
-            let c = if self.play.house_query_ok {
-                Color::rgba(0.35, 0.85, 0.45, a)
-            } else {
-                Color::rgba(0.95, 0.45, 0.35, a)
-            };
-            for &(tx, ty) in &self.play.house_query_tiles {
-                let sx = screen_of(tx as f32 * TILE, self.camera.x);
-                let sy = screen_of(ty as f32 * TILE, self.camera.y);
-                draw.fill_rect(Rect::new(sx, sy, tile_px, tile_px), c);
-            }
-        }
-        for e in &self.play.enemies {
+                for e in &self.play.enemies {
             e.draw(
                 draw,
                 self.camera.x,

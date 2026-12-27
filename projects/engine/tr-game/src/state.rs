@@ -30,9 +30,6 @@ impl TerrariaState {
         self.play.enemies.clear();
         self.play.town_npcs.clear();
         self.play.houses.clear();
-        self.play.house_flash_t = 0.0;
-        self.play.house_query_tiles.clear();
-        self.play.house_query_ok = false;
         self.play.craft_open = false;
         self.play.bag_open = false;
         self.play.shop_open = false;
@@ -118,9 +115,6 @@ impl TerrariaState {
         }
         self.play.town_npcs = town;
         self.play.houses.clear();
-        self.play.house_flash_t = 0.0;
-        self.play.house_query_tiles.clear();
-        self.play.house_query_ok = false;
         self.play.craft_open = false;
         self.play.bag_open = false;
         self.play.shop_open = false;

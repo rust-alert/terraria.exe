@@ -12,7 +12,7 @@ use spark_widget::{
 use crate::palette::HUD_TEXT_MAIN;
 use crate::render::hud::{
     CONTAINER_SCALE, CRAFT_X, CRAFT_Y, INV_SCALE, LAYOUT_INV_ROWS, container_slot_pos_ui,
-    craft_adj_middle, craft_row_layout, house_query_rect, inv_slot_pos_ui,
+    craft_adj_middle, craft_row_layout, inv_slot_pos_ui,
 };
 use crate::ui::item_icon::{ITEMSTACK_FONT, ItemIconSnap};
 
@@ -59,7 +59,6 @@ pub struct BagPanelSnap<'a> {
 pub struct BagPanel {
     root: WidgetId,
     title: WidgetId,
-    house_label: WidgetId,
     craft_title: WidgetId,
     craft_slots: [InvSlotChrome; CRAFT_ROW_CAP],
     bag_slots: [InvSlotChrome; BAG_SLOT_CAP],
@@ -80,7 +79,6 @@ impl BagPanel {
             })
             .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 1280.0, 720.0))
             .child(section_label("title", "物品栏", Color::rgba(1.0, 1.0, 1.0, 1.0), 16.0))
-            .child(section_label("house-label", "房屋询问", HUD_TEXT_MAIN, 12.0))
             .child(section_label("craft-title", "制作", HUD_TEXT_MAIN, 12.0));
 
         for i in 0..CRAFT_ROW_CAP {
@@ -124,7 +122,6 @@ impl BagPanel {
         Some(Self {
             root,
             title: tree.child_by_key(root, "title")?,
-            house_label: tree.child_by_key(root, "house-label")?,
             craft_title: tree.child_by_key(root, "craft-title")?,
             craft_slots,
             bag_slots,
@@ -291,10 +288,7 @@ impl BagPanel {
             }
         }
 
-        // 住房查询（本重写交互入口）：无底色纯文字，放在装备列下方，不占用原版槽位。
-        let hq = house_query_rect(snap.screen_w, snap.screen_h, k);
-        place_label(tree, self.house_label, hq.x + 4.0, hq.y + 4.0, true, Some("房屋询问"));
-    }
+        }
 }
 
 fn section_label(

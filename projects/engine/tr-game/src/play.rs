@@ -173,9 +173,6 @@ impl TerrariaState {
             };
 
             player.update(world, frame.input, frame.dt);
-            if self.play.house_flash_t > 0.0 {
-                self.play.house_flash_t = (self.play.house_flash_t - frame.dt).max(0.0);
-            }
             if player.just_landed {
                 let impact = 0.4 + (player.vx.abs() * 0.002).min(0.45);
                 crate::fx::burst_dust(
