@@ -180,6 +180,9 @@ impl Inventory {
         if n == 0 {
             return 0;
         }
+        if crate::coin::coin_value(id).is_some() {
+            return self.add_coins(id, n);
+        }
         self.sync_bag_len();
         n = self.merge_into_existing(id, n);
         if n == 0 {
@@ -198,6 +201,112 @@ impl Inventory {
         }
         self.sync_bag_len();
         n
+    }
+
+    /// 拾取/加入硬币：按原版 `Player.DoCoins` 100 进制自动进位，单格最多 100 枚。
+    /// 返回未能放入的原始硬币枚数。
+    pub fn add_coins(&mut self, id: ItemId, n: u32) -> u32 {
+        use crate::coin::{COIN_STACK_MAX, coin_value};
+
+        let Some(unit) = coin_value(id) else {
+            return n;
+        };
+        if n == 0 {
+            return 0;
+        }
+        self.sync_bag_len();
+
+        #[derive(Clone, Copy)]
+        enum CoinSlotLoc {
+            Hotbar(usize),
+            Bag(usize),
+        }
+        let mut coin_slots = Vec::new();
+        let mut empty_slots = Vec::new();
+        let mut current = 0u64;
+        for (i, slot) in self.hotbar.iter().enumerate() {
+            match slot {
+                Some(s) if coin_value(s.id).is_some() => {
+                    current = current.saturating_add(
+                        coin_value(s.id).unwrap_or(0).saturating_mul(s.count as u64),
+                    );
+                    coin_slots.push(CoinSlotLoc::Hotbar(i));
+                }
+                None => empty_slots.push(CoinSlotLoc::Hotbar(i)),
+                _ => {}
+            }
+        }
+        for (i, slot) in self.bag.iter().enumerate() {
+            match slot {
+                Some(s) if coin_value(s.id).is_some() => {
+                    current = current.saturating_add(
+                        coin_value(s.id).unwrap_or(0).saturating_mul(s.count as u64),
+                    );
+                    coin_slots.push(CoinSlotLoc::Bag(i));
+                }
+                None => empty_slots.push(CoinSlotLoc::Bag(i)),
+                _ => {}
+            }
+        }
+        let available = coin_slots.len() + empty_slots.len();
+        let incoming = unit.saturating_mul(n as u64);
+        let accepted_units = if coin_stacks_needed(current + incoming, COIN_STACK_MAX) <= available {
+            n
+        } else {
+            // 空格不够时尽量多收，余量按原币种退回世界。
+            let mut lo = 0u32;
+            let mut hi = n;
+            while lo < hi {
+                let mid = lo + (hi - lo + 1) / 2;
+                let total = current.saturating_add(unit.saturating_mul(mid as u64));
+                if coin_stacks_needed(total, COIN_STACK_MAX) <= available {
+                    lo = mid;
+                } else {
+                    hi = mid - 1;
+                }
+            }
+            lo
+        };
+        if accepted_units == 0 {
+            return n;
+        }
+        let total = current + unit * accepted_units as u64;
+
+        for &loc in &coin_slots {
+            match loc {
+                CoinSlotLoc::Hotbar(i) => self.hotbar[i] = None,
+                CoinSlotLoc::Bag(i) => self.bag[i] = None,
+            }
+        }
+        // 规范面额：铂金/金/银/铜，每格最多 100。
+        let mut stacks = Vec::new();
+        let mut rem = total;
+        for (value, coin) in [
+            (1_000_000u64, ItemId::PLATINUM_COIN),
+            (10_000, ItemId::GOLD_COIN),
+            (100, ItemId::SILVER_COIN),
+            (1, ItemId::COPPER_COIN),
+        ] {
+            let mut count = rem / value;
+            rem %= value;
+            while count > 0 {
+                let take = count.min(COIN_STACK_MAX as u64) as u32;
+                stacks.push(ItemStack::new(coin, take));
+                count -= take as u64;
+            }
+        }
+        let mut targets = coin_slots.into_iter().chain(empty_slots.into_iter());
+        for stack in stacks {
+            let Some(loc) = targets.next() else {
+                break;
+            };
+            match loc {
+                CoinSlotLoc::Hotbar(i) => self.hotbar[i] = Some(stack),
+                CoinSlotLoc::Bag(i) => self.bag[i] = Some(stack),
+            }
+        }
+        self.sync_bag_len();
+        n - accepted_units
     }
 
     fn merge_into_existing(&mut self, id: ItemId, mut n: u32) -> u32 {
@@ -531,6 +640,19 @@ impl Inventory {
     }
 }
 
+fn coin_stacks_needed(total: u64, max_stack: u32) -> usize {
+    let mut rem = total;
+    let mut slots = 0usize;
+    for value in [1_000_000u64, 10_000, 100, 1] {
+        let count = rem / value;
+        rem %= value;
+        if count > 0 {
+            slots += count.div_ceil(max_stack as u64) as usize;
+        }
+    }
+    slots
+}
+
 fn fill_empty_slots(slots: &mut [Option<ItemStack>], id: ItemId, mut n: u32) -> u32 {
     for slot in slots.iter_mut() {
         if n == 0 {
@@ -556,4 +678,57 @@ fn parse_stack(part: &str) -> Option<ItemStack> {
         return None;
     }
     Some(ItemStack { id, count })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn coins_carry_at_hundred_through_all_denominations() {
+        let mut inv = Inventory::default();
+        assert_eq!(inv.add_coins(ItemId::COPPER_COIN, 100), 0);
+        assert_eq!(inv.get(ItemId::COPPER_COIN), 0);
+        assert_eq!(inv.get(ItemId::SILVER_COIN), 1);
+
+        assert_eq!(inv.add_coins(ItemId::SILVER_COIN, 99), 0);
+        assert_eq!(inv.get(ItemId::GOLD_COIN), 1);
+        assert_eq!(inv.get(ItemId::SILVER_COIN), 0);
+
+        assert_eq!(inv.add_coins(ItemId::GOLD_COIN, 99), 0);
+        assert_eq!(inv.get(ItemId::GOLD_COIN), 0);
+        assert_eq!(inv.get(ItemId::PLATINUM_COIN), 1);
+    }
+
+    #[test]
+    fn coins_consolidate_mixed_stacks_with_vanilla_stacking() {
+        let mut inv = Inventory::default();
+        inv.hotbar[2] = Some(ItemStack::new(ItemId::COPPER_COIN, 60));
+        // 60 + 90 = 150 铜币 → 1 银币 + 50 铜币。
+        assert_eq!(inv.add(ItemId::COPPER_COIN, 90), 0);
+        assert_eq!(inv.get(ItemId::SILVER_COIN), 1);
+        assert_eq!(inv.get(ItemId::COPPER_COIN), 50);
+        assert_eq!(crate::shop::coins_total(&inv), 150);
+        for slot in inv.hotbar.iter().chain(inv.bag.iter()).flatten() {
+            if crate::coin::coin_value(slot.id).is_some() {
+                assert!(slot.count <= crate::coin::COIN_STACK_MAX);
+            }
+        }
+    }
+
+    #[test]
+    fn coin_add_returns_unstored_remainder_when_slots_are_full() {
+        let mut inv = Inventory::default();
+        for slot in inv.hotbar.iter_mut().chain(inv.bag.iter_mut()) {
+            *slot = Some(ItemStack::new(ItemId::DIRT, 1));
+        }
+        assert_eq!(inv.add_coins(ItemId::COPPER_COIN, 150), 150);
+        assert_eq!(crate::shop::coins_total(&inv), 0);
+
+        inv.hotbar[0] = None;
+        assert_eq!(inv.add_coins(ItemId::COPPER_COIN, 150), 50);
+        assert_eq!(inv.get(ItemId::SILVER_COIN), 1);
+        assert_eq!(inv.get(ItemId::COPPER_COIN), 0);
+        assert_eq!(crate::shop::coins_total(&inv), 100);
+    }
 }

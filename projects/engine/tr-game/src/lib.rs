@@ -16,6 +16,7 @@ mod resources;
 mod runtime;
 mod scenes;
 mod state;
+mod coin;
 mod container;
 mod craft;
 mod demo;

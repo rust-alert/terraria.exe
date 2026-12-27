@@ -8,6 +8,7 @@
 use tr_types::ItemId;
 
 use crate::player::{Inventory, ItemStack};
+pub use crate::coin::{coin_value, format_coins};
 
 /// 一条商品。原版商店每次买 1 件，不打包。
 #[derive(Debug, Clone, Copy)]
@@ -114,17 +115,6 @@ pub const MERCHANT_OFFERS: &[ShopOffer] = &[
     },
 ];
 
-/// 硬币面额（铜币）：`ItemID.CopperCoin=71` .. `PlatinumCoin=74`。
-pub fn coin_value(id: ItemId) -> Option<u64> {
-    match id {
-        ItemId::COPPER_COIN => Some(1),
-        ItemId::SILVER_COIN => Some(100),
-        ItemId::GOLD_COIN => Some(10_000),
-        ItemId::PLATINUM_COIN => Some(1_000_000),
-        _ => None,
-    }
-}
-
 /// 快捷栏与背包中所有硬币的总价值（铜币）。原版 `Utils.CoinsCount` 只数背包钱币槽。
 pub fn coins_total(inv: &Inventory) -> u64 {
     inv.hotbar
@@ -133,28 +123,6 @@ pub fn coins_total(inv: &Inventory) -> u64 {
         .flatten()
         .filter_map(|s| coin_value(s.id).map(|v| v.saturating_mul(s.count as u64)))
         .fold(0u64, u64::saturating_add)
-}
-
-/// 按原版面额文本输出（铂金币/金币/银币/铜币）。
-pub fn format_coins(copper: u64) -> String {
-    if copper == 0 {
-        return "0铜币".to_string();
-    }
-    let mut rest = copper;
-    let mut out = String::new();
-    for (unit, name) in [
-        (1_000_000u64, "铂金币"),
-        (10_000, "金币"),
-        (100, "银币"),
-        (1, "铜币"),
-    ] {
-        let n = rest / unit;
-        if n > 0 {
-            out.push_str(&format!("{n}{name}"));
-            rest %= unit;
-        }
-    }
-    out
 }
 
 #[derive(Clone, Copy)]

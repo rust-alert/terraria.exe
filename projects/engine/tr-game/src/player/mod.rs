@@ -1031,4 +1031,21 @@ mod tests {
         assert_eq!(p.inv.get(ItemId::HEART), 0);
         assert_eq!(p.inv.get(ItemId::STAR), 0);
     }
+
+    #[test]
+    fn picked_up_copper_auto_carries_into_silver_per_do_coins() {
+        tr_content::register_play_content();
+        let mut world = World::generate(7);
+        let (sx, sy) = world.spawn_pos();
+        let mut p = Player::new(sx, sy);
+        let tx = world.wrap_tx(((sx + HIT_W * 0.5) / TILE).floor() as i32);
+        let ty = ((sy + HIT_H * 0.5) / TILE).floor() as i32;
+        world.spawn_drop_at_tile(tx, ty, ItemId::COPPER_COIN, 150);
+        let msg = p.pickup_nearby(&mut world).expect("附近硬币应被拾取");
+        assert!(msg.contains("铜币×150"), "{msg}");
+        assert_eq!(p.inv.get(ItemId::SILVER_COIN), 1);
+        assert_eq!(p.inv.get(ItemId::COPPER_COIN), 50);
+        assert_eq!(crate::shop::coins_total(&p.inv), 150);
+        assert!(world.drops.is_empty());
+    }
 }
