@@ -321,7 +321,6 @@ pub trait ItemQueries: Copy {
     fn mine_power(self) -> Option<u16>;
     fn melee_damage(self) -> Option<u16>;
     fn is_tool(self) -> bool;
-    fn max_durability(self) -> u16;
     fn weapon(self) -> Option<WeaponStats>;
     fn is_weapon(self) -> bool;
     fn label(self) -> String;
@@ -421,16 +420,9 @@ impl ItemQueries for ItemId {
     }
 
     fn is_tool(self) -> bool {
-        try_content().and_then(|c| c.item(self)).is_some_and(|d| {
-            d.max_durability > 0 || d.mine_power.is_some() || d.weapon.is_some()
-        })
-    }
-
-    fn max_durability(self) -> u16 {
         try_content()
             .and_then(|c| c.item(self))
-            .map(|d| d.max_durability)
-            .unwrap_or(0)
+            .is_some_and(|d| d.mine_power.is_some() || d.weapon.is_some())
     }
 
     fn weapon(self) -> Option<WeaponStats> {

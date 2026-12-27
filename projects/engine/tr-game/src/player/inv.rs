@@ -10,32 +10,16 @@ pub const HOTBAR_LEN: usize = 10;
 /// 无背包道具时的口袋底数。
 pub const BAG_POCKET_SLOTS: usize = 8;
 
-/// 单格物品堆。
+/// 单格物品堆。原版没有耐久度，这里只保留物品身份和数量。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemStack {
     pub id: ItemId,
     pub count: u32,
-    /// 工具耐久池；非工具为 0。
-    pub dur: u16,
 }
 
 impl ItemStack {
     pub fn new(id: ItemId, count: u32) -> Self {
-        let dur = if id.is_tool() {
-            id.max_durability().saturating_mul(count as u16)
-        } else {
-            0
-        };
-        Self { id, count, dur }
-    }
-
-    pub fn tool_dur_left(&self) -> Option<(u16, u16)> {
-        if !self.id.is_tool() || self.count == 0 {
-            return None;
-        }
-        let max = self.id.max_durability();
-        let cur = (self.dur / self.count.max(1) as u16).min(max);
-        Some((cur, max))
+        Self { id, count }
     }
 }
 
@@ -223,11 +207,6 @@ impl Inventory {
             if let Some(s) = slot {
                 if s.id == id {
                     s.count = s.count.saturating_add(n);
-                    if id.is_tool() {
-                        s.dur = s
-                            .dur
-                            .saturating_add(id.max_durability().saturating_mul(n as u16));
-                    }
                     n = 0;
                 }
             }
@@ -279,10 +258,6 @@ impl Inventory {
             let clear = if let Some(s) = slot.as_mut() {
                 if s.id == id {
                     let use_n = n.min(s.count);
-                    if s.id.is_tool() && s.count > 0 {
-                        let per = s.dur / s.count.max(1) as u16;
-                        s.dur = s.dur.saturating_sub(per.saturating_mul(use_n as u16));
-                    }
                     s.count -= use_n;
                     n -= use_n;
                     s.count == 0
@@ -297,71 +272,6 @@ impl Inventory {
             }
         }
         n
-    }
-
-    pub fn tool_dur_left(&self, id: ItemId) -> Option<(u16, u16)> {
-        let mut pool = 0u16;
-        let mut count = 0u32;
-        for slot in self.hotbar.iter().chain(self.bag.iter()) {
-            if let Some(s) = slot {
-                if s.id == id && id.is_tool() {
-                    pool = pool.saturating_add(s.dur);
-                    count = count.saturating_add(s.count);
-                }
-            }
-        }
-        if count == 0 {
-            return None;
-        }
-        let max = id.max_durability();
-        Some(((pool / count as u16).min(max), max))
-    }
-
-    pub fn wear_tool(&mut self, id: ItemId, amount: u16) -> Option<String> {
-        if !id.is_tool() || amount == 0 {
-            return None;
-        }
-        // 优先手持格。
-        let sel = self.hotbar_sel % HOTBAR_LEN;
-        if let Some(s) = self.hotbar[sel].as_mut() {
-            if s.id == id {
-                return Self::wear_stack(s, amount).map(|broke| {
-                    if broke {
-                        self.hotbar[sel] = None;
-                    }
-                    format!("{} 损坏了", id.label())
-                });
-            }
-        }
-        for slot in self.hotbar.iter_mut().chain(self.bag.iter_mut()) {
-            if let Some(s) = slot {
-                if s.id == id {
-                    if let Some(broke) = Self::wear_stack(s, amount) {
-                        if broke {
- *slot = None;
-                        }
-                        return Some(format!("{} 损坏了", id.label()));
-                    }
-                    return None;
-                }
-            }
-        }
-        None
-    }
-
-    /// 返回 `Some(true)` 表示整件损坏需清空格；`None` 表示未磨损到碎。
-    fn wear_stack(s: &mut ItemStack, amount: u16) -> Option<bool> {
-        if s.dur <= amount {
-            // 碎一件
-            if s.count <= 1 {
-                return Some(true);
-            }
-            s.count -= 1;
-            s.dur = s.id.max_durability().saturating_mul(s.count as u16);
-            return Some(false); // 碎了一件但堆还在，仍提示
-        }
-        s.dur -= amount;
-        None
     }
 
     pub fn can_pay(&self, inputs: &[(ItemId, u32)]) -> bool {
@@ -480,7 +390,7 @@ impl Inventory {
             .iter()
             .map(|s| match s {
                 None => "-".into(),
-                Some(s) => format!("{}:{}:{}", s.id.0, s.count, s.dur),
+                Some(s) => format!("{}:{}", s.id.0, s.count),
             })
             .collect::<Vec<_>>()
             .join(",")
@@ -491,7 +401,7 @@ impl Inventory {
             .iter()
             .map(|s| match s {
                 None => "-".into(),
-                Some(s) => format!("{}:{}:{}", s.id.0, s.count, s.dur),
+                Some(s) => format!("{}:{}", s.id.0, s.count),
             })
             .collect::<Vec<_>>()
             .join(",")
@@ -500,14 +410,14 @@ impl Inventory {
     pub fn encode_armor(&self) -> String {
         match &self.armor {
             None => String::new(),
-            Some(s) => format!("{}:{}:{}", s.id.0, s.count, s.dur),
+            Some(s) => format!("{}:{}", s.id.0, s.count),
         }
     }
 
     pub fn encode_accessory(&self) -> String {
         match &self.accessory {
             None => String::new(),
-            Some(s) => format!("{}:{}:{}", s.id.0, s.count, s.dur),
+            Some(s) => format!("{}:{}", s.id.0, s.count),
         }
     }
 
@@ -585,9 +495,9 @@ fn parse_stack(part: &str) -> Option<ItemStack> {
     let mut it = part.split(':');
     let id = ItemId(it.next()?.parse().ok()?);
     let count: u32 = it.next()?.parse().ok()?;
-    let dur: u16 = it.next().and_then(|s| s.parse().ok()).unwrap_or(0);
+    // 兼容旧快照：第三段耐久已废弃，直接忽略。
     if count == 0 {
         return None;
     }
-    Some(ItemStack { id, count, dur })
+    Some(ItemStack { id, count })
 }

@@ -217,7 +217,7 @@ impl ContentModule for BootstrapRecipes {
         registry
             .recipe(ItemId::CLOUD_BOTTLE, 1)
             .key("terraria:cloud_bottle")
-            .label("凝胶云瓶 ×1")
+            .label("云朵瓶 ×1")
             .station(RecipeStation::Workbench)
             .ingredient(ItemId::GEL, 6)
             .ingredient(ItemId::STONE, 2)

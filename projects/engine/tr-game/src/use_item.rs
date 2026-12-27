@@ -123,12 +123,7 @@ pub fn primary_use(
         }
         if let Some(msg) = try_melee(player, enemies, world, damage_fx, dust_fx) {
             player.mark_swing();
-            let tool = player.selected_item();
-            let mut full = msg;
-            if let Some(broke) = player.inv.wear_tool(tool, 1) {
-                full = format!("{full}；{broke}");
-            }
-            return Some(PrimaryOutcome::Melee(full));
+            return Some(PrimaryOutcome::Melee(msg));
         }
         if sel.mine_power().is_some() || !sel.is_tool() {
             return player

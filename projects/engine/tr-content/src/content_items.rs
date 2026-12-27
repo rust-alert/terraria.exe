@@ -19,11 +19,11 @@ impl ContentModule for BootstrapItems {
     fn register(&self, registry: &mut ContentRegistry) -> Result<(), String> {
         let pick_weapon = WeaponStats {
             kind: WeaponKind::Melee,
-            damage: 8.0,
+            damage: 4.0,
             dtype: DamageType::Kinetic,
-            interval: 0.22,
+            interval: 15.0 / 60.0,
             reach_or_speed: 2.0,
-            knockback: 6.0,
+            knockback: 2.0,
             mana_cost: 0.0,
             ammo: None,
             projectile: None,
@@ -114,19 +114,19 @@ impl ContentModule for BootstrapItems {
             .mana(50.0)
             .color([0.25, 0.35, 0.9])
             .register()?;
+        // 原版 `Item.cs` case 24：damage=7、useTime=20、knockBack=5。
         registry
             .item_entry(ItemId::WOOD_SWORD.0)
             .key("terraria:wood_sword")
             .name("木剑")
             .item_file(24)
-            .durability(100)
             .weapon(WeaponStats {
                 kind: WeaponKind::Melee,
-                damage: 18.0,
+                damage: 7.0,
                 dtype: DamageType::Kinetic,
-                interval: 0.22,
+                interval: 20.0 / 60.0,
                 reach_or_speed: 2.2,
-                knockback: 10.0,
+                knockback: 5.0,
                 mana_cost: 0.0,
                 ammo: None,
                 projectile: None,
@@ -140,7 +140,6 @@ impl ContentModule for BootstrapItems {
             .key("terraria:copper_shortsword")
             .name("铜短剑")
             .item_file(3507)
-            .durability(100)
             .weapon(WeaponStats {
                 kind: WeaponKind::Melee,
                 damage: 5.0,
@@ -161,7 +160,6 @@ impl ContentModule for BootstrapItems {
             .name("铁镐")
             .item_file(1)
             .mine_power(40)
-            .durability(200)
             .weapon(WeaponStats {
                 kind: WeaponKind::Melee,
                 damage: 5.0,
@@ -181,7 +179,6 @@ impl ContentModule for BootstrapItems {
             .key("terraria:iron_hammer")
             .name("铁锤")
             .item_file(7)
-            .durability(200)
             .hammer_power(40)
             .weapon(WeaponStats {
                 kind: WeaponKind::Melee,
@@ -202,7 +199,6 @@ impl ContentModule for BootstrapItems {
             .key("terraria:iron_axe")
             .name("铁斧")
             .item_file(10)
-            .durability(200)
             .axe_power(9)
             .weapon(WeaponStats {
                 kind: WeaponKind::Melee,
@@ -224,7 +220,6 @@ impl ContentModule for BootstrapItems {
             .key("terraria:iron_shortsword")
             .name("铁短剑")
             .item_file(6)
-            .durability(100)
             .weapon(WeaponStats {
                 kind: WeaponKind::Melee,
                 damage: 8.0,
@@ -278,19 +273,20 @@ impl ContentModule for BootstrapItems {
             .places(BlockId::ANVIL)
             .color([0.55, 0.55, 0.58])
             .register()?;
+        // 原版 `Item.cs` case 39：damage=4、useTime=30、shootSpeed=6.1；击退取木箭
+        // （case 40：knockBack=2）。`shootSpeed` 为 px/tick，换算为每秒像素再除以格宽。
         registry
             .item_entry(ItemId::WOOD_BOW.0)
             .key("terraria:wood_bow")
             .name("木弓")
             .item_file(39)
-            .durability(120)
             .weapon(WeaponStats {
                 kind: WeaponKind::Ranged,
-                damage: 14.0,
+                damage: 4.0,
                 dtype: DamageType::Kinetic,
-                interval: 0.38,
-                reach_or_speed: 22.0,
-                knockback: 4.0,
+                interval: 30.0 / 60.0,
+                reach_or_speed: 6.1 * 60.0 / 16.0,
+                knockback: 2.0,
                 mana_cost: 0.0,
                 ammo: Some(ItemId::WOOD_ARROW),
                 projectile: Some(1),
@@ -322,7 +318,7 @@ impl ContentModule for BootstrapItems {
         registry
             .item_entry(ItemId::CLOUD_BOTTLE.0)
             .key("terraria:cloud_bottle")
-            .name("凝胶云瓶")
+            .name("云朵瓶")
             .item_file(53)
             .accessory()
             .color([0.55, 0.78, 0.95])
@@ -395,7 +391,6 @@ impl ContentModule for BootstrapItems {
             .key("terraria:wood_hammer")
             .name("木锤")
             .item_file(ItemId::WOOD_HAMMER.0)
-            .durability(100)
             // 原版 `Item.cs` case 196：hammer = 25、damage = 2、useTime = 25、knockBack = 5.5。
             .hammer_power(25)
             .weapon(WeaponStats {
@@ -417,7 +412,6 @@ impl ContentModule for BootstrapItems {
             .name("铜镐")
             .item_file(ItemId::COPPER_PICK.0)
             .mine_power(35)
-            .durability(140)
             .weapon(pick_weapon)
             .color([0.85, 0.55, 0.28])
             .register()?;
@@ -428,7 +422,6 @@ impl ContentModule for BootstrapItems {
             .key("terraria:copper_hammer")
             .name("铜锤")
             .item_file(3505)
-            .durability(140)
             .hammer_power(35)
             .weapon(WeaponStats {
                 kind: WeaponKind::Melee,
@@ -450,7 +443,6 @@ impl ContentModule for BootstrapItems {
             .key("terraria:copper_axe")
             .name("铜斧")
             .item_file(3506)
-            .durability(140)
             .axe_power(7)
             .weapon(WeaponStats {
                 kind: WeaponKind::Melee,

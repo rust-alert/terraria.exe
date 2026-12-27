@@ -316,7 +316,6 @@ impl ContentRegistry {
                 heal: None,
                 mana: None,
                 mine_power: None,
-                max_durability: 0,
                 weapon: None,
                 color: [0.5, 0.5, 0.5],
                 in_palette: true,
@@ -399,11 +398,6 @@ impl ItemRegistration<'_> {
 
     pub fn mine_power(mut self, power: u16) -> Self {
         self.def.mine_power = Some(power);
-        self
-    }
-
-    pub fn durability(mut self, value: u16) -> Self {
-        self.def.max_durability = value;
         self
     }
 

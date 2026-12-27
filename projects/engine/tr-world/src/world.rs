@@ -1673,8 +1673,20 @@ mod tests {
         );
         assert_eq!(tr_types::NpcId::GUIDE.texture_file(), Some(22));
         assert_eq!(tr_types::NpcId::GUIDE.label(), "向导");
-        assert_eq!(ItemId::WOOD_SWORD.weapon().map(|w| w.damage), Some(18.0));
-        assert_eq!(ItemId::WOOD_BOW.weapon().map(|w| w.ammo), Some(Some(ItemId::WOOD_ARROW)));
+        let wood_sword = ItemId::WOOD_SWORD.weapon().unwrap();
+        assert_eq!(wood_sword.damage, 7.0);
+        assert_eq!(wood_sword.interval, 20.0 / 60.0);
+        assert_eq!(wood_sword.knockback, 5.0);
+        let copper_pick = ItemId::COPPER_PICK.weapon().unwrap();
+        assert_eq!(copper_pick.damage, 4.0);
+        assert_eq!(copper_pick.interval, 15.0 / 60.0);
+        assert_eq!(copper_pick.knockback, 2.0);
+        let wood_bow = ItemId::WOOD_BOW.weapon().unwrap();
+        assert_eq!(wood_bow.damage, 4.0);
+        assert_eq!(wood_bow.interval, 30.0 / 60.0);
+        assert_eq!(wood_bow.knockback, 2.0);
+        assert_eq!(wood_bow.ammo, Some(ItemId::WOOD_ARROW));
+        assert_eq!(ItemId::CLOUD_BOTTLE.label(), "云朵瓶");
         assert_eq!(ItemId::WOOD.label(), "木材");
         assert_eq!(ItemId::IRON_ANVIL.label(), "铁砧");
     }

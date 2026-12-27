@@ -219,7 +219,6 @@ pub struct ItemDef {
     /// 原版 `Item.healMana`：饮用后回复的魔力。
     pub mana: Option<f32>,
     pub mine_power: Option<u16>,
-    pub max_durability: u16,
     pub weapon: Option<WeaponStats>,
     pub color: [f32; 3],
     pub in_palette: bool,
@@ -404,7 +403,6 @@ impl ContentRegistry {
             heal: None,
             mana: None,
             mine_power: None,
-            max_durability: 0,
             weapon: None,
             color: [0.5, 0.5, 0.5],
             in_palette: false,

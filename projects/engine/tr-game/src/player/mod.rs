@@ -461,7 +461,6 @@ impl Player {
             }
         }
         let dmg = self.mine_damage();
-        let tool = self.selected_item();
         if let Some(broken) = world.apply_damage(tx, ty, dmg) {
             Self::spawn_break_drops(world, tx, ty, broken);
             // 挖掉床则清除家园点（若指向此格）
@@ -474,20 +473,14 @@ impl Player {
                     }
                 }
             }
-            let mut msg = if broken.drop_item().is_some() {
+            let msg = if broken.drop_item().is_some() {
                 format!("{} 掉落了", broken.label())
             } else {
                 format!("{} 碎了", broken.label())
             };
-            if let Some(broke) = self.inv.wear_tool(tool, 1) {
-                msg = format!("{msg}；{broke}");
-            }
             Some(msg)
         } else {
             let left = world.hp_left(tx, ty);
-            if let Some(broke) = self.inv.wear_tool(tool, 1) {
-                return Some(broke);
-            }
             Some(format!("{} {}/{}", id.label(), left, id.max_hp()))
         }
     }
@@ -549,11 +542,7 @@ impl Player {
             // 孤立侧枝：只清掉这一格。
             world.set(wx, ty, BlockId::AIR);
             world.spawn_drop_at_tile(wx, ty, ItemId::WOOD, 1);
-            let mut msg = "树枝掉落了".to_string();
-            if let Some(broke) = self.inv.wear_tool(tool, 1) {
-                msg = format!("{msg}；{broke}");
-            }
-            return Some(msg);
+            return Some("树枝掉落了".to_string());
         };
 
         let mut top = ty;
@@ -589,11 +578,7 @@ impl Player {
         if roll < 35 {
             world.spawn_drop_at_tile(cx, bottom, ItemId::SAPLING, 1);
         }
-        let mut msg = format!("树被砍倒了，掉落{}×{}", ItemId::WOOD.label(), trunk_cells.max(1));
-        if let Some(broke) = self.inv.wear_tool(tool, 1) {
-            msg = format!("{msg}；{broke}");
-        }
-        Some(msg)
+        Some(format!("树被砍倒了，掉落{}×{}", ItemId::WOOD.label(), trunk_cells.max(1)))
     }
 
     /// 锤类专用：拆背景墙。
@@ -623,21 +608,13 @@ impl Player {
         self.swing_cd = SWING_INTERVAL;
         // 墙伤害略低于前景，便于徒手清洞
         let dmg = (self.mine_damage() as f32 * 1.25).ceil() as u16;
-        let tool = self.selected_item();
         if let Some(broken) = world.apply_wall_damage(tx, ty, dmg) {
             if let Some(item) = broken.drop_item() {
                 world.spawn_drop_at_tile(tx, ty, item, 1);
             }
-            let mut msg = format!("{} 掉落了", broken.label());
-            if let Some(broke) = self.inv.wear_tool(tool, 1) {
-                msg = format!("{msg}；{broke}");
-            }
-            Some(msg)
+            Some(format!("{} 掉落了", broken.label()))
         } else {
             let left = world.wall_hp_left(tx, ty);
-            if let Some(broke) = self.inv.wear_tool(tool, 1) {
-                return Some(broke);
-            }
             Some(format!("{} {}/{}", wall.label(), left, wall.max_hp()))
         }
     }

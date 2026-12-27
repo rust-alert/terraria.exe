@@ -48,13 +48,12 @@ impl Default for TerrariaPlaceableItem {
     }
 }
 
-/// 工具物品。
+/// 工具物品。原版工具没有耐久度。
 #[derive(Debug, Clone, PartialEq)]
 pub struct TerrariaToolItem {
     pub base: TerrariaItem,
     pub tool_kind: ToolKind,
     pub mine_power: u16,
-    pub max_durability: u16,
 }
 
 impl Default for TerrariaToolItem {
@@ -66,7 +65,6 @@ impl Default for TerrariaToolItem {
             },
             tool_kind: ToolKind::Pickaxe,
             mine_power: 1,
-            max_durability: 100,
         }
     }
 }
