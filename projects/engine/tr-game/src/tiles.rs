@@ -302,7 +302,7 @@ impl TileAtlas {
             return None;
         }
         let meta = self.sheets.get(&block_file_key(id))?;
-        let (fx, fy) = world.frame(tx, ty).unwrap_or((0, 0));
+        let (fx, fy) = world.frame(tx, ty)?;
         if fx < 0 || fy < 0 {
             return None;
         }
