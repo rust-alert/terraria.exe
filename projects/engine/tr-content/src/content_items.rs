@@ -160,7 +160,7 @@ impl ContentModule for BootstrapItems {
             })
             .color([0.68, 0.58, 0.48])
             .register()?;
-        // 原版 `Item.cs` case 7：hammer = 40、damage = 7、useTime = 20。
+        // 原版 `Item.cs` case 7：hammer = 40、damage = 7、useTime = 20、knockBack = 5.5。
         registry
             .item_entry(ItemId::IRON_HAMMER.0)
             .key("terraria:iron_hammer")
@@ -168,9 +168,20 @@ impl ContentModule for BootstrapItems {
             .item_file(7)
             .durability(200)
             .hammer_power(40)
+            .weapon(WeaponStats {
+                kind: WeaponKind::Melee,
+                damage: 7.0,
+                dtype: DamageType::Kinetic,
+                interval: 20.0 / 60.0,
+                reach_or_speed: 1.8,
+                knockback: 5.5,
+                mana_cost: 0.0,
+                ammo: None,
+                projectile: None,
+            })
             .color([0.68, 0.58, 0.48])
             .register()?;
-        // 原版 `Item.cs` case 10：axe = 9、damage = 5、useTime = 19。
+        // 原版 `Item.cs` case 10：axe = 9、damage = 5、useTime = 19、knockBack = 4.5。
         registry
             .item_entry(ItemId::IRON_AXE.0)
             .key("terraria:iron_axe")
@@ -178,6 +189,17 @@ impl ContentModule for BootstrapItems {
             .item_file(10)
             .durability(200)
             .axe_power(9)
+            .weapon(WeaponStats {
+                kind: WeaponKind::Melee,
+                damage: 5.0,
+                dtype: DamageType::Kinetic,
+                interval: 19.0 / 60.0,
+                reach_or_speed: 1.8,
+                knockback: 4.5,
+                mana_cost: 0.0,
+                ammo: None,
+                projectile: None,
+            })
             .color([0.68, 0.58, 0.48])
             .register()?;
         // 原版 `Item.cs` case 6：damage=8、useTime=12、knockBack=4、shoot=940；
@@ -351,8 +373,19 @@ impl ContentModule for BootstrapItems {
             .name("木锤")
             .item_file(ItemId::WOOD_HAMMER.0)
             .durability(100)
-            // 原版 `Item.cs` case 196：hammer = 25。
+            // 原版 `Item.cs` case 196：hammer = 25、damage = 2、useTime = 25、knockBack = 5.5。
             .hammer_power(25)
+            .weapon(WeaponStats {
+                kind: WeaponKind::Melee,
+                damage: 2.0,
+                dtype: DamageType::Kinetic,
+                interval: 25.0 / 60.0,
+                reach_or_speed: 1.8,
+                knockback: 5.5,
+                mana_cost: 0.0,
+                ammo: None,
+                projectile: None,
+            })
             .color([0.65, 0.5, 0.35])
             .register()?;
         registry
@@ -365,7 +398,8 @@ impl ContentModule for BootstrapItems {
             .weapon(pick_weapon)
             .color([0.85, 0.55, 0.28])
             .register()?;
-        // 原版 `Item.cs` case 3505：hammer = 35、damage = 4、useTime = 23。
+        // 原版 `Item.cs` case 3505：hammer = 35、damage = 4、useTime = 23，
+// 继承 `SetDefaults1(7)` 的 knockBack = 5.5。
         registry
             .item_entry(ItemId::COPPER_HAMMER.0)
             .key("terraria:copper_hammer")
@@ -373,9 +407,21 @@ impl ContentModule for BootstrapItems {
             .item_file(3505)
             .durability(140)
             .hammer_power(35)
+            .weapon(WeaponStats {
+                kind: WeaponKind::Melee,
+                damage: 4.0,
+                dtype: DamageType::Kinetic,
+                interval: 23.0 / 60.0,
+                reach_or_speed: 1.8,
+                knockback: 5.5,
+                mana_cost: 0.0,
+                ammo: None,
+                projectile: None,
+            })
             .color([0.85, 0.55, 0.28])
             .register()?;
-        // 原版 `Item.cs` case 3506：axe = 7、damage = 3、useTime = 21。
+        // 原版 `Item.cs` case 3506：继承 `SetDefaults1(10)` 的 knockBack = 4.5，
+// 覆写 axe = 7、damage = 3、useTime = 21。
         registry
             .item_entry(ItemId::COPPER_AXE.0)
             .key("terraria:copper_axe")
@@ -383,6 +429,17 @@ impl ContentModule for BootstrapItems {
             .item_file(3506)
             .durability(140)
             .axe_power(7)
+            .weapon(WeaponStats {
+                kind: WeaponKind::Melee,
+                damage: 3.0,
+                dtype: DamageType::Kinetic,
+                interval: 21.0 / 60.0,
+                reach_or_speed: 1.8,
+                knockback: 4.5,
+                mana_cost: 0.0,
+                ammo: None,
+                projectile: None,
+            })
             .color([0.85, 0.55, 0.28])
             .register()?;
         registry

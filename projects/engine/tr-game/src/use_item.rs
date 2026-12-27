@@ -75,27 +75,29 @@ pub fn primary_use(
             .map(|msg| PrimaryOutcome::Place { msg, tx, ty });
     }
 
-    // 斧：只能砍树，不挖土石。
-    if sel.axe_power().is_some() {
-        if !held || !player.can_swing() {
-            return None;
-        }
-        if world.get(world.wrap_tx(tx), ty).is_tree() {
-            return player
-                .chop_tree(world, tx, ty)
-                .map(|msg| PrimaryOutcome::Dig { msg, tx, ty });
-        }
-        return None;
-    }
-
-    // 锤：只拆墙。
-    if sel.is_hammer() {
+    // 斧：对树格执行砍伐；否则继续走下方近战攻击。
+    if sel.axe_power().is_some() && world.get(world.wrap_tx(tx), ty).is_tree() {
         if !held || !player.can_swing() {
             return None;
         }
         return player
-            .dig_wall_at(world, tx, ty)
+            .chop_tree(world, tx, ty)
             .map(|msg| PrimaryOutcome::Dig { msg, tx, ty });
+    }
+
+    // 锤：目标有可拆背景墙时拆墙，否则继续走下方近战攻击。
+    if sel.is_hammer() {
+        if !held || !player.can_swing() {
+            return None;
+        }
+        if world
+            .get_wall(world.wrap_tx(tx), ty)
+            .mineable()
+        {
+            return player
+                .dig_wall_at(world, tx, ty)
+                .map(|msg| PrimaryOutcome::Dig { msg, tx, ty });
+        }
     }
 
     let wpn = sel.weapon();
