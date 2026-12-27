@@ -6,7 +6,7 @@ use spark_renderer::{DrawList, TextureId};
 use spark_types::{Color, Rect};
 use tr_assets::content_boot::ContentAssets;
 
-use tr_world::screen_len;
+use tr_world::{TILE, screen_len, screen_of};
 
 /// 原版尘粒贴图路径（安装目录 `Content/Images/Dust.xnb`）。
 pub const DUST_SHEET: &str = "Content/Images/Dust.xnb";
@@ -88,26 +88,38 @@ impl DustAtlas {
         list: &[crate::fx::DustParticle],
         cam_x: f32,
         cam_y: f32,
+        lmap: &tr_world::LightMap,
     ) {
         let Some(tex) = self.tex else {
             return;
         };
         for p in list {
-            let t = (p.ttl / p.max_ttl).clamp(0.0, 1.0);
-            let Some(uv) = self.frame_uv(Self::type_for_tint(p.tint), 0) else {
+            let Some(uv) = self.frame_uv(Self::type_for_tint(p.tint), p.variant as u32) else {
                 continue;
             };
-            // 原版 `dust.scale` 作用于 8×8 原图；现有 `size` 4 约等于 1.0 倍。
-            let scale = (p.size / 4.0).clamp(0.35, 1.6);
-            let side = screen_len(8.0 * scale);
-            let sx = p.x - cam_x - side * 0.5;
-            let sy = p.y - cam_y - side * 0.5;
-            let alpha = (t * 1.4).clamp(0.0, 1.0);
-            draw.tex_rect(
+            // 原版 `Main.DrawDust`：取 `(int)(position+4)/16` 所在格光照，
+            // `dust.position` 是 8×8 帧中心（原点 4,4）。
+            let l = lmap.sample(
+                ((p.x + 4.0) / TILE).floor() as i32,
+                ((p.y + 4.0) / TILE).floor() as i32,
+            );
+            let tint = Color::rgba(
+                l.r.clamp(0.0, 1.0),
+                l.g.clamp(0.0, 1.0),
+                l.b.clamp(0.0, 1.0),
+                1.0,
+            );
+            let side = screen_len(8.0 * p.scale);
+            let sx = screen_of(p.x, cam_x) - side * 0.5;
+            let sy = screen_of(p.y, cam_y) - side * 0.5;
+            draw.tex_rect_rot(
                 tex,
                 Rect::new(sx, sy, side, side),
                 uv,
-                Color::rgba(1.0, 1.0, 1.0, alpha),
+                tint,
+                p.rotation,
+                side * 0.5,
+                side * 0.5,
             );
         }
     }

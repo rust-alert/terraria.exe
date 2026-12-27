@@ -325,11 +325,11 @@ pub fn emit_falling_leaves(
         dust.push(DustParticle {
             x: ox,
             y: oy,
-            vx: sway * 4.0 + (phase - 0.5) * 18.0,
-            vy: 8.0 + phase * 12.0,
-            ttl: 1.6 + phase,
-            max_ttl: 1.6 + phase,
-            size: 2.2 + phase * 1.6,
+            vx: sway * 0.05 + (phase - 0.5) * 0.3,
+            vy: 0.13 + phase * 0.2,
+            scale: 0.55 + phase * 0.4,
+            rotation: 0.0,
+            variant: tx.rem_euclid(3) as u8,
             tint: 3,
         });
     }

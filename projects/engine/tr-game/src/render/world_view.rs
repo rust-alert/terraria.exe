@@ -288,6 +288,7 @@ impl TerrariaState {
             &self.play.dust_fx,
             self.camera.x,
             self.camera.y,
+            &lmap,
         );
     }
 

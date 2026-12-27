@@ -88,16 +88,19 @@ pub fn draw_floaters(list: &[DamageFloater], draw: &mut DrawList, cam_x: f32, ca
     }
 }
 
-/// 落地 / 挖掘尘粒。
+/// 落地 / 挖掘尘粒。位置、速度与原版 `Dust` 一致：逻辑像素、每 60Hz tick。
 #[derive(Debug, Clone)]
 pub struct DustParticle {
     pub x: f32,
     pub y: f32,
     pub vx: f32,
     pub vy: f32,
-    pub ttl: f32,
-    pub max_ttl: f32,
-    pub size: f32,
+    /// 原版 `Dust.scale`；小于 0.1 时移除。
+    pub scale: f32,
+    /// 原版 `Dust.rotation`（弧度）。
+    pub rotation: f32,
+    /// 原版 `frame.Y = 10 * rand.Next(3)` 的随机行。
+    pub variant: u8,
     /// 0 尘土，1 碎屑，2 凝胶，3 落叶。
     pub tint: u8,
 }
@@ -109,15 +112,14 @@ pub fn burst_dust(out: &mut Vec<DustParticle>, x: f32, y: f32, impact: f32) {
     for i in 0..n {
         let t = i as f32 / n.max(1) as f32;
         let side = if i % 2 == 0 { -1.0 } else { 1.0 };
-        let speed = 28.0 + impact * 55.0 + t * 20.0;
         out.push(DustParticle {
             x: x + side * (2.0 + t * 6.0),
             y: y - 1.0,
-            vx: side * speed * (0.55 + t * 0.45),
-            vy: -18.0 - impact * 35.0 * (1.0 - t),
-            ttl: 0.28 + impact * 0.22,
-            max_ttl: 0.28 + impact * 0.22,
-            size: 2.0 + impact * 2.5 * (1.0 - t * 0.4),
+            vx: side * (0.45 + impact * 0.85) * (0.55 + t * 0.45),
+            vy: -0.3 - impact * 0.55 * (1.0 - t),
+            scale: 0.8 + impact * 0.4 * (1.0 - t * 0.4),
+            rotation: 0.0,
+            variant: (i % 3) as u8,
             tint: 0,
         });
     }
@@ -131,11 +133,11 @@ pub fn burst_chips(out: &mut Vec<DustParticle>, x: f32, y: f32) {
         out.push(DustParticle {
             x: x + side * 3.0,
             y,
-            vx: side * (40.0 + t * 30.0),
-            vy: -40.0 - t * 25.0,
-            ttl: 0.35,
-            max_ttl: 0.35,
-            size: 2.5,
+            vx: side * (0.65 + t * 0.5),
+            vy: -0.65 - t * 0.4,
+            scale: 0.75 + t * 0.1,
+            rotation: 0.0,
+            variant: (i % 3) as u8,
             tint: 1,
         });
     }
@@ -149,31 +151,30 @@ pub fn burst_gel(out: &mut Vec<DustParticle>, x: f32, y: f32) {
         out.push(DustParticle {
             x: x + side * (1.0 + t * 8.0),
             y: y - t * 4.0,
-            vx: side * (36.0 + t * 40.0),
-            vy: -28.0 - t * 30.0,
-            ttl: 0.42,
-            max_ttl: 0.42,
-            size: 3.0 + t,
+            vx: side * (0.55 + t * 0.65),
+            vy: -0.4 - t * 0.45,
+            scale: 0.9 + t * 0.1,
+            rotation: 0.0,
+            variant: (i % 3) as u8,
             tint: 2,
         });
     }
 }
 
 pub fn tick_dust(list: &mut Vec<DustParticle>, dt: f32) {
+    let ticks = (dt * 60.0).max(0.0);
     for p in list.iter_mut() {
-        p.ttl -= dt;
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        // 落叶飘得慢、重力弱；尘土仍快速落地。
-        let grav = if p.tint == 3 { 42.0 } else { 180.0 };
-        let drag = if p.tint == 3 { 0.97 } else { 0.92 };
-        p.vy += grav * dt;
-        p.vx *= drag;
-        if p.tint == 3 {
-            p.vx += (p.ttl * 7.0).sin() * 18.0 * dt;
-        }
+        // 原版 `Dust.UpdateDust` 默认分支：position += velocity，
+        // 非 noGravity 时 velocity.Y += 0.1，velocity.X *= 0.99，
+        // rotation += velocity.X * 0.5，scale -= 0.01，scale < 0.1 移除。
+        p.x += p.vx * ticks;
+        p.y += p.vy * ticks;
+        p.vy += 0.1 * ticks;
+        p.vx *= 0.99_f32.powf(ticks);
+        p.rotation += p.vx * 0.5 * ticks;
+        p.scale -= 0.01 * ticks;
     }
-    list.retain(|p| p.ttl > 0.0);
+    list.retain(|p| p.scale >= 0.1);
 }
 
 #[cfg(test)]
@@ -194,6 +195,29 @@ mod tests {
         for _ in 0..10 {
             tick_floaters(&mut list, 1.0 / 60.0);
         }
+        assert!(list.is_empty());
+    }
+
+    #[test]
+    fn dust_ticks_follow_vanilla_gravity_drag_and_scale() {
+        let mut list = vec![DustParticle {
+            x: 0.0,
+            y: 0.0,
+            vx: 1.0,
+            vy: 0.0,
+            scale: 1.0,
+            rotation: 0.0,
+            variant: 0,
+            tint: 0,
+        }];
+        tick_dust(&mut list, 1.0 / 60.0);
+        assert!((list[0].x - 1.0).abs() < 1e-5);
+        assert!((list[0].vy - 0.1).abs() < 1e-5);
+        assert!((list[0].vx - 0.99).abs() < 1e-5);
+        assert!((list[0].rotation - 0.495).abs() < 1e-5);
+        assert!((list[0].scale - 0.99).abs() < 1e-5);
+        list[0].scale = 0.105;
+        tick_dust(&mut list, 1.0 / 60.0);
         assert!(list.is_empty());
     }
 }
