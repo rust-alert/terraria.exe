@@ -107,7 +107,7 @@ impl CloudField {
     }
 
     /// 单个原版 60Hz tick 的 `Main.UpdateWeather` 风场更新。
-    fn step_wind(&mut self) {
+    fn step_wind(&mut self, strong_player: bool) {
         if !self.wind_initialized {
             self.wind_initialized = true;
             self.wind_current = self.rng.range(-800, 801) as f32 * 0.001;
@@ -123,8 +123,6 @@ impl CloudField {
         }
         self.wind_counter -= 1;
         if self.wind_counter <= 0 {
-            // 本机游玩默认有 120+ 生命的玩家，不触发无玩家时的 0.35 上限。
-            let strong_player = true;
             let old_sign = if self.wind_target < 0.0 { -1.0 } else { 1.0 };
             let r = self.rng.next(4);
             if r == 0 {
@@ -177,13 +175,13 @@ impl CloudField {
         self.wind_target = self.wind_target.clamp(-max_target, max_target);
     }
 
-    fn advance_wind(&mut self, ticks: f32) {
+    fn advance_wind(&mut self, ticks: f32, strong_player: bool) {
         self.wind_tick_acc += ticks.max(0.0);
         let mut steps = self.wind_tick_acc.floor() as i32;
         self.wind_tick_acc -= steps as f32;
         steps = steps.min(64);
         for _ in 0..steps {
-            self.step_wind();
+            self.step_wind(strong_player);
         }
     }
 
@@ -274,6 +272,7 @@ impl CloudField {
         sw: f32,
         sh: f32,
         layers: &[SkyLayer],
+        strong_player: bool,
     ) {
         self.ensure_init(sw, sh, layers);
         let mut dp = phase - self.last_phase;
@@ -285,7 +284,7 @@ impl CloudField {
         self.last_phase = phase;
         let cam_dx = self.last_cam_x.map_or(0.0, |p| cam_x - p);
         self.last_cam_x = Some(cam_x);
-        self.advance_wind(ticks);
+        self.advance_wind(ticks, strong_player);
         for c in &mut self.clouds {
             let sp = cloud_parallax(c.scale);
             c.x += self.wind_current * 9.0 * sp * ticks;
@@ -627,6 +626,8 @@ pub fn paint_title_backdrop(
         1.0,
         BiomeId::Forest,
         phase,
+        // 标题屏没有活动玩家，原版 `flag` 为 false，强风被压到 0.35。
+        false,
     );
 }
 
@@ -644,6 +645,7 @@ pub fn paint_sky_parallax(
     dayness: f32,
     biome: BiomeId,
     day_phase: f32,
+    strong_player: bool,
 ) {
     let d = dayness.clamp(0.0, 1.0);
     let sky_tint = if matches!(biome, BiomeId::Underworld) {
@@ -754,7 +756,7 @@ pub fn paint_sky_parallax(
         atlas.cloud_field.lock().ok()
     };
     if let Some(mut field) = clouds {
-        field.update(day_phase, cam_x, sw, sh, &atlas.cloud_layers);
+        field.update(day_phase, cam_x, sw, sh, &atlas.cloud_layers, strong_player);
         if above_surface {
             paint_cloud_pass(
                 draw, &field.clouds, &atlas.cloud_layers, 1, sh, sc_adj, num3, bg_top,
@@ -810,7 +812,7 @@ mod star_field_tests {
         field.wind_target = 0.8;
         field.wind_counter = 1000;
         field.extreme_wind_counter = 50;
-        field.step_wind();
+        field.step_wind(true);
         // 按 0.0003+差值*0.0015 逼近目标。
         assert!(field.wind_target <= 0.8);
         let target = field.wind_target;
@@ -822,9 +824,21 @@ mod star_field_tests {
         field.wind_current = -0.2;
         field.wind_target = -0.2;
         field.wind_counter = 1_000_000;
-        field.advance_wind(120.0);
+        field.advance_wind(120.0, true);
         assert!((field.wind_current + 0.2).abs() < 1e-6);
         assert!(field.wind_current.abs() <= 0.8);
+    }
+
+    #[test]
+    fn wind_target_is_capped_without_strong_player() {
+        let mut field = CloudField::default();
+        field.wind_initialized = true;
+        field.wind_current = 0.8;
+        field.wind_target = 0.8;
+        field.wind_counter = 1;
+        field.extreme_wind_counter = 50;
+        field.step_wind(false);
+        assert!(field.wind_target.abs() <= 0.35 + 1e-6, "无 120+ 生命玩家时强风应被压到 0.35 以内");
     }
 
     #[test]

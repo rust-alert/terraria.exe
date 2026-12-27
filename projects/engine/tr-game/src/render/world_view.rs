@@ -84,6 +84,8 @@ impl TerrariaState {
             dayness,
             biome,
             phase,
+            // 原版 `Main.UpdateWeather`：任一活动玩家 `statLifeMax >= 120` 才解除 0.35 低风上限。
+            self.play.player.as_ref().is_some_and(|p| p.max_hp >= 120.0),
         );
 
         let view_w = view_extent(sw);
