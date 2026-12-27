@@ -37,18 +37,13 @@ impl TerrariaState {
             } else if self.play.cursor_stack.is_some() {
                 self.flush_cursor_to_inv();
             } else {
-                // 无面板：Esc → 暂停（背包用 I）。
-                self.ui.screen = Screen::Pause;
-                if let Some(ui) = self.game_ui.as_mut() {
-                    ui.mark_dirty();
-                }
+                // 原版 PC 的 Inventory 默认键即 Esc：无面板时打开背包（`Main.playerInventory`），
+                // 不弹出独立的暂停菜单；再按一次 Esc 由上面的 `bag_open` 分支关闭。
+                self.toggle_bag();
             }
             return;
         }
 
-        if frame.input.key_pressed(Key::I) {
-            self.toggle_bag();
-        }
         if frame.input.key_pressed(Key::H) {
             if let Some(player) = self.play.player.as_mut() {
                 let msg = player.quick_heal();
