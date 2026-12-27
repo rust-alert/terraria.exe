@@ -568,7 +568,7 @@ impl TerrariaState {
             return;
         };
 
-        self.paint_minimap_chip(canvas, player, world);
+        // 迷你地形刻度条非原版默认 HUD，移除；坐标芯片已由 retained 层隐藏。
 
         if self.ui.debug_hud {
             self.paint_debug_overlay(canvas, player, world);
@@ -605,52 +605,6 @@ impl TerrariaState {
                 );
             }
         }
-    }
-
-    fn paint_minimap_chip(
-        &self,
-        canvas: &mut impl HudCanvas,
-        player: &crate::player::Player,
-        world: &tr_world::World,
-    ) {
-        let chip = minimap_chip_rect();
-        let w = chip.w;
-        let x = chip.x;
-        let y = chip.y;
-        // 面板底与标签由 `PlayingHudUi` retained 层绘制；这里只叠迷你地形带。
-        let tx = world.wrap_tx(((player.x + crate::player::HIT_W * 0.5) / TILE).floor() as i32);
-        let mx = x + 8.0;
-        let my = y + 40.0;
-        let mw = w - 16.0;
-        let mh = 18.0;
-        canvas.fill_rect(Rect::new(mx, my, mw, mh), Color::rgb(0.04, 0.06, 0.09));
-        let scale = mw / world.width() as f32;
-        for wx in 0..world.width() {
-            let hgt = world.surface_at(wx);
-            let col_h = ((world.height() as f32 - hgt as f32) / world.height() as f32 * mh)
-                .clamp(1.0, mh);
-            let c = match world.biome_at_x(wx) {
-                tr_world::BiomeId::Meadow => Color::rgb(0.22, 0.42, 0.22),
-                tr_world::BiomeId::Forest | tr_world::BiomeId::Jungle => Color::rgb(0.10, 0.32, 0.16),
-                tr_world::BiomeId::Desert => Color::rgb(0.55, 0.42, 0.22),
-                tr_world::BiomeId::Tundra => Color::rgb(0.35, 0.48, 0.58),
-                tr_world::BiomeId::Underworld => Color::rgb(0.45, 0.12, 0.08),
-            };
-            canvas.fill_rect(
-                Rect::new(
-                    mx + wx as f32 * scale,
-                    my + mh - col_h,
-                    scale.max(1.0),
-                    col_h,
-                ),
-                c,
-            );
-        }
-        let px = mx + (tx as f32 / world.width() as f32) * mw;
-        canvas.fill_rect(
-            Rect::new(px - 1.0, my, 2.0, mh),
-            Color::rgb(1.0, 0.85, 0.35),
-        );
     }
 
     fn paint_debug_overlay(

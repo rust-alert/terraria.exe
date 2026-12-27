@@ -62,7 +62,6 @@ impl TerrariaState {
             | Screen::WorldCreate => {
                 if title_ok {
                     self.paint_menu_bg(ui_batch);
-                    self.render.title_chrome.paint_logo(ui_batch, sw, sh);
                     self.render.title_chrome.paint_footer(
                         ui_batch,
                         sw,

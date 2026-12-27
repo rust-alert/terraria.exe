@@ -66,6 +66,7 @@ fn hash2(x: i32, y: i32) -> u32 {
 }
 
 /// 在单个地形格上绘制邻居边缘。
+#[allow(dead_code)]
 pub fn paint_tile_edges(
     draw: &mut DrawList,
     world: &World,

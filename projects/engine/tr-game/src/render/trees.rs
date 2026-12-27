@@ -11,7 +11,6 @@ use spark_renderer::{DrawList, TextureId};
 use tr_types::BlockId;
 
 use crate::fx::DustParticle;
-use tr_world::CELL;
 use tr_world::{TILE, World, screen_len, screen_of};
 
 /// 树图集帧步长（`Tiles_5`）：16 画面 + 6 间距。
@@ -22,10 +21,6 @@ const TOP_CELL: u32 = 80;
 const TOP_SHEET_W: f32 = 246.0;
 const TOP_SHEET_H: f32 = 82.0;
 /// `Tree_Branches_0`：左右两列、三行，步长 42，可画 40。
-const BRANCH_STRIDE: u32 = 42;
-const BRANCH_CELL: u32 = 40;
-const BRANCH_SHEET_W: f32 = 84.0;
-const BRANCH_SHEET_H: f32 = 126.0;
 
 struct Sheet {
     tex: TextureId,
@@ -39,7 +34,6 @@ pub struct TreeAtlas {
     /// `Tiles_5`：树干格。
     trunks: Option<Sheet>,
     tops: Option<Sheet>,
-    branches: Option<Sheet>,
     ready: bool,
 }
 
@@ -63,16 +57,14 @@ impl TreeAtlas {
         let images = root.join("Content").join("Images");
         self.trunks = upload(draw, &images.join("Tiles_5.xnb"));
         self.tops = upload(draw, &images.join("Tree_Tops_0.xnb"));
-        self.branches = upload(draw, &images.join("Tree_Branches_0.xnb"));
         tracing::info!(
             trunks = self.trunks.is_some(),
             tops = self.tops.is_some(),
-            branches = self.branches.is_some(),
             "森林树贴图已上传"
         );
     }
 
-    /// 画在实心物块之前：树干 → 侧枝 → 树冠。`wind_t` 驱动摇晃相位。
+    /// 画在实心物块之前：按 `.wld` / 世界帧直读 `Tiles_5`（22px 格），仅在树顶放树冠。
     pub fn paint_behind_solids<F>(
         &self,
         draw: &mut DrawList,
@@ -88,74 +80,39 @@ impl TreeAtlas {
     ) where
         F: Fn(i32, i32) -> Color,
     {
-        let x_lo = x0 - 6;
-        let x_hi = x1 + 6;
-        for tx in x_lo..=x_hi {
-            let Some(trunk) = trunk_at(world, tx) else {
-                continue;
-            };
-            if trunk.soil < y0 - 2 || trunk.top > y1 + 6 {
+        for tx in x0 - 4..=x1 + 4 {
+            if !world.x_in_bounds(tx) {
                 continue;
             }
-            let tint = tint_at(tx, trunk.top);
-            let top_style = world
-                .frame(tx, trunk.top)
-                .map(|(fx, _)| (fx.max(0) as u32) / TREE_STRIDE)
-                .unwrap_or(0)
-                % 3;
-            let sway = wind_sway(wind_t, tx, trunk.top);
-
-            for y in trunk.top..trunk.soil {
-                if y < y0 - 1 || y > y1 + 1 {
+            let mut drawn_top = false;
+            for ty in y0 - 2..=y1 + 2 {
+                if !world.get(tx, ty).is_tree() {
                     continue;
                 }
-                let Some((fx, fy)) = world.frame(tx, y) else {
-                    continue;
-                };
-                let (fu, fv, branch) = unpack_frame(fx, fy);
-                // 树干随高度略偏，树冠摇得更明显。
-                let lean = sway * ((trunk.soil - y) as f32 / (trunk.soil - trunk.top).max(1) as f32);
-                paint_trunk_cell(
-                    draw,
-                    self.trunks.as_ref(),
-                    self.tops.as_ref(),
-                    fu,
-                    fv,
-                    tx,
-                    y,
-                    cam_x,
-                    cam_y,
-                    lean,
-                    tint,
-                );
-                if let (Some(branches), Some((side, row))) = (&self.branches, branch) {
-                    paint_branch(
+                let tint = tint_at(tx, ty);
+                let (fx, fy) = world.frame(tx, ty).unwrap_or((0, 0));
+                if let Some(trunks) = &self.trunks {
+                    paint_trunk_cell_22(
                         draw,
-                        branches,
-                        side,
-                        row,
+                        trunks,
+                        fx.max(0) as u32,
+                        fy.max(0) as u32,
                         tx,
-                        y,
+                        ty,
                         cam_x,
                         cam_y,
-                        sway * 1.15,
                         tint,
                     );
                 }
-            }
-
-            if let Some(tops) = &self.tops {
-                paint_top(
-                    draw,
-                    tops,
-                    top_style,
-                    tx,
-                    trunk.top,
-                    cam_x,
-                    cam_y,
-                    sway * 1.35,
-                    tint,
-                );
+                // 连续树干段的顶端：上方不再是同种树格时绘制树冠。
+                if !drawn_top && !world.get(tx, ty - 1).is_tree() {
+                    drawn_top = true;
+                    if let Some(tops) = &self.tops {
+                        let frame = ((world.seed as u32).wrapping_add(tx as u32)) % 3;
+                        let sway = wind_sway(wind_t, tx, ty);
+                        paint_top(draw, tops, frame, tx, ty, cam_x, cam_y, sway, tint);
+                    }
+                }
             }
         }
     }
@@ -185,7 +142,7 @@ fn upload(draw: &mut DrawList, path: &std::path::Path) -> Option<Sheet> {
 
 /// 自然树干格由本模块绘制时，跳过通用方块通道。
 pub fn hides_block(world: &World, tx: i32, ty: i32) -> bool {
-    world.get(tx, ty).is_tree() && trunk_at(world, tx).is_some()
+    world.get(tx, ty).is_tree()
 }
 
 struct Trunk {
@@ -197,120 +154,47 @@ fn trunk_at(world: &World, tx: i32) -> Option<Trunk> {
     if !world.x_in_bounds(tx) {
         return None;
     }
-    // 从地表往上找连续 `TREE`，不依赖生成时的噪声地表函数是否仍准确。
-    let mut y = 0;
-    let mut found_soil = None;
-    while y < world.height() {
-        let id = world.get(tx, y);
-        if matches!(
-            id,
-            BlockId::GRASS | BlockId::DIRT | BlockId::SNOW | BlockId::SAND | BlockId::STONE
-        ) {
-            // 可能的土壤：上方若是树干则确认。
-            if y > 0 && world.get(tx, y - 1).is_tree() {
-                found_soil = Some(y);
-                break;
+    for y in 0..world.height() {
+        if world.get(tx, y).is_tree() && !world.get(tx, y - 1).is_tree() {
+            let top = y;
+            let mut soil = y;
+            while soil < world.height() && world.get(tx, soil).is_tree() {
+                soil += 1;
             }
+            return Some(Trunk { top, soil });
         }
-        y += 1;
     }
-    let soil = found_soil.or_else(|| {
-        let s = world.surface_at(tx);
-        if world.get(tx, s - 1).is_tree() {
-            Some(s)
-        } else {
-            None
-        }
-    })?;
-    if !world.get(tx, soil - 1).is_tree() {
-        return None;
-    }
-    let mut top = soil - 1;
-    while top > 1 && world.get(tx, top - 1).is_tree() {
-        top -= 1;
-    }
-    Some(Trunk { top, soil })
+    None
 }
 
-
-
-
-
-/// 风摆水平位移（世界像素）。每棵树相位不同。
 fn wind_sway(wind_t: f32, tx: i32, top: i32) -> f32 {
     let phase = wind_t * 1.15 + tx as f32 * 0.37 + top as f32 * 0.11;
-    let gust = (wind_t * 0.31 + tx as f32 * 0.09).sin() * 0.35 + 0.65;
-    phase.sin() * TILE * 0.22 * gust
+    phase.sin() * TILE * 0.12
 }
 
-/// `frame_y` 第 8 位表示这格带侧枝。
-const BRANCH_BIT: i16 = 256;
-
-fn unpack_frame(fx: i16, fy: i16) -> (u32, u32, Option<(u32, u32)>) {
-    let fu = fx.max(0) as u32;
-    let fv = (fy & 255) as u32;
-    if fy & BRANCH_BIT == 0 {
-        return (fu, fv, None);
-    }
-    let side = ((fy >> 9) & 1) as u32;
-    let row = ((fy >> 10) & 3) as u32;
-    (fu, fv, Some((side, row)))
-}
-
-fn paint_trunk_cell(
+/// `Tiles_5` 每格 22×22（内含 16×16 图元及边距）：按 `.wld` 像素 `fx/fy` 采样，22×22 居中绘制。
+fn paint_trunk_cell_22(
     draw: &mut DrawList,
-    trunks: Option<&Sheet>,
-    tops_fallback: Option<&Sheet>,
-    fu: u32,
-    fv: u32,
+    sheet: &Sheet,
+    fx: u32,
+    fy: u32,
     tx: i32,
     ty: i32,
     cam_x: f32,
     cam_y: f32,
-    sway_x: f32,
     tint: Color,
 ) {
-    let sx = screen_of(tx as f32 * TILE, cam_x) + screen_len(sway_x);
-    let sy = screen_of(ty as f32 * TILE, cam_y);
-    let tile_px = screen_len(TILE);
-
-    if let Some(sheet) = trunks {
-        let uv = cell_uv(sheet, fu, fv);
-        draw.tex_rect(sheet.tex, Rect::new(sx, sy, tile_px, tile_px), uv, tint);
-        return;
-    }
-
-    // 无 `Tiles_5` 时：从树冠图裁树皮，宽度收窄，仍画在背景层。
-    if let Some(sheet) = tops_fallback {
-        let style = fu / TREE_STRIDE;
-        let x = style * TOP_STRIDE + 32;
-        let y = 64u32;
-        let uv = Rect::new(
-            x as f32 / sheet.w.max(1) as f32,
-            y as f32 / sheet.h.max(1) as f32,
-            16.0 / sheet.w.max(1) as f32,
-            16.0 / sheet.h.max(1) as f32,
-        );
-        let w = screen_len(TILE * 0.55);
-        let x0 = sx + (tile_px - w) * 0.5;
-        draw.tex_rect(sheet.tex, Rect::new(x0, sy, w, tile_px), uv, tint);
-        return;
-    }
-
-    let w = tile_px * 0.45;
-    draw.fill_rect(
-        Rect::new(sx + (tile_px - w) * 0.5, sy, w, tile_px),
-        Color::rgba(tint.r * 0.55, tint.g * 0.35, tint.b * 0.18, tint.a),
+    let scale = screen_len(TILE) / 16.0;
+    let box_px = TREE_STRIDE as f32 * scale;
+    let sx = screen_of(tx as f32 * TILE, cam_x) - 3.0 * scale;
+    let sy = screen_of(ty as f32 * TILE, cam_y) - 3.0 * scale;
+    let uv = Rect::new(
+        fx as f32 / sheet.w.max(1) as f32,
+        fy as f32 / sheet.h.max(1) as f32,
+        TREE_STRIDE as f32 / sheet.w.max(1) as f32,
+        TREE_STRIDE as f32 / sheet.h.max(1) as f32,
     );
-}
-
-fn cell_uv(sheet: &Sheet, px: u32, py: u32) -> Rect {
-    Rect::new(
-        px as f32 / sheet.w.max(1) as f32,
-        py as f32 / sheet.h.max(1) as f32,
-        CELL as f32 / sheet.w.max(1) as f32,
-        CELL as f32 / sheet.h.max(1) as f32,
-    )
+    draw.tex_rect(sheet.tex, Rect::new(sx, sy, box_px, box_px), uv, tint);
 }
 
 fn paint_top(
@@ -342,39 +226,6 @@ fn paint_top(
     );
 }
 
-fn paint_branch(
-    draw: &mut DrawList,
-    sheet: &Sheet,
-    side: u32,
-    row: u32,
-    tx: i32,
-    ty: i32,
-    cam_x: f32,
-    cam_y: f32,
-    sway_x: f32,
-    tint: Color,
-) {
-    let u = (side * BRANCH_STRIDE) as f32 / BRANCH_SHEET_W;
-    let v = (row * BRANCH_STRIDE) as f32 / BRANCH_SHEET_H;
-    let uv = Rect::new(
-        u,
-        v,
-        BRANCH_CELL as f32 / BRANCH_SHEET_W,
-        BRANCH_CELL as f32 / BRANCH_SHEET_H,
-    );
-    let sprite = screen_len(TILE * (BRANCH_CELL as f32 / 16.0));
-    let tile_x = screen_of(tx as f32 * TILE, cam_x) + screen_len(sway_x);
-    let tile_y = screen_of(ty as f32 * TILE, cam_y);
-    let tile_px = screen_len(TILE);
-    let x = if side == 0 {
-        tile_x + tile_px - sprite
-    } else {
-        tile_x
-    };
-    let y = tile_y + (tile_px - sprite) * 0.5;
-    draw.tex_rect(sheet.tex, Rect::new(x, y, sprite, sprite), uv, tint);
-}
-
 /// 视野内树冠偶发落叶。`dt` 控制发射率。
 pub fn emit_falling_leaves(
     world: &World,
@@ -396,7 +247,7 @@ pub fn emit_falling_leaves(
         let Some(trunk) = trunk_at(world, tx) else {
             continue;
         };
-        if trunk.top < y0 - 4 || trunk.top > y1 + 2 {
+        if trunk.top < y0 - 4 || trunk.soil > y1 + 40 {
             continue;
         }
         let phase = (wind_t * 2.7 + tx as f32 * 1.13).fract();
