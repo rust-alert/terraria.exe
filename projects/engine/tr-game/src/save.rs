@@ -172,7 +172,24 @@ fn encode_session(
     out.push_str("enemies=");
     let eline = enemies
         .iter()
-        .map(|e| format!("{:.2},{:.2},{:.1},{:.1}", e.x, e.y, e.hp, e.facing))
+        .map(|e| {
+            // 旧 4 字段前缀保持可读；追加 netID 与 60 Hz tick 状态。
+            format!(
+                "{:.2},{:.2},{:.1},{:.1},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{:.2}",
+                e.x,
+                e.y,
+                e.hp,
+                e.facing,
+                e.net_id(),
+                e.vx,
+                e.vy,
+                e.tick_acc,
+                e.ai0,
+                e.ai2,
+                e.ai3,
+                e.bob
+            )
+        })
         .collect::<Vec<_>>()
         .join(";");
     out.push_str(&eline);
@@ -476,7 +493,7 @@ pub(crate) fn load_session_from(
     if let Some(eline) = enemies_raw {
         for part in eline.split(';').filter(|s| !s.is_empty()) {
             let f: Vec<&str> = part.split(',').collect();
-            if f.len() != 4 {
+            if f.len() != 4 && f.len() != 12 {
                 return Err("enemies 字段不完整".into());
             }
             let x = parse_finite_f32(f[0], "enemy.x")?;
@@ -484,9 +501,25 @@ pub(crate) fn load_session_from(
             let hp = parse_finite_f32(f[2], "enemy.hp")?;
             let facing = parse_finite_f32(f[3], "enemy.facing")?;
             if hp > 0.0 {
-                let mut e = Enemy::slime(x, y);
+                // 旧存档无 netID 时按蓝史莱姆读回。
+                let net_id = if f.len() == 12 {
+                    f[4].parse::<i32>().map_err(|_| "enemy.net_id 非整数".to_string())?
+                } else {
+                    1
+                };
+                let mut e = Enemy::from_net_id(net_id, x, y)
+                    .ok_or_else(|| format!("未知 enemy.net_id {net_id}"))?;
                 e.hp = hp;
                 e.facing = facing;
+                if f.len() == 12 {
+                    e.vx = parse_finite_f32(f[5], "enemy.vx")?;
+                    e.vy = parse_finite_f32(f[6], "enemy.vy")?;
+                    e.tick_acc = parse_finite_f32(f[7], "enemy.tick_acc")?;
+                    e.ai0 = parse_finite_f32(f[8], "enemy.ai0")?;
+                    e.ai2 = parse_finite_f32(f[9], "enemy.ai2")?;
+                    e.ai3 = parse_finite_f32(f[10], "enemy.ai3")?;
+                    e.bob = parse_finite_f32(f[11], "enemy.bob")?;
+                }
                 parsed_enemies.push(e);
             }
         }
@@ -606,7 +639,18 @@ mod tests {
         let _ = player.inv.add(ItemId::WOOD, 5);
         player.inv.select_hotbar(3);
         player.home_spawn = Some((123.5, 456.25));
-        let enemies = vec![Enemy::slime(30.0, 40.0)];
+        let mut green = Enemy::green_slime(50.0, 60.0);
+        green.hp = 9.5;
+        green.facing = -1.0;
+        green.vx = 2.25;
+        green.vy = -5.5;
+        green.tick_acc = 0.4;
+        green.ai0 = -37.0;
+        green.ai2 = 12.0;
+        green.ai3 = 3.0;
+        green.bob = 1.75;
+        let purple = Enemy::purple_slime(70.0, 80.0);
+        let enemies = vec![Enemy::slime(30.0, 40.0), green, purple];
         let extra = SessionExtra {
             day_t: 55.5,
             survived_night: true,
@@ -646,7 +690,21 @@ mod tests {
         assert_eq!(target_player.inv.hotbar_sel, 3);
         assert_eq!(target_player.home_spawn, Some((123.5, 456.25)));
         assert!(target_player.inv.entries().iter().any(|(id, n)| *id == ItemId::WOOD && *n >= 5));
-        assert_eq!(target_enemies.len(), 1);
+        assert_eq!(target_enemies.len(), 3);
+        let ids: Vec<i32> = target_enemies.iter().map(|e| e.net_id()).collect();
+        assert_eq!(ids, vec![1, -3, -7]);
+        let g = &target_enemies[1];
+        assert_eq!(g.hp, 9.5);
+        assert_eq!(g.facing, -1.0);
+        assert_eq!(g.vx, 2.25);
+        assert_eq!(g.vy, -5.5);
+        assert_eq!(g.tick_acc, 0.4);
+        assert_eq!(g.ai0, -37.0);
+        assert_eq!(g.ai2, 12.0);
+        assert_eq!(g.ai3, 3.0);
+        assert_eq!(g.bob, 1.75);
+        assert_eq!(target_enemies[2].max_hp, 40.0);
+        assert_eq!(target_enemies[2].hp, 40.0);
         assert_eq!(target_extra.day_t, 66.0);
         assert!(!target_extra.survived_night);
         cleanup_dir(&dir);
@@ -708,6 +766,61 @@ mod tests {
         assert_eq!(enemies[0].hp, 9.0);
         assert_eq!(extra.day_t, 12.5);
         assert!(extra.survived_night);
+        cleanup_dir(&dir);
+    }
+
+    #[test]
+    fn legacy_four_field_enemy_lines_load_as_blue_slimes() {
+        tr_content::register_play_content();
+        let dir = test_dir("legacy_enemy");
+        let path = dir.join("session.sav");
+        let world = World::generate(7);
+        let player = Player::new(1.0, 2.0);
+        save_session_to(&path, &world, &player, &[], SessionExtra::default()).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        let legacy = text
+            .split('\n')
+            .map(|line| {
+                if line.starts_with("enemies=") {
+                    "enemies=3.00,4.00,7.0,-1.0".to_string()
+                } else {
+                    line.to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        fs::write(&path, legacy).unwrap();
+        let mut w = World::generate(7);
+        let mut p = Player::new(0.0, 0.0);
+        let mut enemies = Vec::new();
+        let mut extra = SessionExtra::default();
+        load_session_from(&path, &mut w, &mut p, &mut enemies, &mut extra).unwrap();
+        assert_eq!(enemies.len(), 1);
+        assert_eq!(enemies[0].net_id(), 1);
+        assert_eq!(enemies[0].hp, 7.0);
+        assert_eq!(enemies[0].facing, -1.0);
+        assert_eq!(enemies[0].max_hp, 25.0);
+
+        // 未知 netID 必须拒绝而不是回退成蓝史莱姆。
+        let bad = fs::read_to_string(&path)
+            .unwrap()
+            .split('\n')
+            .map(|line| {
+                if line.starts_with("enemies=") {
+                    "enemies=3.00,4.00,7.0,-1.0,99,0,0,0,0,0,0,0".to_string()
+                } else {
+                    line.to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        fs::write(&path, bad).unwrap();
+        let mut keep = vec![Enemy::purple_slime(9.0, 9.0)];
+        let err = load_session_from(&path, &mut w, &mut p, &mut keep, &mut extra)
+            .expect_err("未知 netID 应拒绝");
+        assert!(err.contains("net_id"), "{err}");
+        assert_eq!(keep.len(), 1);
+        assert_eq!(keep[0].net_id(), -7);
         cleanup_dir(&dir);
     }
 

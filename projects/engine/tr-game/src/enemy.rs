@@ -260,6 +260,29 @@ impl Enemy {
         Self::fresh(EnemyKind::PurpleSlime, x, y)
     }
 
+    /// 原版 `NPC.netID` 编码（存档/网络同步身份）。
+    pub fn net_id(&self) -> i32 {
+        match self.kind {
+            EnemyKind::BlueSlime => 1,
+            EnemyKind::DemonEye => 2,
+            EnemyKind::Zombie => 3,
+            EnemyKind::GreenSlime => -3,
+            EnemyKind::PurpleSlime => -7,
+        }
+    }
+
+    /// 由原版 `NPC.netID` 构造敌怪；未知 netID 返回 `None`。
+    pub fn from_net_id(net_id: i32, x: f32, y: f32) -> Option<Self> {
+        Some(match net_id {
+            1 => Self::slime(x, y),
+            2 => Self::demon_eye(x, y),
+            3 => Self::zombie(x, y),
+            -3 => Self::green_slime(x, y),
+            -7 => Self::purple_slime(x, y),
+            _ => return None,
+        })
+    }
+
     pub fn zombie(x: f32, y: f32) -> Self {
         Self::fresh(EnemyKind::Zombie, x, y)
     }
