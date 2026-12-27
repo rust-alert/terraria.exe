@@ -320,7 +320,8 @@ impl ContentModule for BootstrapItems {
                 knockback: 3.0,
                 mana_cost: 12.0,
                 ammo: None,
-                projectile: None,
+                // 本作自定义起手法杖沿用原版蓝宝石弹 `Projectile_123` 贴图，避免自造投射物。
+                projectile: Some(123),
             })
             .color([0.45, 0.7, 1.0])
             .register()?;
