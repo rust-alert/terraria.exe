@@ -75,6 +75,19 @@ pub fn primary_use(
             .map(|msg| PrimaryOutcome::Place { msg, tx, ty });
     }
 
+    // 斧：只能砍树，不挖土石。
+    if sel.axe_power().is_some() {
+        if !held || !player.can_swing() {
+            return None;
+        }
+        if world.get(world.wrap_tx(tx), ty).is_tree() {
+            return player
+                .chop_tree(world, tx, ty)
+                .map(|msg| PrimaryOutcome::Dig { msg, tx, ty });
+        }
+        return None;
+    }
+
     // 锤：只拆墙。
     if sel.is_hammer() {
         if !held || !player.can_swing() {

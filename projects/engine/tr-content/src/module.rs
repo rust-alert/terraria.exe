@@ -325,6 +325,7 @@ impl ContentRegistry {
                 is_grapple: false,
                 is_hammer: false,
                 hammer_power: 0,
+                axe_power: 0,
                 is_accessory: false,
             },
         }
@@ -419,6 +420,12 @@ impl ItemRegistration<'_> {
     pub fn hammer_power(mut self, power: u16) -> Self {
         self.def.is_hammer = true;
         self.def.hammer_power = power;
+        self
+    }
+
+    /// 原版 `Item.axe` 斧力；0 表示不是斧类工具。
+    pub fn axe_power(mut self, power: u16) -> Self {
+        self.def.axe_power = power;
         self
     }
 

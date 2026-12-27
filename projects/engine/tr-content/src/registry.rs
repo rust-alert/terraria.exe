@@ -233,6 +233,8 @@ pub struct ItemDef {
     pub is_hammer: bool,
     /// 原版 `Item.hammer` 锤力（0 表示不可锤）。
     pub hammer_power: u16,
+    /// 原版 `Item.axe` 斧力（0 表示不可砍树）。
+    pub axe_power: u16,
     /// 可装备到饰品槽。
     pub is_accessory: bool,
 }
@@ -409,6 +411,7 @@ impl ContentRegistry {
             is_grapple: false,
             is_hammer: false,
             hammer_power: 0,
+            axe_power: 0,
             is_accessory: false,
         })
     }

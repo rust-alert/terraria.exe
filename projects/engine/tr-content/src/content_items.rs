@@ -170,6 +170,16 @@ impl ContentModule for BootstrapItems {
             .hammer_power(40)
             .color([0.68, 0.58, 0.48])
             .register()?;
+        // 原版 `Item.cs` case 10：axe = 9、damage = 5、useTime = 19。
+        registry
+            .item_entry(ItemId::IRON_AXE.0)
+            .key("terraria:iron_axe")
+            .name("铁斧")
+            .item_file(10)
+            .durability(200)
+            .axe_power(9)
+            .color([0.68, 0.58, 0.48])
+            .register()?;
         // 原版 `Item.cs` case 6：damage=8、useTime=12、knockBack=4、shoot=940；
         // 与铜短剑一样，原版突刺投射物表现尚未接入。
         registry
@@ -363,6 +373,16 @@ impl ContentModule for BootstrapItems {
             .item_file(3505)
             .durability(140)
             .hammer_power(35)
+            .color([0.85, 0.55, 0.28])
+            .register()?;
+        // 原版 `Item.cs` case 3506：axe = 7、damage = 3、useTime = 21。
+        registry
+            .item_entry(ItemId::COPPER_AXE.0)
+            .key("terraria:copper_axe")
+            .name("铜斧")
+            .item_file(3506)
+            .durability(140)
+            .axe_power(7)
             .color([0.85, 0.55, 0.28])
             .register()?;
         registry

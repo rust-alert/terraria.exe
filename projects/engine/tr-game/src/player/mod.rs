@@ -494,6 +494,106 @@ impl Player {
         id == BlockId::AIR || id.is_fluid() || id.replaceable() || id.is_platform()
     }
 
+    /// 斧类专用：砍倒目标所在的整棵树（树干列 + 同一高度段的侧枝），按树干格数掉落木材。
+    pub fn chop_tree(&mut self, world: &mut World, tx: i32, ty: i32) -> Option<String> {
+        if self.swing_cd > 0.0 {
+            return None;
+        }
+        if !world.in_bounds(tx, ty) {
+            return None;
+        }
+        let wx = world.wrap_tx(tx);
+        if !world.get(wx, ty).is_tree() {
+            return None;
+        }
+        let cx = self.x + HIT_W * 0.5;
+        let cy = self.y + HIT_H * 0.5;
+        let bx = wx as f32 * TILE + TILE * 0.5;
+        let by = ty as f32 * TILE + TILE * 0.5;
+        let dist = (wrap_delta_x(cx, bx).hypot(by - cy)) / TILE;
+        if dist > 4.5 {
+            return Some("太远了".into());
+        }
+        self.swing_cd = SWING_INTERVAL;
+        let tool = self.selected_item();
+        if tool.axe_power().is_none() {
+            return None;
+        }
+
+        // 命中侧枝时，把砍伐目标归到相邻的连续树干列。
+        let width = world.width() as i32;
+        let mut trunk_x = None;
+        for cand in [wx - 1, wx, wx + 1] {
+            if cand < 0 || cand >= width {
+                continue;
+            }
+            let mut run = 0;
+            let mut y = ty;
+            while world.get(cand, y).is_tree() {
+                run += 1;
+                y -= 1;
+            }
+            y = ty + 1;
+            while world.get(cand, y).is_tree() {
+                run += 1;
+                y += 1;
+            }
+            if run >= 2 {
+                trunk_x = Some(cand);
+                break;
+            }
+        }
+        let Some(cx) = trunk_x else {
+            // 孤立侧枝：只清掉这一格。
+            world.set(wx, ty, BlockId::AIR);
+            world.spawn_drop_at_tile(wx, ty, ItemId::WOOD, 1);
+            let mut msg = "树枝掉落了".to_string();
+            if let Some(broke) = self.inv.wear_tool(tool, 1) {
+                msg = format!("{msg}；{broke}");
+            }
+            return Some(msg);
+        };
+
+        let mut top = ty;
+        while top > 0 && world.get(cx, top - 1).is_tree() {
+            top -= 1;
+        }
+        let height = world.height() as i32;
+        let mut bottom = ty;
+        while bottom + 1 < height && world.get(cx, bottom + 1).is_tree() {
+            bottom += 1;
+        }
+        let mut trunk_cells = 0u16;
+        for y in top..=bottom {
+            if world.get(cx, y).is_tree() {
+                world.set(cx, y, BlockId::AIR);
+                trunk_cells += 1;
+            }
+        }
+        for side in [cx - 1, cx + 1] {
+            if side < 0 || side >= width {
+                continue;
+            }
+            for y in top..=bottom {
+                if world.get(side, y).is_tree() {
+                    world.set(side, y, BlockId::AIR);
+                }
+            }
+            tr_world::stamp_column(world, side);
+        }
+        tr_world::stamp_column(world, cx);
+        world.spawn_drop_at_tile(cx, bottom, ItemId::WOOD, trunk_cells.max(1) as u32);
+        let roll = ((cx.wrapping_mul(31) ^ bottom.wrapping_mul(17)) as u32) % 100;
+        if roll < 35 {
+            world.spawn_drop_at_tile(cx, bottom, ItemId::SAPLING, 1);
+        }
+        let mut msg = format!("树被砍倒了，掉落{}×{}", ItemId::WOOD.label(), trunk_cells.max(1));
+        if let Some(broke) = self.inv.wear_tool(tool, 1) {
+            msg = format!("{msg}；{broke}");
+        }
+        Some(msg)
+    }
+
     /// 锤类专用：拆背景墙。
     pub fn dig_wall_at(&mut self, world: &mut World, tx: i32, ty: i32) -> Option<String> {
         if self.swing_cd > 0.0 {
