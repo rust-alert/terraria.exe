@@ -216,6 +216,8 @@ pub struct ItemDef {
     pub places: Option<BlockId>,
     pub wall: Option<WallId>,
     pub heal: Option<f32>,
+    /// 原版 `Item.healMana`：饮用后回复的魔力。
+    pub mana: Option<f32>,
     pub mine_power: Option<u16>,
     pub max_durability: u16,
     pub weapon: Option<WeaponStats>,
@@ -400,6 +402,7 @@ impl ContentRegistry {
             places: None,
             wall: None,
             heal: None,
+            mana: None,
             mine_power: None,
             max_durability: 0,
             weapon: None,

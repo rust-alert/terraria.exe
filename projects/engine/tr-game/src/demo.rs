@@ -138,9 +138,9 @@ impl TerrariaState {
             ) {
                 tracing::info!(msg, "demo melee");
             }
-            // 凝胶食用 + 火把 + 铺墙
-            player.inv.add(ItemId::GEL, 3);
-            player.select_item(ItemId::GEL);
+            // 弱效治疗药水 + 火把 + 铺墙
+            player.inv.add(ItemId::LESSER_HEALING_POTION, 3);
+            player.select_item(ItemId::LESSER_HEALING_POTION);
             player.hp = 40.0;
             if let Some(msg) = player.try_eat() {
                 tracing::info!(msg, "demo eat");

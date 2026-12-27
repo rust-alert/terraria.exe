@@ -314,6 +314,7 @@ impl ContentRegistry {
                 places: None,
                 wall: None,
                 heal: None,
+                mana: None,
                 mine_power: None,
                 max_durability: 0,
                 weapon: None,
@@ -388,6 +389,11 @@ impl ItemRegistration<'_> {
 
     pub fn heal(mut self, amount: f32) -> Self {
         self.def.heal = Some(amount);
+        self
+    }
+
+    pub fn mana(mut self, amount: f32) -> Self {
+        self.def.mana = Some(amount);
         self
     }
 

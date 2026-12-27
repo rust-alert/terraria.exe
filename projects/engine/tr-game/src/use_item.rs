@@ -56,9 +56,12 @@ pub fn primary_use(
         return Some(PrimaryOutcome::Teleport("已用魔镜传回家园".into()));
     }
 
-    // 食物：按下沿食用。
+    // 药水：按下沿饮用（治疗或魔力）。
     if pressed && sel.heal_amount().is_some() {
         return player.try_eat().map(PrimaryOutcome::Eat);
+    }
+    if pressed && sel.mana_amount().is_some() {
+        return player.try_drink_mana().map(PrimaryOutcome::Eat);
     }
 
     // 专用墙物品：左键直接铺背景墙。

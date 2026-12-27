@@ -182,6 +182,10 @@ impl ItemId {
     pub const TORCH: Self = Self(8);
     /// 凝胶。`ItemID.Gel` = 23。
     pub const GEL: Self = Self(23);
+    /// 弱效治疗药水。`ItemID.LesserHealingPotion` = 28，`healLife = 50`。
+    pub const LESSER_HEALING_POTION: Self = Self(28);
+    /// 弱效魔力药水。`ItemID.LesserManaPotion` = 110，`healMana = 50`。
+    pub const LESSER_MANA_POTION: Self = Self(110);
     /// 木平台。`ItemID.WoodPlatform` = 94。
     pub const PLATFORM: Self = Self(94);
     /// 木箱。`ItemID.Chest` = 48。
@@ -233,7 +237,7 @@ impl ItemId {
     /// 魔镜。`ItemID.MagicMirror` = 50。
     pub const MAGIC_MIRROR: Self = Self(50);
 
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 39] = [
         Self::DIRT,
         Self::STONE,
         Self::WOOD,
@@ -242,6 +246,8 @@ impl ItemId {
         Self::WOOD_SWORD,
         Self::TORCH,
         Self::GEL,
+        Self::LESSER_HEALING_POTION,
+        Self::LESSER_MANA_POTION,
         Self::PLATFORM,
         Self::CHEST,
         Self::WOOD_BOW,

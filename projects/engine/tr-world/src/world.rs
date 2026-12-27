@@ -1657,7 +1657,10 @@ mod tests {
         assert_eq!(ItemId::IRON_PICK.mine_power(), Some(40));
         assert_eq!(ItemId::IRON_HAMMER.hammer_power(), Some(40));
         assert_eq!(ItemId::COPPER_AXE.axe_power(), Some(7));
-        assert_eq!(ItemId::GEL.heal_amount(), Some(18.0));
+        assert_eq!(ItemId::GEL.heal_amount(), None);
+        assert_eq!(ItemId::LESSER_HEALING_POTION.heal_amount(), Some(50.0));
+        assert_eq!(ItemId::LESSER_MANA_POTION.mana_amount(), Some(50.0));
+        assert_eq!(ItemId::LESSER_MANA_POTION.heal_amount(), None);
         assert_eq!(ItemId::COPPER_COIN.bag_bonus_slots(), 0);
         assert!(ItemId::GRAPPLE.is_grapple());
         assert!(ItemId::WOOD_HAMMER.is_hammer());

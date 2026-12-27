@@ -317,6 +317,7 @@ pub trait ItemQueries: Copy {
     fn as_block(self) -> Option<BlockId>;
     fn as_wall(self) -> Option<WallId>;
     fn heal_amount(self) -> Option<f32>;
+    fn mana_amount(self) -> Option<f32>;
     fn mine_power(self) -> Option<u16>;
     fn melee_damage(self) -> Option<u16>;
     fn is_tool(self) -> bool;
@@ -395,6 +396,12 @@ impl ItemQueries for ItemId {
         try_content()
             .and_then(|c| c.item(self))
             .and_then(|d| d.heal)
+    }
+
+    fn mana_amount(self) -> Option<f32> {
+        try_content()
+            .and_then(|c| c.item(self))
+            .and_then(|d| d.mana)
     }
 
     fn mine_power(self) -> Option<u16> {

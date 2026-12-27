@@ -57,6 +57,8 @@ pub struct Player {
     pub(crate) fall_start_y: Option<f32>,
     /// 耗魔后短暂停回蓝。
     mana_regen_cd: f32,
+    /// 原版药水疾病冷却（60 秒，治疗与魔力药水共用）。
+    potion_cd: f32,
     /// 家园床重生点（世界像素）；`None` 则回出生点。
     pub home_spawn: Option<(f32, f32)>,
     /// 活动中的钩爪（飞行或已挂点）。
@@ -92,6 +94,7 @@ impl Player {
             swing_cd: 0.0,
             fall_start_y: None,
             mana_regen_cd: 0.0,
+            potion_cd: 0.0,
             home_spawn: None,
             grapple: None,
             extra_jumps: 0,
@@ -232,6 +235,9 @@ impl Player {
         }
         if self.mana_regen_cd > 0.0 {
             self.mana_regen_cd -= dt;
+        }
+        if self.potion_cd > 0.0 {
+            self.potion_cd -= dt;
         } else if self.mp < self.max_mp {
             self.mp = (self.mp + MANA_REGEN * dt).min(self.max_mp);
         }
@@ -788,15 +794,43 @@ impl Player {
         if self.hp >= self.max_hp - 0.5 {
             return Some("生命已满".into());
         }
+        if self.potion_cd > 0.0 {
+            return Some(format!("药水冷却中（{:.0} 秒）", self.potion_cd.ceil()));
+        }
         let _ = self.inv.try_take(item, 1);
         self.hp = (self.hp + heal).min(self.max_hp);
-        Some(format!("食用{} +{heal:.0} HP", item.label()))
+        self.potion_cd = 60.0;
+        Some(format!("饮用{} +{heal:.0} HP", item.label()))
+    }
+
+    /// 饮用当前选中的魔力药水。
+    pub fn try_drink_mana(&mut self) -> Option<String> {
+        let item = self.selected_item();
+        let Some(mana) = item.mana_amount() else {
+            return Some("不是魔力药水".into());
+        };
+        if self.inv.get(item) == 0 {
+            return Some(format!("没有{}", item.label()));
+        }
+        if self.mp >= self.max_mp - 0.5 {
+            return Some("魔力已满".into());
+        }
+        if self.potion_cd > 0.0 {
+            return Some(format!("药水冷却中（{:.0} 秒）", self.potion_cd.ceil()));
+        }
+        let _ = self.inv.try_take(item, 1);
+        self.mp = (self.mp + mana).min(self.max_mp);
+        self.potion_cd = 60.0;
+        Some(format!("饮用{} +{mana:.0} MP", item.label()))
     }
 
     /// 快速治疗：扫描热键栏与背包中带回复量的物品。
     pub fn quick_heal(&mut self) -> String {
         if self.hp >= self.max_hp - 0.5 {
             return "生命已满".into();
+        }
+        if self.potion_cd > 0.0 {
+            return format!("药水冷却中（{:.0} 秒）", self.potion_cd.ceil());
         }
         let Some(item) = self.inv.first_heal_item() else {
             return "没有治疗物品".into();
@@ -806,15 +840,28 @@ impl Player {
             return "没有治疗物品".into();
         }
         self.hp = (self.hp + heal).min(self.max_hp);
+        self.potion_cd = 60.0;
         format!("快速治疗 {} +{heal:.0} HP", item.label())
     }
 
-    /// 快速魔力：当前内容无魔力药水时提示。
+    /// 快速魔力：扫描热键栏与背包中的魔力药水。
     pub fn quick_mana(&mut self) -> String {
         if self.mp >= self.max_mp - 0.5 {
             return "魔力已满".into();
         }
-        "没有魔力药水".into()
+        if self.potion_cd > 0.0 {
+            return format!("药水冷却中（{:.0} 秒）", self.potion_cd.ceil());
+        }
+        let Some(item) = self.inv.first_mana_item() else {
+            return "没有魔力药水".into();
+        };
+        let mana = item.mana_amount().unwrap_or(0.0);
+        if !self.inv.try_take(item, 1) {
+            return "没有魔力药水".into();
+        }
+        self.mp = (self.mp + mana).min(self.max_mp);
+        self.potion_cd = 60.0;
+        format!("快速魔力 {} +{mana:.0} MP", item.label())
     }
 
     /// 快速增益：当前内容无增益瓶时提示。
@@ -882,4 +929,39 @@ impl Player {
 
 fn aabb_overlap(ax: f32, ay: f32, aw: f32, ah: f32, bx: f32, by: f32, bw: f32, bh: f32) -> bool {
     ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn potions_restore_vanilla_amounts_and_share_sickness_cooldown() {
+        tr_content::register_play_content();
+        let mut p = Player::new(0.0, 0.0);
+        p.inv.add(ItemId::LESSER_HEALING_POTION, 2);
+        p.inv.add(ItemId::LESSER_MANA_POTION, 1);
+        p.hp = 10.0;
+        p.select_item(ItemId::LESSER_HEALING_POTION);
+        let msg = p.try_eat().unwrap();
+        assert!(msg.contains("+50 HP"), "{msg}");
+        assert_eq!(p.hp, 60.0);
+        assert_eq!(p.inv.get(ItemId::LESSER_HEALING_POTION), 1);
+        assert_eq!(p.potion_cd, 60.0);
+
+        // 药水疾病期间不能连续饮用，也不扣物品。
+        p.hp = 10.0;
+        assert!(p.try_eat().unwrap().contains("药水冷却中"));
+        assert_eq!(p.hp, 10.0);
+        assert_eq!(p.inv.get(ItemId::LESSER_HEALING_POTION), 1);
+
+        // 冷却结束后可喝魔力药水，回复 50 MP。
+        p.potion_cd = 0.0;
+        p.mp = 10.0;
+        p.select_item(ItemId::LESSER_MANA_POTION);
+        assert!(p.try_drink_mana().unwrap().contains("+50 MP"));
+        assert_eq!(p.mp, 60.0);
+        assert_eq!(p.inv.get(ItemId::LESSER_MANA_POTION), 0);
+        assert_eq!(p.potion_cd, 60.0);
+    }
 }

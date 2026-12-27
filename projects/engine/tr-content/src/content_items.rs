@@ -96,8 +96,23 @@ impl ContentModule for BootstrapItems {
             .key("terraria:gel")
             .name("凝胶")
             .item_file(23)
-            .heal(18.0)
             .color([0.75, 0.35, 0.85])
+            .register()?;
+        registry
+            .item_entry(ItemId::LESSER_HEALING_POTION.0)
+            .key("terraria:lesser_healing_potion")
+            .name("弱效治疗药水")
+            .item_file(ItemId::LESSER_HEALING_POTION.0)
+            .heal(50.0)
+            .color([0.9, 0.25, 0.3])
+            .register()?;
+        registry
+            .item_entry(ItemId::LESSER_MANA_POTION.0)
+            .key("terraria:lesser_mana_potion")
+            .name("弱效魔力药水")
+            .item_file(ItemId::LESSER_MANA_POTION.0)
+            .mana(50.0)
+            .color([0.25, 0.35, 0.9])
             .register()?;
         registry
             .item_entry(ItemId::WOOD_SWORD.0)
