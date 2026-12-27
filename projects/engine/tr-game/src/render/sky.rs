@@ -4,6 +4,58 @@ use spark_types::{Color, Rect};
 use spark_renderer::{DrawList, TextureId};
 use tr_world::BiomeId;
 
+/// 原版 `Terraria.Star` 的绘制字段（`Star.SpawnStars` 的坐标 / 缩放 / 类型 / 闪烁）。
+#[derive(Debug, Clone, Copy)]
+struct StarSprite {
+    x: f32,
+    y: f32,
+    scale: f32,
+    texture_type: usize,
+    twinkle: f32,
+    twinkle_speed: f32,
+}
+
+/// 与 `FastRandom` 同范围的小型确定性发生器，仅用于生成星点表。
+struct StarRng(u64);
+
+impl StarRng {
+    fn next(&mut self, max: u32) -> u32 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        ((self.0 >> 16) as u32) % max.max(1)
+    }
+}
+
+/// 对齐原版 `Star.SpawnStars`：数量 200..399、X 0..1920、Y 0..1200、
+/// scale `Next(70,130)*0.006`、type `Next(0,4)`、twinkle `Next(60,101)*0.01`、
+/// twinkleSpeed `Next(30,110)*0.0001`（随机反向）。
+fn spawn_star_field(seed: u64) -> Vec<StarSprite> {
+    let mut rng = StarRng(seed);
+    let count = 200 + rng.next(200);
+    let mut out = Vec::with_capacity(count as usize);
+    for _ in 0..count {
+        let x = rng.next(1921) as f32;
+        let y = rng.next(1201) as f32;
+        let scale = rng.next(60) as f32 * 0.006 + 70.0 * 0.006;
+        let texture_type = rng.next(4) as usize;
+        let twinkle = rng.next(41) as f32 * 0.01 + 0.6;
+        let mut twinkle_speed = (rng.next(80) as f32 + 30.0) * 0.0001;
+        if rng.next(2) == 0 {
+            twinkle_speed = -twinkle_speed;
+        }
+        out.push(StarSprite {
+            x,
+            y,
+            scale,
+            texture_type,
+            twinkle,
+            twinkle_speed,
+        });
+    }
+    out
+}
+
 /// 单层天空贴图。
 #[derive(Debug, Clone, Copy)]
 pub struct SkyLayer {
@@ -19,6 +71,7 @@ pub struct SkyAtlas {
     sun: Option<SkyLayer>,
     moon: Option<SkyLayer>,
     stars: Vec<SkyLayer>,
+    star_sprites: Vec<StarSprite>,
     clouds: Vec<SkyLayer>,
     bg_far: Option<SkyLayer>,
     bg_mid: Option<SkyLayer>,
@@ -44,11 +97,12 @@ impl SkyAtlas {
             self.sky = upload_path(draw, Some(images.join("Background_0.xnb")).as_deref());
             self.sun = upload_path(draw, Some(images.join("Sun.xnb")).as_deref());
             self.moon = upload_path(draw, Some(images.join("Moon_0.xnb")).as_deref());
-            for i in 0..5 {
-                if let Some(s) = upload_path(draw, Some(images.join(format!("Star_{i}.xnb"))).as_deref()) {
-                    self.stars.push(s);
-                }
+            self.star_sprites = spawn_star_field(0x5EED_1234_ABCD_0001);
+        for i in 0..4 {
+            if let Some(s) = upload_path(draw, Some(images.join(format!("Star_{i}.xnb"))).as_deref()) {
+                self.stars.push(s);
             }
+        }
         }
         for p in &assets.title_clouds {
             if let Some(c) = upload_path(draw, Some(p.as_path())) {
@@ -151,22 +205,25 @@ pub fn paint_sky_parallax(
         draw.fill_rect(Rect::new(0.0, 0.0, sw, sh), sky_tint);
     }
 
-    // 星星：只在入夜后出现，按屏幕尺寸均匀撒布并带缓慢视差。
+    // 星星：按原版 `Star.SpawnStars` / `DrawStarsInBackground` 的坐标与缩放绘制。
     if !atlas.stars.is_empty() && d < 0.65 {
         let alpha = ((0.65 - d) / 0.65).clamp(0.0, 1.0);
-        let span = sw + 120.0;
-        for i in 0..46u32 {
-            let hx = ((i.wrapping_mul(7919).wrapping_add(137)) % 1000) as f32 / 1000.0;
-            let hy = ((i.wrapping_mul(6271).wrapping_add(311)) % 700) as f32 / 1000.0;
-            let x = (hx * span - cam_x * 0.012).rem_euclid(span) - 60.0;
-            let y = hy * sh * 0.85;
-            let star = atlas.stars[(i as usize) % atlas.stars.len()];
-            let sz = (sh * 0.016).clamp(8.0, 16.0) * (0.7 + 0.5 * hx);
+        let ticks = day_phase.max(0.0) * 60.0 * 360.0;
+        for star in &atlas.star_sprites {
+            // 原版 twinkle 在 0.6..1.0 之间往返。
+            let span = 0.8f32;
+            let phase = (star.twinkle - 0.6 + star.twinkle_speed * ticks).rem_euclid(span);
+            let tw = 0.6 + if phase <= 0.4 { phase } else { span - phase };
+            let layer = atlas.stars[star.texture_type % atlas.stars.len()];
+            let dw = layer.w as f32 * star.scale * tw;
+            let dh = layer.h as f32 * star.scale * tw;
+            let cx = star.x / 1920.0 * sw;
+            let cy = star.y / 1200.0 * sh;
             draw.tex_rect(
-                star.tex,
-                Rect::new(x, y, sz, sz),
+                layer.tex,
+                Rect::new(cx - dw * 0.5, cy - dh * 0.5, dw, dh),
                 Rect::new(0.0, 0.0, 1.0, 1.0),
-                Color::rgba(1.0, 1.0, 1.0, alpha),
+                Color::rgba(1.0, 1.0, 1.0, alpha * tw),
             );
         }
     }
@@ -235,4 +292,24 @@ pub fn paint_sky_parallax(
     paint_wrapped_layer(draw, atlas.bg_near, sw, sh, 0.40, 0.02, 0.95, cam_x, cam_y, mtint);
     paint_wrapped_layer(draw, atlas.bg_ground, sw, sh, 0.43, -0.02, 1.02, cam_x, cam_y, mtint);
     paint_wrapped_layer(draw, atlas.bg_front, sw, sh, 0.49, -0.06, 1.10, cam_x, cam_y, mtint);
+}
+
+#[cfg(test)]
+mod star_field_tests {
+    use super::spawn_star_field;
+
+    #[test]
+    fn star_field_matches_vanilla_spawn_ranges() {
+        let stars = spawn_star_field(0x5EED_1234_ABCD_0001);
+        assert!((200..400).contains(&stars.len()));
+        for s in &stars {
+            assert!((0.0..=1920.0).contains(&s.x));
+            assert!((0.0..=1200.0).contains(&s.y));
+            assert!((0.42..=0.78).contains(&s.scale));
+            assert!(s.texture_type < 4);
+            assert!((0.6..=1.0).contains(&s.twinkle));
+            let speed = s.twinkle_speed.abs();
+            assert!((0.003..=0.011).contains(&speed));
+        }
+    }
 }
