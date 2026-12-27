@@ -1693,6 +1693,8 @@ mod tests {
         assert_eq!(wood_bow.damage, 4.0);
         assert_eq!(wood_bow.interval, 30.0 / 60.0);
         assert_eq!(wood_bow.knockback, 2.0);
+        assert_eq!(wood_bow.reach_or_speed, 6.1);
+        assert_eq!(wood_bow.projectile, Some(1));
         assert_eq!(wood_bow.ammo, Some(ItemId::WOOD_ARROW));
         assert_eq!(ItemId::CLOUD_BOTTLE.label(), "云朵瓶");
         assert_eq!(

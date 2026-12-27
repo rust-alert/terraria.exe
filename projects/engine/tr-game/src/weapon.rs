@@ -15,6 +15,17 @@ use tr_world::{LightMap, TILE, World, screen_len, screen_of, wrap_delta_x};
 pub enum ProjectileMotion {
     /// 普通弹道：按速度自由飞行。
     Ballistic,
+    /// 原版 `Projectile.type = 1` 木箭（`aiStyle = 1`，`arrow = true`）：
+    /// 宽高 10×10、`timeLeft = 1200`、`ai[0]` 每 tick +1，第 15 tick 起 `vy += 0.1`，
+    /// `rotation = atan2(vy, vx) + π/2`，`tileCollide`。
+    Arrow {
+        /// 原版 `ai[0]`（tick 计数，封顶 15）。
+        ai0: f32,
+        /// 剩余帧时间累加器；每满 1/60 s 推进一个原版 tick。
+        acc: f32,
+        /// 原版 `timeLeft`（tick）。
+        time_left: f32,
+    },
     /// 原版 `aiStyle = 161` 短剑突刺：跟随玩家，`ai[0]` 0→16 后消失。
     Shortsword {
         /// 原版 `ai[0]`（`extraUpdates = 1`，每游戏刻 +2）。
@@ -137,7 +148,8 @@ pub fn try_fire(
         ));
     }
 
-    let speed = wpn.reach_or_speed * TILE;
+    // 原版 `Projectile.NewProjectile` 的 `shootSpeed` 单位是像素 / 游戏刻。
+    let speed = wpn.reach_or_speed;
     let vx = dx / len * speed;
     let vy = dy / len * speed;
     // 面朝方向同步
@@ -149,6 +161,7 @@ pub fn try_fire(
         let _ = player.inv.try_take(ammo, 1);
     }
 
+    let is_wood_arrow = type_id == 1;
     out.push(Projectile {
         x: ox,
         y: oy,
@@ -157,9 +170,17 @@ pub fn try_fire(
         damage: wpn.damage,
         dtype: wpn.dtype,
         knockback: wpn.knockback,
-        life: 1.8,
+        life: if is_wood_arrow { 20.0 } else { 1.8 },
         type_id,
-        motion: ProjectileMotion::Ballistic,
+        motion: if is_wood_arrow {
+            ProjectileMotion::Arrow {
+                ai0: 0.0,
+                acc: 0.0,
+                time_left: 1200.0,
+            }
+        } else {
+            ProjectileMotion::Ballistic
+        },
     });
     player.mark_swing_for(wpn.interval);
     let _ = world; // 预留：日后穿墙判定按武器
@@ -203,6 +224,24 @@ fn hit_enemy(
         *kill_msg = Some(format!("{} −{actual:.0}", dtype.name()));
     }
     hit.push(idx);
+}
+
+/// 原版木箭 10×10 碰撞盒（中心 `(x, y)`）是否碰到实心物块。
+fn arrow_hits_tile(world: &World, x: f32, y: f32) -> bool {
+    const HW: f32 = 5.0;
+    let tx0 = ((x - HW) / TILE).floor() as i32;
+    let tx1 = ((x + HW) / TILE).floor() as i32;
+    let ty0 = ((y - HW) / TILE).floor() as i32;
+    let ty1 = ((y + HW) / TILE).floor() as i32;
+    for ty in ty0..=ty1 {
+        for tx in tx0..=tx1 {
+            let wx = world.wrap_tx(tx);
+            if world.in_bounds(wx, ty) && world.get(wx, ty).blocks_motion() {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 pub fn update_projectiles(
@@ -265,6 +304,74 @@ pub fn update_projectiles(
                 }
             }
             true
+        }
+        ProjectileMotion::Arrow {
+            ai0,
+            acc,
+            time_left,
+        } => {
+            *acc += dt * 60.0;
+            let bottom = world.height() as f32 * TILE;
+            let mut alive = true;
+            while *acc >= 1.0 {
+                *acc -= 1.0;
+                *time_left -= 1.0;
+                if *time_left <= 0.0 {
+                    alive = false;
+                    break;
+                }
+                // `AI_001` 通用段：`flag3=true` 时 ai[0] 每 tick +1；>=15 后每 tick
+                // 施加 0.1 重力（`velocity.Y += 0.1f`），`flag7` 将 vy 封顶 16。
+                *ai0 = (*ai0 + 1.0).min(15.0);
+                if *ai0 >= 15.0 && p.vy < 16.0 {
+                    p.vy = (p.vy + 0.1).min(16.0);
+                }
+                p.x = world.wrap_xf(p.x + p.vx);
+                p.y += p.vy;
+                if p.y > bottom {
+                    alive = false;
+                    break;
+                }
+                // `tileCollide`：命中实心物块即销毁。
+                if arrow_hits_tile(world, p.x, p.y) {
+                    alive = false;
+                    break;
+                }
+                for (idx, e) in enemies.iter_mut().enumerate() {
+                    if e.hurt_cd > 0.0 {
+                        continue;
+                    }
+                    let (ex, ey, ew, eh) = e.hitbox();
+                    if p.x + 5.0 >= ex
+                        && p.x - 5.0 <= ex + ew
+                        && p.y + 5.0 >= ey
+                        && p.y - 5.0 <= ey + eh
+                    {
+                        let mut one = vec![idx];
+                        hit_enemy(
+                            p.damage,
+                            p.dtype,
+                            p.knockback,
+                            p.vx,
+                            e,
+                            idx,
+                            &mut one,
+                            world,
+                            floaters,
+                            dust,
+                            &mut kill_msg,
+                            loot_rng,
+                            &loot_ctx,
+                        );
+                        alive = false;
+                        break;
+                    }
+                }
+                if !alive {
+                    break;
+                }
+            }
+            alive
         }
         ProjectileMotion::Shortsword {
             ai0,
@@ -429,5 +536,216 @@ mod tests {
         assert_eq!(enemies.len(), 1);
         let lost = hp0 - enemies[0].hp;
         assert!(lost > 0.0 && lost <= 5.01, "短剑应只命中一次，实扣 {lost}");
+    }
+
+    fn bow_player() -> Player {
+        tr_content::register_play_content();
+        let mut player = Player::new(100.0, 100.0);
+        player.inv.add(ItemId::WOOD_BOW, 1);
+        player.inv.add(ItemId::WOOD_ARROW, 5);
+        assert!(player.inv.select_first(ItemId::WOOD_BOW));
+        player
+    }
+
+    fn sky_arrow(world: &World) -> Vec<Projectile> {
+        let mut player = bow_player();
+        let mut out = Vec::new();
+        let (px, py, pw, ph) = player.hitbox();
+        let msg = try_fire(
+            &mut player,
+            world,
+            px + pw * 0.5 + 200.0,
+            py + ph * 0.35,
+            &mut out,
+        )
+        .unwrap();
+        assert!(msg.contains("远程"), "{msg}");
+        out[0].x = 100.0;
+        out[0].y = -2000.0;
+        out[0].vy = 0.0;
+        out
+    }
+
+    #[test]
+    fn wood_bow_fires_vanilla_wood_arrow_type_1_in_tick_units() {
+        let mut player = bow_player();
+        let world = World::generate(11);
+        let (px, py, pw, ph) = player.hitbox();
+        let mut out = Vec::new();
+        let msg = try_fire(
+            &mut player,
+            &world,
+            px + pw * 0.5 + 200.0,
+            py + ph * 0.35,
+            &mut out,
+        )
+        .unwrap();
+        assert!(msg.contains("远程") && msg.contains("−4"), "{msg}");
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].type_id, 1);
+        assert_eq!(out[0].damage, 4.0);
+        assert!((out[0].vx - 6.1).abs() < 1e-4, "vx={}", out[0].vx);
+        assert_eq!(out[0].vy, 0.0);
+        assert!(matches!(
+            out[0].motion,
+            ProjectileMotion::Arrow { time_left: 1200.0, .. }
+        ));
+        assert_eq!(player.inv.get(ItemId::WOOD_ARROW), 4, "每次射击扣 1 支木箭");
+    }
+
+    #[test]
+    fn wood_arrow_gravity_starts_on_tick_15_and_runs_at_fixed_60hz() {
+        let mut player = bow_player();
+        let mut world = World::generate(11);
+        let mut enemies = Vec::new();
+        let mut floaters = Vec::new();
+        let mut dust = Vec::new();
+        let mut rng = crate::loot::LootRng::new(1);
+        let mut out = sky_arrow(&world);
+        for _ in 0..14 {
+            update_projectiles(
+                &mut world,
+                &player,
+                &mut out,
+                &mut enemies,
+                &mut floaters,
+                &mut dust,
+                &mut rng,
+                1.0 / 60.0,
+            );
+        }
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].vy, 0.0, "前 14 tick 不施加重力");
+        assert!((out[0].x - (100.0 + 14.0 * 6.1)).abs() < 0.01, "x={}", out[0].x);
+        assert_eq!(out[0].y, -2000.0);
+        // 第 15 tick：ai[0] 到 15，立即 vy += 0.1。
+        update_projectiles(
+            &mut world,
+            &player,
+            &mut out,
+            &mut enemies,
+            &mut floaters,
+            &mut dust,
+            &mut rng,
+            1.0 / 60.0,
+        );
+        assert!((out[0].vy - 0.1).abs() < 1e-5, "vy={}", out[0].vy);
+        assert!((out[0].y - (-1999.9)).abs() < 0.01, "y={}", out[0].y);
+        for _ in 0..5 {
+            update_projectiles(
+                &mut world,
+                &player,
+                &mut out,
+                &mut enemies,
+                &mut floaters,
+                &mut dust,
+                &mut rng,
+                1.0 / 60.0,
+            );
+        }
+        assert!((out[0].vy - 0.6).abs() < 1e-4, "20 tick 后 vy={}", out[0].vy);
+
+        // 30 FPS（dt=1/30）下每帧推进 2 tick，20 tick 结果应与 60 FPS 一致。
+        let mut slow = sky_arrow(&world);
+        for _ in 0..10 {
+            update_projectiles(
+                &mut world,
+                &player,
+                &mut slow,
+                &mut enemies,
+                &mut floaters,
+                &mut dust,
+                &mut rng,
+                1.0 / 30.0,
+            );
+        }
+        assert_eq!(slow.len(), 1);
+        assert!((slow[0].vy - 0.6).abs() < 1e-4, "低速帧率 vy={}", slow[0].vy);
+        assert!((slow[0].x - out[0].x).abs() < 0.01, "x 应与 60Hz 一致");
+        assert!((slow[0].y - out[0].y).abs() < 0.01, "y 应与 60Hz 一致");
+    }
+
+    #[test]
+    fn wood_arrow_hits_one_enemy_and_dies_on_solid_tile_or_timeout() {
+        let mut player = bow_player();
+        let world0 = World::generate(11);
+        let mut enemies = Vec::new();
+        let mut floaters = Vec::new();
+        let mut dust = Vec::new();
+        let mut rng = crate::loot::LootRng::new(1);
+
+        // 命中蓝史莱姆：4 伤害经防御 2 折减为 3，只结算一次后箭销毁。
+        let mut world = world0.clone();
+        let mut out = sky_arrow(&world);
+        out[0].y = -1995.0;
+        let mut slime = Enemy::slime(130.0, -2005.0);
+        slime.hurt_cd = 0.0;
+        enemies.push(slime);
+        for _ in 0..20 {
+            update_projectiles(
+                &mut world,
+                &player,
+                &mut out,
+                &mut enemies,
+                &mut floaters,
+                &mut dust,
+                &mut rng,
+                1.0 / 60.0,
+            );
+        }
+        assert!(out.is_empty(), "命中敌怪后箭应销毁");
+        assert_eq!(enemies.len(), 1);
+        assert_eq!(enemies[0].hp, 22.0, "4 伤害 − 蓝史莱姆 2 防御的一半 = 3");
+
+        // 撞实心物块销毁。
+        let mut world = world0.clone();
+        world.set(10, 10, tr_types::BlockId::STONE);
+        let mut out = sky_arrow(&world);
+        out[0].y = 10.0 * TILE + 8.0;
+        enemies.clear();
+        for _ in 0..20 {
+            update_projectiles(
+                &mut world,
+                &player,
+                &mut out,
+                &mut enemies,
+                &mut floaters,
+                &mut dust,
+                &mut rng,
+                1.0 / 60.0,
+            );
+        }
+        assert!(out.is_empty(), "木箭 tileCollide 应被实心块销毁");
+
+        // timeLeft=1200 tick（20 秒）后自动销毁。
+        let mut world = world0.clone();
+        let mut out = sky_arrow(&world);
+        // 远离地表的高空：1200 tick 内下坠不足以碰到地形，验证自然到期。
+        out[0].y = -1_000_000.0;
+        out[0].vx = 0.0;
+        for _ in 0..1199 {
+            update_projectiles(
+                &mut world,
+                &player,
+                &mut out,
+                &mut enemies,
+                &mut floaters,
+                &mut dust,
+                &mut rng,
+                1.0 / 60.0,
+            );
+        }
+        assert_eq!(out.len(), 1, "1200 tick 前仍存活");
+        update_projectiles(
+            &mut world,
+            &player,
+            &mut out,
+            &mut enemies,
+            &mut floaters,
+            &mut dust,
+            &mut rng,
+            1.0 / 60.0,
+        );
+        assert!(out.is_empty(), "timeLeft 归零应销毁");
     }
 }

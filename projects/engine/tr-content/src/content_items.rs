@@ -273,8 +273,8 @@ impl ContentModule for BootstrapItems {
             .places(BlockId::ANVIL)
             .color([0.55, 0.55, 0.58])
             .register()?;
-        // 原版 `Item.cs` case 39：damage=4、useTime=30、shootSpeed=6.1；击退取木箭
-        // （case 40：knockBack=2）。`shootSpeed` 为 px/tick，换算为每秒像素再除以格宽。
+        // 原版 `Item.cs` case 39：damage=4、useTime=30、shootSpeed=6.1（px/tick）；击退取木箭
+        // （case 40：knockBack=2）。远程 `reach_or_speed` 统一为原版 px/tick。
         registry
             .item_entry(ItemId::WOOD_BOW.0)
             .key("terraria:wood_bow")
@@ -285,7 +285,7 @@ impl ContentModule for BootstrapItems {
                 damage: 4.0,
                 dtype: DamageType::Kinetic,
                 interval: 30.0 / 60.0,
-                reach_or_speed: 6.1 * 60.0 / 16.0,
+                reach_or_speed: 6.1,
                 knockback: 2.0,
                 mana_cost: 0.0,
                 ammo: Some(ItemId::WOOD_ARROW),
