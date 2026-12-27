@@ -30,14 +30,24 @@ pub enum FancyTex {
     StarC,
     StarSingle,
     StarFill,
-    /// `Inventory_Back.xnb`：未选中热栏槽（context 13，亮度 200）。
+    /// `Inventory_Back.xnb`：未选中热栏槽（context 13，亮度 200）与背包第 11 格起（context 0）。
     InvBack,
+    /// `Inventory_Back2.xnb`：商店/银行格（context 4/32）。
+    InvBack2,
+    /// `Inventory_Back5.xnb`：木箱格（context 3）。
+    InvBack5,
+    /// `Inventory_Back6.xnb`：商店货架格（context 15）。
+    InvBack6,
+    /// `Inventory_Back9.xnb`：背包界面里的热栏行（context 0 且 slot < 10）。
+    InvBack9,
+    /// `Inventory_Back13.xnb`：护甲/饰品/染料格（context 8–12，叠 loadout 色）。
+    InvBack13,
     /// `Inventory_Back14.xnb`：当前选中热栏槽（context 13，亮度 255）。
     InvBack14,
 }
 
 impl FancyTex {
-    pub const ALL: [FancyTex; 14] = [
+    pub const ALL: [FancyTex; 19] = [
         FancyTex::HeartLeft,
         FancyTex::HeartMiddle,
         FancyTex::HeartRight,
@@ -51,6 +61,11 @@ impl FancyTex {
         FancyTex::StarSingle,
         FancyTex::StarFill,
         FancyTex::InvBack,
+        FancyTex::InvBack2,
+        FancyTex::InvBack5,
+        FancyTex::InvBack6,
+        FancyTex::InvBack9,
+        FancyTex::InvBack13,
         FancyTex::InvBack14,
     ];
 
@@ -68,7 +83,13 @@ impl FancyTex {
             FancyTex::StarC => (30.0, 28.0),
             FancyTex::StarSingle => (30.0, 32.0),
             FancyTex::StarFill => (22.0, 24.0),
-            FancyTex::InvBack | FancyTex::InvBack14 => (52.0, 52.0),
+            FancyTex::InvBack
+            | FancyTex::InvBack2
+            | FancyTex::InvBack5
+            | FancyTex::InvBack6
+            | FancyTex::InvBack9
+            | FancyTex::InvBack13
+            | FancyTex::InvBack14 => (52.0, 52.0),
         }
     }
 
@@ -87,6 +108,11 @@ impl FancyTex {
             FancyTex::StarSingle => "UI/PlayerResourceSets/FancyClassic/Star_Single.xnb",
             FancyTex::StarFill => "UI/PlayerResourceSets/FancyClassic/Star_Fill.xnb",
             FancyTex::InvBack => "Inventory_Back.xnb",
+            FancyTex::InvBack2 => "Inventory_Back2.xnb",
+            FancyTex::InvBack5 => "Inventory_Back5.xnb",
+            FancyTex::InvBack6 => "Inventory_Back6.xnb",
+            FancyTex::InvBack9 => "Inventory_Back9.xnb",
+            FancyTex::InvBack13 => "Inventory_Back13.xnb",
             FancyTex::InvBack14 => "Inventory_Back14.xnb",
         }
     }
@@ -268,7 +294,13 @@ mod tests {
         for kind in FancyTex::ALL {
             let rel = kind.rel_path();
             match kind {
-                InvBack | InvBack14 => {
+                InvBack
+                | InvBack2
+                | InvBack5
+                | InvBack6
+                | InvBack9
+                | InvBack13
+                | InvBack14 => {
                     assert!(!rel.contains('/'), "{kind:?} 应在 Content/Images 根下: {rel}");
                     assert!(rel.starts_with("Inventory_Back"));
                 }
@@ -280,6 +312,11 @@ mod tests {
             assert!(rel.ends_with(".xnb"), "{kind:?}: {rel}");
         }
         assert_eq!(InvBack.rel_path(), "Inventory_Back.xnb");
+        assert_eq!(InvBack2.rel_path(), "Inventory_Back2.xnb");
+        assert_eq!(InvBack5.rel_path(), "Inventory_Back5.xnb");
+        assert_eq!(InvBack6.rel_path(), "Inventory_Back6.xnb");
+        assert_eq!(InvBack9.rel_path(), "Inventory_Back9.xnb");
+        assert_eq!(InvBack13.rel_path(), "Inventory_Back13.xnb");
         assert_eq!(InvBack14.rel_path(), "Inventory_Back14.xnb");
         assert_eq!(HeartLeft.rel_path(), "UI/PlayerResourceSets/FancyClassic/Heart_Left.xnb");
     }
@@ -288,6 +325,11 @@ mod tests {
     #[test]
     fn sizes_match_xnb_dimensions() {
         assert_eq!(FancyTex::InvBack.size(), (52.0, 52.0));
+        assert_eq!(FancyTex::InvBack2.size(), (52.0, 52.0));
+        assert_eq!(FancyTex::InvBack5.size(), (52.0, 52.0));
+        assert_eq!(FancyTex::InvBack6.size(), (52.0, 52.0));
+        assert_eq!(FancyTex::InvBack9.size(), (52.0, 52.0));
+        assert_eq!(FancyTex::InvBack13.size(), (52.0, 52.0));
         assert_eq!(FancyTex::InvBack14.size(), (52.0, 52.0));
         assert_eq!(FancyTex::HeartLeft.size(), (28.0, 30.0));
         assert_eq!(FancyTex::HeartMiddle.size(), (24.0, 30.0));

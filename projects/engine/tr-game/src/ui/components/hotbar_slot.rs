@@ -99,6 +99,11 @@ impl HotbarSlot {
         })
     }
 
+    /// 背包界面打开时原版 `GUIHotbarDrawInner` 直接 return：整格隐藏。
+    pub fn hide(&self, tree: &mut WidgetTree) {
+        set_visible(tree, self.root, false);
+    }
+
     /// `x_ui/y_ui/scale` 为 UI 像素空间的原版量；`k` 为物理像素 / UI 像素。
     #[allow(clippy::too_many_arguments)]
     pub fn sync(
@@ -204,12 +209,12 @@ impl HotbarSlot {
             }
         }
 
-        // ---- 数量（仅 stack > 1）：`position + (10, 26) * inventoryScale` ----
+        // ---- 数量（仅 stack > 1）：`position + (10, 26) * inventoryScale`，字号 `inventoryScale * 0.8` ----
         match item {
             Some(s) if s.count > 1 => {
                 set_visible(tree, self.count, true);
                 set_text(tree, self.count, format!("{}", s.count));
-                set_font_size(tree, self.count, Some(font_px));
+                set_font_size(tree, self.count, Some(font_px * 0.8));
                 set_foreground(tree, self.count, Some(text_color));
                 set_absolute_offset(tree, self.count, 10.0 * scale * k, 26.0 * scale * k);
                 set_background(tree, self.count, None);

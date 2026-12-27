@@ -41,19 +41,100 @@ const TEXT_MAIN: Color = crate::palette::HUD_TEXT_MAIN;
 const TEXT_DIM: Color = crate::palette::HUD_TEXT_DIM;
 const ACCENT: Color = crate::palette::HUD_ACCENT;
 
-/// 背包网格列数。
+/// 背包网格列数（原版 `Main.DrawInventory` 10 列 × 5 行）。
 const BAG_COLS: usize = 10;
-const BAG_SLOT: f32 = 44.0;
-const BAG_GAP: f32 = 4.0;
-const CHEST_COLS: usize = 10;
-const CHEST_SLOT: f32 = 40.0;
-const CHEST_GAP: f32 = 4.0;
-const EQUIP_SLOT: f32 = 48.0;
-const CRAFT_COL_W: f32 = 220.0;
+/// 原版 `Main.DrawInventory`：`inventoryScale = 0.85f`，玩家背包格从 `(20, 20)` 起、步进 `56 * 0.85`。
+pub(crate) const INV_SCALE: f32 = 0.85;
+/// 背包网格行数（原版 10 列 × 5 行 = 50 格）。
+pub(crate) const LAYOUT_INV_ROWS: usize = 5;
+pub(crate) const INV_TEX: f32 = 52.0;
+/// 容器格槽底物理边长换算因子（`52 * 0.755`）。
+pub(crate) const CONTAINER_TEX_SCALE: f32 = INV_TEX * CONTAINER_SCALE;
+pub(crate) const INV_ORIGIN: f32 = 20.0;
+/// 原版容器格（木箱/商店）`ChestUI.DrawSlots`：`inventoryScale = 0.755f`，从 `(73, invBottom=258)` 起。
+pub(crate) const CONTAINER_X: f32 = 73.0;
+pub(crate) const CONTAINER_Y: f32 = 258.0;
+pub(crate) const CONTAINER_SCALE: f32 = 0.755;
+/// 原版制作列表：`CraftingUI.DrawRecipesList` 在 `(76, 414 + adjY)` 下方。
+pub(crate) const CRAFT_X: f32 = 76.0;
+pub(crate) const CRAFT_Y: f32 = 414.0;
 
-fn item_swatch(id: ItemId) -> Color {
-    let [r, g, b] = id.color();
-    Color::rgb(r, g, b)
+/// 原版 `(int)(origin + i * 56 * scale)`：格位坐标按整数截断。
+fn inv_axis(origin: f32, i: usize, scale: f32) -> f32 {
+    (origin + (i * 56) as f32 * scale) as i32 as f32
+}
+
+/// 背包格（含热栏行 `slot < 10`）左上角（Terraria UI 像素）。
+pub(crate) fn inv_slot_pos_ui(slot: usize) -> (f32, f32) {
+    (
+        inv_axis(INV_ORIGIN, slot % BAG_COLS, INV_SCALE),
+        inv_axis(INV_ORIGIN, slot / BAG_COLS, INV_SCALE),
+    )
+}
+
+/// 背包格物理矩形（`k` = 物理像素 / UI 像素）。
+pub(crate) fn inv_slot_rect(slot: usize, k: f32) -> Rect {
+    let (x, y) = inv_slot_pos_ui(slot);
+    let s = INV_TEX * INV_SCALE * k;
+    Rect::new(x * k, y * k, s, s)
+}
+
+/// 容器格（木箱/商店，10×4）左上角（UI 像素）。
+pub(crate) fn container_slot_pos_ui(index: usize) -> (f32, f32) {
+    (
+        inv_axis(CONTAINER_X, index % BAG_COLS, CONTAINER_SCALE),
+        inv_axis(CONTAINER_Y, index / BAG_COLS, CONTAINER_SCALE),
+    )
+}
+
+/// 容器格物理矩形。
+pub(crate) fn container_slot_rect(index: usize, k: f32) -> Rect {
+    let (x, y) = container_slot_pos_ui(index);
+    let s = INV_TEX * CONTAINER_SCALE * k;
+    Rect::new(x * k, y * k, s, s)
+}
+
+/// 护甲格（原版 `x = screenWidth - 64 - 28`，第一行 `y = 20`）。
+pub(crate) fn equip_armor_rect(screen_w: f32, k: f32) -> Rect {
+    let ui_w = screen_w / k.max(0.01);
+    let s = INV_TEX * INV_SCALE * k;
+    Rect::new((ui_w - 92.0) * k, INV_ORIGIN * k, s, s)
+}
+
+/// 饰品格（原版 `num40 = 3`：`(int)(20 + 3*56*0.85) + 4 = 166`）。
+pub(crate) fn equip_acc_rect(screen_w: f32, k: f32) -> Rect {
+    let ui_w = screen_w / k.max(0.01);
+    let s = INV_TEX * INV_SCALE * k;
+    let y = (INV_ORIGIN + (3 * 56) as f32 * INV_SCALE) as i32 as f32 + 4.0;
+    Rect::new((ui_w - 92.0) * k, y * k, s, s)
+}
+
+/// 住房查询按钮（本重写交互入口，不占原版槽位）。
+pub(crate) fn house_query_rect(screen_w: f32, _screen_h: f32, k: f32) -> Rect {
+    let ui_w = screen_w / k.max(0.01);
+    Rect::new((ui_w - 210.0) * k, 226.0 * k, 160.0 * k, 24.0 * k)
+}
+
+/// 制作列表行物理矩形（原版列表起点 `(76, 414)` 下方的纯文本行）。
+pub(crate) fn craft_row_rect(screen_h: f32, row: usize, k: f32) -> Rect {
+    let ui_h = screen_h / k.max(0.01);
+    let y = CRAFT_Y + row as f32 * 24.0;
+    let visible = y + 22.0 <= ui_h;
+    Rect::new(CRAFT_X * k, y * k, 300.0 * k, if visible { 22.0 * k } else { 0.0 })
+}
+
+/// 背包界面整体命中区域（用于吞掉空处点击，不挖世界）。
+pub(crate) fn inv_bounds_rect(screen_w: f32, screen_h: f32, k: f32) -> Rect {
+    let ui_w = screen_w / k.max(0.01);
+    let ui_h = screen_h / k.max(0.01);
+    let grid_r = (INV_ORIGIN, INV_ORIGIN, 560.0 * INV_SCALE, 280.0 * INV_SCALE);
+    let equip_r = (ui_w - 210.0, 0.0, 210.0, 400.0);
+    let craft_bottom = (CRAFT_Y + 14.0 * 24.0).min(ui_h);
+    let left = grid_r.0.min(CONTAINER_X).min(CRAFT_X).min(equip_r.0);
+    let top = grid_r.1.min(equip_r.1);
+    let right = (grid_r.0 + grid_r.2).max(CONTAINER_X + 560.0 * CONTAINER_SCALE).max(CRAFT_X + 300.0).max(equip_r.0 + equip_r.2);
+    let bottom = (grid_r.1 + grid_r.3).max(CONTAINER_Y + 224.0 * CONTAINER_SCALE).max(craft_bottom).max(equip_r.1 + equip_r.3);
+    Rect::new(left * k, top * k, (right - left) * k, (bottom - top) * k)
 }
 
 /// 原版 `GUIHotbarDrawInner` 热栏槽位：`(x, y, scale)`，单位为 Terraria UI 像素
@@ -84,10 +165,6 @@ pub(crate) fn minimap_chip_rect() -> Rect {
     Rect::new(16.0, 16.0, 150.0, 64.0)
 }
 
-fn bag_rows(slot_count: usize) -> usize {
-    slot_count.max(1).div_ceil(BAG_COLS)
-}
-
 fn visible_recipe_indices(station: CraftStation) -> Vec<usize> {
     recipes()
         .iter()
@@ -99,104 +176,6 @@ fn visible_recipe_indices(station: CraftStation) -> Vec<usize> {
         })
         .map(|(i, _)| i)
         .collect()
-}
-
-pub(crate) fn inv_panel_rect(screen_w: f32, screen_h: f32, slot_count: usize, chest_open: bool) -> Rect {
-    let rows = bag_rows(slot_count) as f32;
-    let grid_w = BAG_COLS as f32 * (BAG_SLOT + BAG_GAP) - BAG_GAP;
-    let grid_h = rows * (BAG_SLOT + BAG_GAP) - BAG_GAP;
-    let chest_h = if chest_open {
-        24.0 + 4.0 * (CHEST_SLOT + CHEST_GAP) + 12.0
-    } else {
-        0.0
-    };
-    let equip_w = EQUIP_SLOT + 24.0;
-    let w = CRAFT_COL_W + 24.0 + grid_w + 24.0 + equip_w + 16.0;
-    let h = 56.0 + chest_h + grid_h + 28.0;
-    let x = (screen_w - w) * 0.5;
-    let y = ((screen_h - h) * 0.5 - 40.0).max(24.0);
-    Rect::new(x, y, w, h.min(screen_h - 100.0))
-}
-
-fn bag_grid_origin(panel: Rect, chest_open: bool) -> (f32, f32) {
-    let chest_h = if chest_open {
-        24.0 + 4.0 * (CHEST_SLOT + CHEST_GAP) + 12.0
-    } else {
-        0.0
-    };
-    (panel.x + CRAFT_COL_W + 20.0, panel.y + 48.0 + chest_h)
-}
-
-pub(crate) fn bag_slot_rect(
-    screen_w: f32,
-    screen_h: f32,
-    slot_count: usize,
-    chest_open: bool,
-    index: usize,
-) -> Rect {
-    let panel = inv_panel_rect(screen_w, screen_h, slot_count, chest_open);
-    let (x0, y0) = bag_grid_origin(panel, chest_open);
-    let col = index % BAG_COLS;
-    let row = index / BAG_COLS;
-    Rect::new(
-        x0 + col as f32 * (BAG_SLOT + BAG_GAP),
-        y0 + row as f32 * (BAG_SLOT + BAG_GAP),
-        BAG_SLOT,
-        BAG_SLOT,
-    )
-}
-
-pub(crate) fn craft_row_rect(
-    screen_w: f32,
-    screen_h: f32,
-    slot_count: usize,
-    chest_open: bool,
-    row: usize,
-) -> Rect {
-    let panel = inv_panel_rect(screen_w, screen_h, slot_count, chest_open);
-    Rect::new(
-        panel.x + 12.0,
-        panel.y + 56.0 + row as f32 * 28.0,
-        CRAFT_COL_W - 8.0,
-        26.0,
-    )
-}
-
-pub(crate) fn equip_armor_rect(screen_w: f32, screen_h: f32, slot_count: usize, chest_open: bool) -> Rect {
-    let panel = inv_panel_rect(screen_w, screen_h, slot_count, chest_open);
-    let x = panel.x + panel.w - EQUIP_SLOT - 16.0;
-    Rect::new(x, panel.y + 56.0, EQUIP_SLOT, EQUIP_SLOT)
-}
-
-pub(crate) fn equip_acc_rect(screen_w: f32, screen_h: f32, slot_count: usize, chest_open: bool) -> Rect {
-    let panel = inv_panel_rect(screen_w, screen_h, slot_count, chest_open);
-    let x = panel.x + panel.w - EQUIP_SLOT - 16.0;
-    Rect::new(x, panel.y + 56.0 + EQUIP_SLOT + 12.0, EQUIP_SLOT, EQUIP_SLOT)
-}
-
-pub(crate) fn house_query_rect(screen_w: f32, screen_h: f32, slot_count: usize, chest_open: bool) -> Rect {
-    let panel = inv_panel_rect(screen_w, screen_h, slot_count, chest_open);
-    let x = panel.x + panel.w - EQUIP_SLOT - 16.0;
-    Rect::new(x, panel.y + 56.0 + 2.0 * (EQUIP_SLOT + 12.0), EQUIP_SLOT, 28.0)
-}
-
-pub(crate) fn chest_slot_rect(
-    screen_w: f32,
-    screen_h: f32,
-    slot_count: usize,
-    index: usize,
-) -> Rect {
-    let panel = inv_panel_rect(screen_w, screen_h, slot_count, true);
-    let (x0, _) = bag_grid_origin(panel, true);
-    let y0 = panel.y + 48.0;
-    let col = index % CHEST_COLS;
-    let row = index / CHEST_COLS;
-    Rect::new(
-        x0 + col as f32 * (CHEST_SLOT + CHEST_GAP),
-        y0 + row as f32 * (CHEST_SLOT + CHEST_GAP),
-        CHEST_SLOT,
-        CHEST_SLOT,
-    )
 }
 
 pub(crate) fn map_panel_rect(screen_w: f32, screen_h: f32) -> Rect {
@@ -286,27 +265,34 @@ impl TerrariaState {
             }
         }
         if self.play.bag_open {
-            let bag_n = self.bag_n();
+            let k = self.view.dpi_scale.max(0.01);
+            let bag_n = self.bag_n().min(40);
             let chest = self.play.chest_open.is_some();
-            let box_r = inv_panel_rect(self.view.screen_w, self.view.screen_h, bag_n, chest);
+            let box_r = inv_bounds_rect(self.view.screen_w, self.view.screen_h, k);
             if box_r.contains(p) {
-                if equip_armor_rect(self.view.screen_w, self.view.screen_h, bag_n, chest).contains(p) {
-                    return HudPointer::ArmorSlot;
-                }
-                if equip_acc_rect(self.view.screen_w, self.view.screen_h, bag_n, chest).contains(p) {
-                    return HudPointer::AccessorySlot;
-                }
-                if house_query_rect(self.view.screen_w, self.view.screen_h, bag_n, chest).contains(p) {
-                    return HudPointer::HouseQuery;
+                // 原版背包界面第 0 行 = 热栏 10 格（带槽号），其余行是背包口袋。
+                for i in 0..HOTBAR_SLOTS {
+                    if inv_slot_rect(i, k).contains(p) {
+                        return HudPointer::Hotbar(i);
+                    }
                 }
                 for i in 0..bag_n {
-                    if bag_slot_rect(self.view.screen_w, self.view.screen_h, bag_n, chest, i).contains(p) {
+                    if inv_slot_rect(HOTBAR_SLOTS + i, k).contains(p) {
                         return HudPointer::BagSlot(i);
                     }
                 }
+                if equip_armor_rect(self.view.screen_w, k).contains(p) {
+                    return HudPointer::ArmorSlot;
+                }
+                if equip_acc_rect(self.view.screen_w, k).contains(p) {
+                    return HudPointer::AccessorySlot;
+                }
+                if house_query_rect(self.view.screen_w, self.view.screen_h, k).contains(p) {
+                    return HudPointer::HouseQuery;
+                }
                 let recipes_vis = visible_recipe_indices(self.station_now());
                 for (row, &ri) in recipes_vis.iter().enumerate().take(14) {
-                    if craft_row_rect(self.view.screen_w, self.view.screen_h, bag_n, chest, row).contains(p) {
+                    if craft_row_rect(self.view.screen_h, row, k).contains(p) {
                         return HudPointer::BagCraft(ri);
                     }
                 }
@@ -322,7 +308,7 @@ impl TerrariaState {
                         .unwrap_or(0);
                     let slots = (entries_n + 1).min(40);
                     for i in 0..slots {
-                        if chest_slot_rect(self.view.screen_w, self.view.screen_h, bag_n, i).contains(p) {
+                        if container_slot_rect(i, k).contains(p) {
                             return HudPointer::ChestSlot(i);
                         }
                     }
@@ -582,26 +568,27 @@ impl TerrariaState {
             self.paint_map(canvas);
         }
 
-        // 光标物品跟鼠标（尚未挂 retained `CursorStackUi`）。
+        // 光标携带物跟鼠标：原版 `ItemSlot.Draw(ref inv, 21, mousePos)`，context 21 不画槽底，
+        // 图标中心 = mouse + 52*cursorScale/2（cursorScale ≈ 1.0），数量在 mouse+(10,26)*scale、0.8 字号。
         if let Some(stack) = &self.play.cursor_stack {
             let (mx, my) = self.view.mouse;
-            let id = stack.id;
-            if let Some(view) = self.render.icon_atlas.view(id) {
+            let k = self.view.dpi_scale.max(0.01);
+            if let Some(view) = self.render.icon_atlas.view(stack.id) {
+                let (dw, dh) = crate::ui::item_icon::icon_draw_size(view.w, view.h, k);
+                let center = INV_TEX * 0.5 * k;
                 canvas.tex_rect(
                     view.tex,
-                    Rect::new(mx - 14.0, my - 14.0, 28.0, 28.0),
+                    Rect::new(mx + center - dw * 0.5, my + center - dh * 0.5, dw, dh),
                     view.uv,
-                    Color::rgba(1.0, 1.0, 1.0, 0.95),
+                    Color::rgba(1.0, 1.0, 1.0, 1.0),
                 );
-            } else {
-                canvas.fill_rect(Rect::new(mx - 14.0, my - 14.0, 28.0, 28.0), item_swatch(id));
             }
             if stack.count > 1 {
                 canvas.text(
-                    mx + 4.0,
-                    my + 6.0,
-                    12.0,
-                    TEXT_MAIN,
+                    mx + 10.0 * k,
+                    my + 26.0 * k,
+                    crate::ui::item_icon::ITEMSTACK_FONT * 0.8 * k,
+                    Color::rgba(1.0, 1.0, 1.0, 1.0),
                     format!("{}", stack.count),
                 );
             }
@@ -652,20 +639,21 @@ impl TerrariaState {
     }
 
     pub(crate) fn paint_shop(&self, canvas: &mut impl HudCanvas) {
-        // 面板 / 行 chrome / 文案由 `ShopPanel` retained 层绘制；这里只叠商品图标。
-        for (i, offer) in crate::shop::MERCHANT_OFFERS.iter().enumerate() {
-            let r = shop_row_rect(self.view.screen_w, i);
+        // 原版商店格（10×4，`(73, 258)`，scale 0.755，`Inventory_Back6`）由 retained 槽位绘制；
+        // 这里只叠商品图标（原版 `ItemSlot.Draw`：中心 slot+26*scale，尺寸按 `sizeLimit=32`）。
+        let k = self.view.dpi_scale.max(0.01);
+        let s = CONTAINER_TEX_SCALE * k;
+        for (i, offer) in crate::shop::MERCHANT_OFFERS.iter().enumerate().take(40) {
+            let (x_ui, y_ui) = container_slot_pos_ui(i);
+            let (sx, sy) = (x_ui * k, y_ui * k);
             if let Some(view) = self.render.icon_atlas.view(offer.item) {
+                let (dw, dh) = crate::ui::item_icon::icon_draw_size(view.w, view.h, s);
+                let center = INV_TEX * 0.5 * s;
                 canvas.tex_rect(
                     view.tex,
-                    Rect::new(r.x + 6.0, r.y + 3.0, 28.0, 28.0),
+                    Rect::new(sx + center - dw * 0.5, sy + center - dh * 0.5, dw, dh),
                     view.uv,
                     Color::rgba(1.0, 1.0, 1.0, 1.0),
-                );
-            } else {
-                canvas.fill_rect(
-                    Rect::new(r.x + 6.0, r.y + 3.0, 28.0, 28.0),
-                    item_swatch(offer.item),
                 );
             }
         }
@@ -765,5 +753,85 @@ mod tests {
         assert_eq!((r.x, r.y, r.w, r.h), (1470.0, 9.0, 450.0, 168.0));
         let r1 = vitals_rect(1280.0, 1.0);
         assert_eq!((r1.x, r1.y, r1.w, r1.h), (980.0, 6.0, 300.0, 112.0));
+    }
+
+    /// 原版 `Main.DrawInventory`：`x = (int)(20 + i*56*0.85)`、`y = (int)(20 + j*56*0.85)`，
+    /// 10 列 × 5 行，槽底 52×52，scale 0.85。
+    #[test]
+    fn inventory_grid_matches_vanilla_draw_inventory() {
+        assert_eq!(inv_slot_pos_ui(0), (20.0, 20.0));
+        // 20 + 47.6 = 67.6 → 截断 67
+        assert_eq!(inv_slot_pos_ui(1), (67.0, 20.0));
+        // 20 + 95.2 = 115.2 → 115
+        assert_eq!(inv_slot_pos_ui(2), (115.0, 20.0));
+        // 第 9 列：20 + 9*47.6 = 448.4 → 448
+        assert_eq!(inv_slot_pos_ui(9), (448.0, 20.0));
+        // 第 2 行第 0 列：20 + 47.6 = 67.6 → 67
+        assert_eq!(inv_slot_pos_ui(10), (20.0, 67.0));
+        // 第 5 行第 10 列（末端 49 格之外第 50 格位置）：20 + 4*47.6 = 210.4 → 210
+        assert_eq!(inv_slot_pos_ui(49), (448.0, 210.0));
+        // 物理像素：dpi k 下整体缩放，槽底边长 = 52 * 0.85 * k。
+        let r = inv_slot_rect(0, 2.0);
+        assert_eq!((r.x, r.y), (40.0, 40.0));
+        assert!((r.w - 52.0 * 0.85 * 2.0).abs() < 1e-4);
+        assert_eq!((r.w, r.h), (r.w, r.w));
+        // 网格铺满 10×5：右缘 448 + 44.2 = 492.2，下缘 210 + 44.2 = 254.2，都在原版 hover 区 (20..496, 20..258) 内。
+        let last = inv_slot_rect(49, 1.0);
+        assert!(last.x + last.w <= 20.0 + 560.0 * INV_SCALE + 0.01);
+        assert!(last.y + last.h <= 20.0 + 280.0 * INV_SCALE + 0.01);
+    }
+
+    /// 原版 `ChestUI.DrawSlots`：从 `(73, 258)` 起 10×4，scale 0.755。
+    #[test]
+    fn container_slots_match_vanilla_chest_ui() {
+        assert_eq!(container_slot_pos_ui(0), (73.0, 258.0));
+        // 73 + 42.28 = 115.28 → 115
+        assert_eq!(container_slot_pos_ui(1), (115.0, 258.0));
+        // 258 + 42.28 = 300.28 → 300
+        assert_eq!(container_slot_pos_ui(10), (73.0, 300.0));
+        let r = container_slot_rect(0, 1.0);
+        assert!((r.w - 52.0 * CONTAINER_SCALE).abs() < 1e-4);
+        // 10×4 的右下角仍在 495×427 区域内。
+        let last = container_slot_rect(39, 1.0);
+        assert!(last.x + last.w <= 73.0 + 560.0 * CONTAINER_SCALE + 0.01);
+        assert!(last.y + last.h <= 258.0 + 224.0 * CONTAINER_SCALE + 0.01);
+    }
+
+    /// 原版装备列：`screenWidth - 64 - 28`，护甲 `y = 20`，饰品 `(int)(20+3*56*0.85)+4 = 166`。
+    #[test]
+    fn equip_column_matches_vanilla_coordinates() {
+        let armor = equip_armor_rect(1920.0, 1.0);
+        assert_eq!((armor.x, armor.y), (1828.0, 20.0));
+        let acc = equip_acc_rect(1920.0, 1.0);
+        assert_eq!((acc.x, acc.y), (1828.0, 166.0));
+        // dpi 2.0：UI 坐标乘 2。
+        let armor2 = equip_armor_rect(3840.0, 2.0);
+        assert_eq!((armor2.x, armor2.y), (3656.0, 40.0));
+    }
+
+    /// 原版制作列表起点 `(76, 414 + adjY)`；本重写以纯文本行承载，超出屏幕的行不可命中。
+    #[test]
+    fn craft_rows_start_at_vanilla_recipe_origin() {
+        let r0 = craft_row_rect(1080.0, 0, 1.0);
+        assert_eq!((r0.x, r0.y), (76.0, 414.0));
+        assert!(r0.h > 0.0);
+        let r1 = craft_row_rect(1080.0, 1, 1.0);
+        assert_eq!(r1.y, 438.0);
+        // 1080 - 414 = 666 → 27 行可放，但只取 14 行；小屏 1280×720 时 414+14*24=750 超出，
+        // 超出屏幕的行高度为 0 不参与命中。
+        let outside = craft_row_rect(720.0, 13, 1.0);
+        assert_eq!(outside.h, 0.0);
+    }
+
+    /// 背包界面命中区必须覆盖 10×5 网格但不吞掉屏幕右下大片世界。
+    #[test]
+    fn inv_bounds_cover_grid_only() {
+        let b = inv_bounds_rect(1920.0, 1080.0, 1.0);
+        let last = inv_slot_rect(49, 1.0);
+        assert!(b.x <= 20.0 && b.y <= 20.0);
+        assert!(b.x + b.w >= last.x + last.w);
+        assert!(b.y + b.h >= last.y + last.h);
+        // 右下区域不吞。
+        assert!(!b.contains(Vec2::new(1500.0, 900.0)));
     }
 }

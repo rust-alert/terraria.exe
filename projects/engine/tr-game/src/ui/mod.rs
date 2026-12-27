@@ -3,7 +3,7 @@
 mod components;
 mod hud_textures;
 mod hud_ui;
-mod item_icon;
+pub(crate) mod item_icon;
 mod menus;
 
 pub use components::{

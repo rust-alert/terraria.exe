@@ -80,10 +80,12 @@ fn terraria_update(world: &mut World) {
                 open: true,
                 screen_w: sw,
                 screen_h: sh,
+                dpi_scale: state.view.dpi_scale.max(0.01),
                 bag_n: b.bag_n,
                 chest_open: b.chest_open,
                 chest_filled: b.chest_filled,
-                subtitle: b.subtitle.as_str(),
+                hotbar_items: &hotbar_items,
+                hotbar_sel,
                 craft_rows: &b.craft_rows,
                 bag_items: &b.bag_items,
                 chest_items: &b.chest_items,
@@ -280,7 +282,6 @@ struct BagOwned {
     bag_n: usize,
     chest_open: bool,
     chest_filled: usize,
-    subtitle: String,
     craft_rows: Vec<(bool, String)>,
     bag_items: Vec<Option<crate::ui::ItemIconSnap>>,
     chest_items: Vec<Option<crate::ui::ItemIconSnap>>,
@@ -317,16 +318,7 @@ fn playing_bag_owned(state: &TerrariaState, _sw: f32, _sh: f32) -> Option<BagOwn
     let chest_filled = chest_map
         .map(|m| m.values().filter(|n| **n > 0).count())
         .unwrap_or(0);
-    let cap = player.inv.bag_capacity();
-    let used = player.inv.used_bag_slots();
     let station = player.craft_station_now(world);
-    let station_s = match station {
-        crate::craft::CraftStation::Furnace => "熔炉就绪",
-        crate::craft::CraftStation::Workbench => "工作台就绪",
-        crate::craft::CraftStation::Hand => "徒手制作",
-    };
-    let subtitle = format!("{used}/{cap} · Esc 关闭 · {station_s}");
-
     let recipes_vis = crate::craft::recipes()
         .iter()
         .enumerate()
@@ -381,7 +373,6 @@ fn playing_bag_owned(state: &TerrariaState, _sw: f32, _sh: f32) -> Option<BagOwn
         bag_n,
         chest_open,
         chest_filled,
-        subtitle,
         craft_rows: recipes_vis,
         bag_items,
         chest_items,

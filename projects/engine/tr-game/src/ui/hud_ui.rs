@@ -158,8 +158,14 @@ impl PlayingHudUi {
                 *s = (*s - HOTBAR_SCALE_STEP).max(0.75);
             }
         }
+        let bag_open = snap.bag.is_some();
         let mut x = 20.0_f32;
         for i in 0..HOTBAR_SLOTS {
+            if bag_open {
+                // 原版 `GUIHotbarDrawInner`: `if (playerInventory || ...) return;`
+                self.hotbar[i].hide(&mut self.runtime.tree);
+                continue;
+            }
             let s = self.hotbar_scale[i];
             // y = (int)(20 + 22 * (1 - scale))
             let y = (20.0 + 22.0 * (1.0 - s)) as i32 as f32;
@@ -186,7 +192,7 @@ impl PlayingHudUi {
             .and_then(|s| s.as_ref())
             .map(|s| s.id.label())
             .unwrap_or_default();
-        if name.is_empty() {
+        if name.is_empty() || bag_open {
             set_visible(&mut self.runtime.tree, self.hotbar_name, false);
         } else {
             set_visible(&mut self.runtime.tree, self.hotbar_name, true);
@@ -203,7 +209,7 @@ impl PlayingHudUi {
             set_absolute_offset(&mut self.runtime.tree, self.hotbar_name, x_ui * k, 0.0);
         }
 
-        // 背包面板仍是本地像素布局（尚未移植到原版 UI 坐标），保持物理像素口径。
+        // 背包面板：与其余 HUD 同口径的原版 UI 像素 × dpi_scale。
         match &snap.bag {
             Some(bag) => self.bag.sync(&mut self.runtime.tree, bag),
             None => self.bag.sync(
@@ -212,10 +218,12 @@ impl PlayingHudUi {
                     open: false,
                     screen_w: snap.screen_w,
                     screen_h: snap.screen_h,
+                    dpi_scale: k,
                     bag_n: 0,
                     chest_open: false,
                     chest_filled: 0,
-                    subtitle: "",
+                    hotbar_items: &[],
+                    hotbar_sel: 0,
                     craft_rows: &[],
                     bag_items: &[],
                     chest_items: &[],
