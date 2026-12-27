@@ -210,20 +210,23 @@ impl TerrariaState {
         }
 
 
+        // 原版 `Main.DrawItem`：按物品真实贴图尺寸、底部对齐碰撞盒、按所在格光照着色。
         for d in &world.drops {
             if let Some(icon) = self.render.icon_atlas.view(d.item) {
-                let sx = screen_of(d.x, self.camera.x);
-                let bob = screen_len((d.bob * 6.0).sin() * 2.0);
-                let sy = screen_of(d.y, self.camera.y) + bob;
-                let tx = (d.x / TILE).floor() as i32;
-                let ty = (d.y / TILE).floor() as i32;
+                let foot_x = d.x + 4.0;
+                let foot_y = d.y + 10.0;
+                let w = screen_len(icon.w);
+                let h = screen_len(icon.h);
+                let sx = screen_of(foot_x, self.camera.x) - w * 0.5;
+                let sy = screen_of(foot_y, self.camera.y) - h;
+                let tx = (foot_x / TILE).floor() as i32;
+                let ty = ((foot_y - 1.0) / TILE).floor() as i32;
                 let light = lmap.sample(tx, ty);
-                let tsz = tile_px.max(14.0);
                 draw.tex_rect(
                     icon.tex,
-                    Rect::new(sx, sy, tsz, tsz),
+                    Rect::new(sx, sy, w, h),
                     icon.uv,
-                    shade(Color::rgb(1.0, 1.0, 1.0), light.max_with(0.45)),
+                    shade(Color::rgb(1.0, 1.0, 1.0), light),
                 );
             }
         }

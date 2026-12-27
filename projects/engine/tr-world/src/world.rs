@@ -87,7 +87,6 @@ pub struct GroundDrop {
     pub y: f32,
     pub item: ItemId,
     pub count: u32,
-    pub bob: f32,
 }
 
 #[derive(Debug, Clone)]
@@ -1131,13 +1130,7 @@ impl World {
         let tx = self.wrap_tx(tx);
         let x = tx as f32 * TILE + TILE * 0.5 - 4.0;
         let y = ty as f32 * TILE + TILE * 0.35;
-        self.drops.push(GroundDrop {
-            x,
-            y,
-            item,
-            count,
-            bob: (hash2(self.seed, self.width, tx, ty) % 100) as f32 * 0.01,
-        });
+        self.drops.push(GroundDrop { x, y, item, count });
     }
 
     /// 掉落物轻浮与落地（贴最近实心顶）。
@@ -1158,7 +1151,6 @@ impl World {
         let max_y = self.height as f32 * TILE - 12.0;
         for (i, snap) in grounded_y {
             let d = &mut self.drops[i];
-            d.bob += dt;
             if let Some(y) = snap {
                 d.y = y;
             } else {
