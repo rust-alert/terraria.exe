@@ -89,6 +89,17 @@ impl Inventory {
         }
     }
 
+    /// 原版新建角色初始快捷栏：铜短剑、铜镐、铜斧。已有物品时不覆盖。
+    pub fn give_starter_kit(&mut self) {
+        if self.hotbar.iter().any(Option::is_some) {
+            return;
+        }
+        self.hotbar[0] = Some(ItemStack::new(ItemId::COPPER_SWORD, 1));
+        self.hotbar[1] = Some(ItemStack::new(ItemId::COPPER_PICK, 1));
+        self.hotbar[2] = Some(ItemStack::new(ItemId::COPPER_AXE, 1));
+        self.hotbar_sel = 0;
+    }
+
     pub fn used_bag_slots(&self) -> usize {
         self.bag.iter().filter(|s| s.is_some()).count()
     }

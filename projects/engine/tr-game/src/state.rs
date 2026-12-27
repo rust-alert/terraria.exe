@@ -73,9 +73,11 @@ impl TerrariaState {
         let mut enemies = Vec::new();
         spawn_surface_slimes(&world, &mut enemies);
         self.play.player = Some(Player::new(sx, sy));
+        let mut loaded_inventory = false;
         if let Some(p) = self.play.player.as_mut() {
             let loadout = tr_world::load_plr_loadout(&character.path).ok();
             if let Some(load) = loadout.as_ref() {
+                loaded_inventory = true;
                 let sum = &load.summary;
                 p.max_hp = sum.max_life.max(1) as f32;
                 p.hp = (sum.life as f32).clamp(1.0, p.max_hp);
@@ -100,6 +102,11 @@ impl TerrariaState {
                     }
                 }
                 p.inv.hotbar_sel = 0;
+            }
+        }
+        if !loaded_inventory {
+            if let Some(p) = self.play.player.as_mut() {
+                p.inv.give_starter_kit();
             }
         }
         self.camera.x = sx - view_extent(1280.0) * 0.5;
