@@ -1196,6 +1196,10 @@ impl World {
         self.near_craft_station(px, py, pw, ph, tr_content::RecipeStation::Furnace)
     }
 
+    pub fn near_anvil(&self, px: f32, py: f32, pw: f32, ph: f32) -> bool {
+        self.near_craft_station(px, py, pw, ph, tr_content::RecipeStation::Anvil)
+    }
+
     pub fn near_bed(&self, px: f32, py: f32, pw: f32, ph: f32) -> Option<(i32, i32)> {
         self.near_interact(px, py, pw, ph, tr_content::InteractKind::Bed)
     }

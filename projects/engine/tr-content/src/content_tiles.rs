@@ -138,6 +138,18 @@ impl ContentModule for VanillaTiles {
             .color([0.72, 0.48, 0.28, 1.0])
             .register()?;
         registry
+            .tile(16)
+            .key("terraria:iron_anvil")
+            .name("铁砧")
+            .solid(true)
+            .frame_important(true)
+            .max_hp(100)
+            .drop(ItemId::IRON_ANVIL)
+            .house_space(true)
+            .interact(InteractKind::CraftStation(RecipeStation::Anvil))
+            .color([0.42, 0.42, 0.44, 1.0])
+            .register()?;
+        registry
             .tile(17)
             .key("terraria:furnace")
             .name("熔炉")

@@ -841,6 +841,10 @@ impl Player {
                 return Some("需要靠近熔炉".into());
             }
             CraftStation::Furnace => {}
+            CraftStation::Anvil if !world.near_anvil(px, py, pw, ph) => {
+                return Some("需要靠近铁砧".into());
+            }
+            CraftStation::Anvil => {}
         }
         if !self.inv.can_pay(&recipe.inputs) {
             return Some(format!("材料不足：{}", recipe.label));
@@ -859,6 +863,8 @@ impl Player {
         let (px, py, pw, ph) = self.hitbox();
         if world.near_furnace(px, py, pw, ph) {
             CraftStation::Furnace
+        } else if world.near_anvil(px, py, pw, ph) {
+            CraftStation::Anvil
         } else if world.near_workbench(px, py, pw, ph) {
             CraftStation::Workbench
         } else {

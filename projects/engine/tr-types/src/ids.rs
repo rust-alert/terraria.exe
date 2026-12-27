@@ -42,6 +42,8 @@ impl BlockId {
     pub const TABLE: Self = Self(14);
     /// 椅子。`TileID.Chairs` = 15。
     pub const CHAIR: Self = Self(15);
+    /// 铁砧。`TileID.Anvils` = 16。
+    pub const ANVIL: Self = Self(16);
     /// 工作台。`TileID.WorkBenches` = 18。
     pub const WORKBENCH: Self = Self(18);
     /// 平台。`TileID.Platforms` = 19。
@@ -158,6 +160,8 @@ impl ItemId {
     pub const WOOD: Self = Self(9);
     /// 工作台。`ItemID.WorkBench` = 36。
     pub const WORKBENCH: Self = Self(36);
+    /// 铁砧。`ItemID.IronAnvil` = 35。
+    pub const IRON_ANVIL: Self = Self(35);
     /// 橡实。`ItemID.Acorn` = 27。
     pub const SAPLING: Self = Self(27);
     /// 木镐。公开资料中没有对应物品，不占用公开编号。
@@ -245,7 +249,7 @@ impl ItemId {
     /// 魔镜。`ItemID.MagicMirror` = 50。
     pub const MAGIC_MIRROR: Self = Self(50);
 
-    pub const ALL: [Self; 43] = [
+    pub const ALL: [Self; 44] = [
         Self::DIRT,
         Self::STONE,
         Self::WOOD,
@@ -289,6 +293,7 @@ impl ItemId {
         Self::COPPER_HAMMER,
         Self::COPPER_AXE,
         Self::IRON_AXE,
+        Self::IRON_ANVIL,
     ];
 
     /// `Item.netID` → 本重写已认识的物品。

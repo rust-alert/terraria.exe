@@ -22,6 +22,7 @@ pub fn visible_indices(station: CraftStation) -> Vec<usize> {
             CraftStation::Hand => true,
             CraftStation::Workbench => matches!(station, CraftStation::Workbench),
             CraftStation::Furnace => matches!(station, CraftStation::Furnace),
+            CraftStation::Anvil => matches!(station, CraftStation::Anvil),
         })
         .map(|(i, _)| i)
         .collect()

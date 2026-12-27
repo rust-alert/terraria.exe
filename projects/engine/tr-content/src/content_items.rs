@@ -256,6 +256,14 @@ impl ContentModule for BootstrapItems {
             .color([0.8, 0.55, 0.3])
             .register()?;
         registry
+            .item_entry(ItemId::IRON_ANVIL.0)
+            .key("terraria:iron_anvil")
+            .name("铁砧")
+            .item_file(35)
+            .places(BlockId::ANVIL)
+            .color([0.55, 0.55, 0.58])
+            .register()?;
+        registry
             .item_entry(ItemId::WOOD_BOW.0)
             .key("terraria:wood_bow")
             .name("木弓")

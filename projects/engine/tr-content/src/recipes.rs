@@ -12,6 +12,8 @@ pub enum RecipeStation {
     Workbench,
     /// 须靠近熔炉。
     Furnace,
+    /// 须靠近铁砧。
+    Anvil,
 }
 
 /// 一条已登记配方。

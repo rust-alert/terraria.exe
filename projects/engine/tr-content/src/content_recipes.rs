@@ -28,19 +28,74 @@ impl ContentModule for BootstrapRecipes {
             .ingredient(ItemId::WOOD, 10)
             .register()?;
         registry
-            .recipe(ItemId::WOOD_PICK, 1)
-            .key("terraria:wood_pick")
-            .label("木镐 ×1")
+            .recipe(ItemId::IRON_ANVIL, 1)
+            .key("terraria:iron_anvil")
+            .label("铁砧 ×1")
             .station(RecipeStation::Workbench)
-            .ingredient(ItemId::WOOD, 10)
+            .ingredient(ItemId::IRON_BAR, 5)
+            .register()?;
+        // 原版铁砧配方：用金属锭在铁砧制作工具。
+        registry
+            .recipe(ItemId::COPPER_PICK, 1)
+            .key("terraria:copper_pickaxe")
+            .label("铜镐 ×1")
+            .station(RecipeStation::Anvil)
+            .ingredient(ItemId::COPPER_BAR, 12)
+            .ingredient(ItemId::WOOD, 4)
             .register()?;
         registry
-            .recipe(ItemId::STONE_PICK, 1)
-            .key("terraria:stone_pick")
-            .label("石镐 ×1")
-            .station(RecipeStation::Workbench)
-            .ingredient(ItemId::WOOD, 4)
-            .ingredient(ItemId::STONE, 10)
+            .recipe(ItemId::COPPER_AXE, 1)
+            .key("terraria:copper_axe")
+            .label("铜斧 ×1")
+            .station(RecipeStation::Anvil)
+            .ingredient(ItemId::COPPER_BAR, 9)
+            .ingredient(ItemId::WOOD, 3)
+            .register()?;
+        registry
+            .recipe(ItemId::COPPER_HAMMER, 1)
+            .key("terraria:copper_hammer")
+            .label("铜锤 ×1")
+            .station(RecipeStation::Anvil)
+            .ingredient(ItemId::COPPER_BAR, 10)
+            .ingredient(ItemId::WOOD, 3)
+            .register()?;
+        registry
+            .recipe(ItemId::COPPER_SWORD, 1)
+            .key("terraria:copper_shortsword")
+            .label("铜短剑 ×1")
+            .station(RecipeStation::Anvil)
+            .ingredient(ItemId::COPPER_BAR, 7)
+            .register()?;
+        registry
+            .recipe(ItemId::IRON_PICK, 1)
+            .key("terraria:iron_pickaxe")
+            .label("铁镐 ×1")
+            .station(RecipeStation::Anvil)
+            .ingredient(ItemId::IRON_BAR, 12)
+            .ingredient(ItemId::WOOD, 3)
+            .register()?;
+        registry
+            .recipe(ItemId::IRON_AXE, 1)
+            .key("terraria:iron_axe")
+            .label("铁斧 ×1")
+            .station(RecipeStation::Anvil)
+            .ingredient(ItemId::IRON_BAR, 9)
+            .ingredient(ItemId::WOOD, 3)
+            .register()?;
+        registry
+            .recipe(ItemId::IRON_HAMMER, 1)
+            .key("terraria:iron_hammer")
+            .label("铁锤 ×1")
+            .station(RecipeStation::Anvil)
+            .ingredient(ItemId::IRON_BAR, 10)
+            .ingredient(ItemId::WOOD, 3)
+            .register()?;
+        registry
+            .recipe(ItemId::IRON_SWORD, 1)
+            .key("terraria:iron_shortsword")
+            .label("铁短剑 ×1")
+            .station(RecipeStation::Anvil)
+            .ingredient(ItemId::IRON_BAR, 7)
             .register()?;
         registry
             .recipe(ItemId::WOOD_HAMMER, 1)
