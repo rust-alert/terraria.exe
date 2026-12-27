@@ -221,13 +221,10 @@ pub fn select_panel_with_badge(
         )
 }
 
-/// Logo 下方内容的顶部留白（与 `TitleChrome::logo_rect` 对齐）。
-pub fn logo_top_pad(sw: f32, sh: f32) -> f32 {
-    // 与 `TitleChrome::logo_rect` 默认几何一致（无纹理时的回退宽高比）。
-    let dest_w = (sw * 0.42).clamp(280.0, 520.0);
-    let dest_h = dest_w * (142.0 / 486.0);
-    let y = sh * 0.05;
-    y + dest_h + 12.0
+/// Logo 下方内容的顶部留白：原版 Logo 以 `(screenWidth/2, 100)` 为中心、原生 486×142 绘制，
+/// 菜单项从 Logo 下缘 + 12px 起排（与 `TitleChrome::logo_rect` 同一几何，不随屏宽缩放）。
+pub fn logo_top_pad(_sw: f32, _sh: f32) -> f32 {
+    100.0 + 142.0 * 0.5 + 12.0
 }
 
 /// 底部「返回 / 新建」一行。
@@ -251,4 +248,16 @@ pub fn menu_footer_btns(
         })
         .child(chrome_btn(back_label, back).key("menu-back"))
         .child(chrome_btn(new_label, new_cmd).key("menu-new"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn logo_top_pad_follows_native_logo_bottom() {
+        // Logo 中心 y=100、原生高 142，下缘 171，再留 12px。
+        assert_eq!(logo_top_pad(1280.0, 720.0), 183.0);
+        assert_eq!(logo_top_pad(1920.0, 1080.0), 183.0);
+    }
 }
