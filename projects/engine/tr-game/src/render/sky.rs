@@ -251,11 +251,11 @@ pub struct SkyAtlas {
     star_sprites: Vec<StarSprite>,
     cloud_layers: Vec<SkyLayer>,
     cloud_field: Mutex<CloudField>,
-    bg_far: Option<SkyLayer>,
-    bg_mid: Option<SkyLayer>,
-    bg_near: Option<SkyLayer>,
-    bg_ground: Option<SkyLayer>,
-    bg_front: Option<SkyLayer>,
+    bg_mount_far: Option<SkyLayer>,
+    bg_mount_near: Option<SkyLayer>,
+    bg_forest_far: Option<SkyLayer>,
+    bg_forest_mid: Option<SkyLayer>,
+    bg_forest_near: Option<SkyLayer>,
     ready: bool,
 }
 
@@ -295,11 +295,11 @@ impl SkyAtlas {
         if let Some(root) = root {
             let images = root.join("Content").join("Images");
             // 原版森林 bgStyle=0 默认组（WorldGen.SetForestBGSet）：山层 7/8，林带层 9/10/11。
-            self.bg_far = upload_path(draw, Some(images.join("Background_7.xnb")).as_deref());
-            self.bg_mid = upload_path(draw, Some(images.join("Background_8.xnb")).as_deref());
-            self.bg_near = upload_path(draw, Some(images.join("Background_9.xnb")).as_deref());
-            self.bg_ground = upload_path(draw, Some(images.join("Background_10.xnb")).as_deref());
-            self.bg_front = upload_path(draw, Some(images.join("Background_11.xnb")).as_deref());
+            self.bg_mount_far = upload_path(draw, Some(images.join("Background_7.xnb").as_path()));
+            self.bg_mount_near = upload_path(draw, Some(images.join("Background_8.xnb").as_path()));
+            self.bg_forest_far = upload_path(draw, Some(images.join("Background_9.xnb").as_path()));
+            self.bg_forest_mid = upload_path(draw, Some(images.join("Background_10.xnb").as_path()));
+            self.bg_forest_near = upload_path(draw, Some(images.join("Background_11.xnb").as_path()));
         }
         tracing::info!(
             sky = self.sky.is_some(),
@@ -307,7 +307,7 @@ impl SkyAtlas {
             moon = self.moon.is_some(),
             stars = self.stars.len(),
             clouds = self.cloud_layers.len(),
-            mountains = self.bg_far.is_some(),
+            mountains = self.bg_mount_far.is_some(),
             "天空真实 XNB 图层已上传"
         );
     }
@@ -327,35 +327,85 @@ fn upload_path(draw: &mut DrawList, path: Option<&std::path::Path>) -> Option<Sk
         .map(|tex_id| SkyLayer { tex: tex_id, w: tex.width, h: tex.height })
 }
 
-/// 画一层横向无缝循环、底边锚定的视差远山/林带。
+/// 原版背景平铺：`bgStartX = -IEEERemainder(camX * parallax, widthScaled) - widthScaled / 2`，
+/// 贴图左上角锚定 `bgTopY`，按 `bgScale` 放大，循环 `screenWidth / widthScaled + 2` 次。
 #[allow(clippy::too_many_arguments)]
-fn paint_wrapped_layer(
+fn paint_tiled_layer(
     draw: &mut DrawList,
     layer: Option<SkyLayer>,
     sw: f32,
-    sh: f32,
-    px: f32,
-    lift_frac: f32,
-    width_mul: f32,
     cam_x: f32,
-    cam_y: f32,
+    top_y: f32,
+    scale: f32,
+    parallax: f32,
     tint: Color,
 ) {
     let Some(l) = layer else { return };
-    let dw = (sw * width_mul).max(l.w as f32 * 0.5);
-    let scale = dw / l.w.max(1) as f32;
+    let width_scaled = (l.w as f32 * scale).trunc();
+    if width_scaled < 1.0 {
+        return;
+    }
+    let displaced = cam_x * parallax;
+    let rem = displaced - (displaced / width_scaled).round() * width_scaled;
+    let start = -rem - width_scaled * 0.5;
+    let loops = (sw / width_scaled).floor() as i32 + 2;
+    let dw = l.w as f32 * scale;
     let dh = l.h as f32 * scale;
-    let bottom_y = sh * (0.96 - lift_frac) - cam_y * px * 0.02;
-    let x0 = (-cam_x * px).rem_euclid(dw) - dw;
-    let mut x = x0;
-    while x < sw {
+    for i in 0..loops {
         draw.tex_rect(
             l.tex,
-            Rect::new(x, bottom_y - dh, dw + 1.0, dh),
+            Rect::new(start + width_scaled * i as f32, top_y, dw, dh),
             Rect::new(0.0, 0.0, 1.0, 1.0),
             tint,
         );
-        x += dw;
+    }
+}
+
+/// 原版 `Draw()` 里传给 `DrawStarsInBackground` / `DrawSunAndMoon` 的 `sceneArea.bgTopY`。
+fn celestial_scene_bg_top(cam_y: f32, surface_tile: i32) -> f32 {
+    let denom = surface_tile.max(1) as f32 * 16.0 - 600.0;
+    if denom.abs() < 1e-3 {
+        0.0
+    } else {
+        (-cam_y / denom) * 200.0
+    }
+}
+
+/// 原版 `Cloud.UpdateClouds` 更新后的三个绘制通道。
+#[allow(clippy::too_many_arguments)]
+fn paint_cloud_pass(
+    draw: &mut DrawList,
+    clouds: &[CloudSprite],
+    layers: &[SkyLayer],
+    pass: u8,
+    sh: f32,
+    sc_adj: f32,
+    num3: f32,
+    bg_top: f32,
+    sky_tint: Color,
+) {
+    if layers.is_empty() {
+        return;
+    }
+    for c in clouds {
+        let cy = match pass {
+            1 if c.scale < 1.0 => c.y + num3 * 750.0 + 830.0 + sc_adj,
+            2 if (1.0..1.15).contains(&c.scale) => {
+                c.y * (sh / 600.0) + (bg_top - 50.0) + 200.0
+            }
+            3 if c.scale >= 1.15 => {
+                c.y * (sh / 600.0) - 100.0 + bg_top * 1.01 - 150.0
+            }
+            _ => continue,
+        };
+        draw_cloud_sprite(
+            draw,
+            layers[c.ty.min(layers.len() - 1)],
+            c,
+            cy,
+            sky_tint,
+            pass,
+        );
     }
 }
 
@@ -403,28 +453,30 @@ fn celestial_time_ticks(phase: f32, day_time: bool) -> f32 {
     }
 }
 
-/// 原版 `Main.ComputeScAdj` + `DrawSurfaceBG` 的 `bgTopY`。
-fn surface_bg_top(sh: f32, cam_y: f32, surface_tile: i32, world_height: i32) -> f32 {
+/// 原版 `Main.ComputeScAdj`。
+fn surface_sc_adj(sh: f32, cam_y: f32, surface_tile: i32, world_height: i32) -> f32 {
     let surface_px = surface_tile.max(1) as f32 * 16.0;
-    let sc_adj = {
-        let num = surface_px / (cam_y + sh).max(1.0);
-        let mut n2 = world_height.max(1) as f32 * 16.0 * 0.15 - cam_y;
-        if n2 < 0.0 {
-            n2 = 0.0;
-        }
-        n2 *= 0.00025;
-        let sq = n2 * n2;
-        let num = num * (0.45 - sq);
-        if world_height <= 1200 {
-            num * -500.0
-        } else if world_height <= 1800 {
-            num * -300.0
-        } else {
-            num * -150.0
-        }
-    };
-    let num3 = (-(cam_y - 300.0) / surface_px.max(1.0)).clamp(-2.0, 2.0);
-    num3 * 1200.0 + 1190.0 + sc_adj
+    let num = surface_px / (cam_y + sh).max(1.0);
+    let mut n2 = world_height.max(1) as f32 * 16.0 * 0.15 - cam_y;
+    if n2 < 0.0 {
+        n2 = 0.0;
+    }
+    n2 *= 0.00025;
+    let sq = n2 * n2;
+    let num = num * (0.45 - sq);
+    if world_height <= 1200 {
+        num * -500.0
+    } else if world_height <= 1800 {
+        num * -300.0
+    } else {
+        num * -150.0
+    }
+}
+
+/// 原版 `DrawSurfaceBG` 的 `backgroundTopMagicNumber = -(screenPosition.Y - 300) / (worldSurface * 16)`。
+fn surface_num3(cam_y: f32, surface_tile: i32) -> f32 {
+    let surface_px = surface_tile.max(1) as f32 * 16.0;
+    (-(cam_y - 300.0) / surface_px).clamp(-2.0, 2.0)
 }
 
 /// 用安装真实 XNB 绘制天空、星/日月、云与远中近山视差。`day_phase` 为 `day_t / 180` 的循环相位（0=00:00）。
@@ -448,13 +500,25 @@ pub fn paint_sky_parallax(
     } else {
         Color::rgba(0.22 + 0.78 * d, 0.26 + 0.74 * d, 0.44 + 0.56 * d, 1.0)
     };
+    let scene_bg_top = celestial_scene_bg_top(cam_y, surface_tile);
+    // 原版 `Draw()`：`TextureAssets.Background[0]` 按原生 48px 宽横向平铺，纵向拉伸到 max(screenH, texH)。
     if let Some(sky) = atlas.sky {
-        draw.tex_rect(
-            sky.tex,
-            Rect::new(0.0, 0.0, sw, sh),
-            Rect::new(0.0, 0.0, 1.0, 1.0),
-            sky_tint,
-        );
+        let w = sky.w as f32;
+        if w >= 1.0 {
+            let displaced = cam_x * 0.1;
+            let rem = displaced - (displaced / w).round() * w;
+            let start = -rem - w * 0.5;
+            let h = sh.max(sky.h as f32);
+            let loops = (sw / w).floor() as i32 + 2;
+            for i in 0..loops {
+                draw.tex_rect(
+                    sky.tex,
+                    Rect::new(start + w * i as f32, scene_bg_top, w, h),
+                    Rect::new(0.0, 0.0, 1.0, 1.0),
+                    sky_tint,
+                );
+            }
+        }
     }
 
     // 星星：按原版 `Star.SpawnStars` / `DrawStarsInBackground` 的坐标与缩放绘制。
@@ -470,7 +534,7 @@ pub fn paint_sky_parallax(
             let dw = layer.w as f32 * star.scale * tw;
             let dh = layer.h as f32 * star.scale * tw;
             let cx = star.x / 1920.0 * sw;
-            let cy = star.y / 1200.0 * sh;
+            let cy = scene_bg_top + star.y / 1200.0 * sh;
             draw.tex_rect(
                 layer.tex,
                 Rect::new(cx - dw * 0.5, cy - dh * 0.5, dw, dh),
@@ -480,7 +544,6 @@ pub fn paint_sky_parallax(
         }
     }
 
-    let bg_top = surface_bg_top(sh, cam_y, surface_tile, world_height);
     let phase = day_phase.rem_euclid(1.0);
     // 原版 `Main.dayTime/time`：白天 04:30..19:30 用 54000 tick，夜晚 19:30..04:30 用 32400 tick。
     let day_time = day_time_for_phase(phase);
@@ -491,7 +554,7 @@ pub fn paint_sky_parallax(
             let u = (time / 54000.0).clamp(0.0, 1.0) as f32;
             let sx = u * (sw + sun.w as f32 * 2.0) - sun.w as f32;
             let k = (u * 2.0 - 1.0).abs();
-            let sy = bg_top + k * k * 250.0 + 180.0;
+            let sy = scene_bg_top + k * k * 250.0 + 180.0;
             let scale = (1.2 - k * k * 0.4) * 1.1;
             let dw = sun.w as f32 * scale;
             let dh = sun.h as f32 * scale;
@@ -508,7 +571,7 @@ pub fn paint_sky_parallax(
             let u = (time / 32400.0).clamp(0.0, 1.0) as f32;
             let mx = u * (sw + moon.w as f32 * 2.0) - moon.w as f32;
             let k = (u * 2.0 - 1.0).abs();
-            let my = bg_top + k * k * 250.0 + 180.0;
+            let my = scene_bg_top + k * k * 250.0 + 180.0;
             let scale = 1.2 - k * k * 0.4;
             let dw = moon.w as f32 * scale;
             let dh = moon.h as f32 * scale;
@@ -522,65 +585,64 @@ pub fn paint_sky_parallax(
         }
     }
 
-    // 云：按原版 `Cloud.resetClouds/UpdateClouds` 与 `DrawClouds_Distant/Closer/Closest` 三通道绘制。
-    if !atlas.cloud_layers.is_empty() {
-        let surface_px = surface_tile.max(1) as f32 * 16.0;
-        if cam_y < surface_px + 16.0 {
-            if let Ok(mut field) = atlas.cloud_field.lock() {
-                field.update(day_phase, cam_x, sw, sh, &atlas.cloud_layers);
-                let h_px = world_height.max(1) as f32 * 16.0;
-            let sc_adj = {
-                let num = surface_px / (cam_y + sh).max(1.0);
-                let mut n2 = h_px * 0.15 - cam_y;
-                if n2 < 0.0 {
-                    n2 = 0.0;
-                }
-                n2 *= 0.00025;
-                let sq = n2 * n2;
-                (num * (0.45 - sq)
-                    * if world_height <= 1200 {
-                        -500.0
-                    } else if world_height <= 1800 {
-                        -300.0
-                    } else {
-                        -150.0
-                    })
-            };
-            let num3 = (-(cam_y - 300.0) / surface_px.max(1.0)).clamp(-2.0, 2.0);
-            let layers = &atlas.cloud_layers;
-            // 1) 远云：scale < 1
-            for c in &field.clouds {
-                if c.scale < 1.0 {
-                    let cy = c.y + num3 * 750.0 + 830.0 + sc_adj;
-                    draw_cloud_sprite(draw, layers[c.ty.min(layers.len() - 1)], c, cy, sky_tint, 1);
-                }
-            }
-            // 2) 中距云：1 <= scale < 1.15
-            for c in &field.clouds {
-                if c.scale >= 1.0 && c.scale < 1.15 {
-                    let cy = c.y * (sh / 600.0) + (bg_top - 50.0) + 200.0;
-                    draw_cloud_sprite(draw, layers[c.ty.min(layers.len() - 1)], c, cy, sky_tint, 2);
-                }
-            }
-            // 3) 近云：scale >= 1.15
-            for c in &field.clouds {
-                if c.scale >= 1.15 {
-                    let cy = c.y * (sh / 600.0) - 100.0 + bg_top * 1.01 - 150.0;
-                    draw_cloud_sprite(draw, layers[c.ty.min(layers.len() - 1)], c, cy, sky_tint, 3);
-                }
-            }
+    // 原版 `DrawSurfaceBG_BackMountainsStep1/2` 与 `DrawSurfaceBG_Forest`：
+    // 森林 bgStyle=0 山层 7/8，林带 9/10/11；bgGlobalScaleMultiplier = 2。
+    let surface_px = surface_tile.max(1) as f32 * 16.0;
+    let above_surface = cam_y < surface_px + 16.0;
+    let sc_adj = surface_sc_adj(sh, cam_y, surface_tile, world_height);
+    let num3 = surface_num3(cam_y, surface_tile);
+    let bg_top = num3 * 1200.0 + 1190.0 + sc_adj;
+    let y_mount_far = num3 * 1300.0 + 1090.0 + sc_adj;
+    let y_mount_near = num3 * 1400.0 + 1260.0 + sc_adj;
+    let y_forest_far = num3 * 1800.0 + 1500.0 + sc_adj;
+    let y_forest_mid = num3 * 1950.0 + 1750.0 + sc_adj;
+    let y_forest_near = num3 * 2100.0 + 2000.0 + sc_adj;
+    let clouds = if atlas.cloud_layers.is_empty() {
+        None
+    } else {
+        atlas.cloud_field.lock().ok()
+    };
+    if let Some(mut field) = clouds {
+        field.update(day_phase, cam_x, sw, sh, &atlas.cloud_layers);
+        if above_surface {
+            paint_cloud_pass(
+                draw, &field.clouds, &atlas.cloud_layers, 1, sh, sc_adj, num3, bg_top,
+                sky_tint,
+            );
+            paint_tiled_layer(
+                draw, atlas.bg_mount_far, sw, cam_x, y_mount_far, 2.0, 0.15, sky_tint,
+            );
+            paint_cloud_pass(
+                draw, &field.clouds, &atlas.cloud_layers, 2, sh, sc_adj, num3, bg_top,
+                sky_tint,
+            );
+            paint_tiled_layer(
+                draw, atlas.bg_mount_near, sw, cam_x, y_mount_near, 2.3, 0.20, sky_tint,
+            );
+            paint_cloud_pass(
+                draw, &field.clouds, &atlas.cloud_layers, 3, sh, sc_adj, num3, bg_top,
+                sky_tint,
+            );
         }
-        }
+    } else if above_surface {
+        paint_tiled_layer(
+            draw, atlas.bg_mount_far, sw, cam_x, y_mount_far, 2.0, 0.15, sky_tint,
+        );
+        paint_tiled_layer(
+            draw, atlas.bg_mount_near, sw, cam_x, y_mount_near, 2.3, 0.20, sky_tint,
+        );
     }
-
-    // 远 → 近山与林带：原版森林组 Background_7 / 8 / 9 / 10 / 11（对应视差 0.15 / 0.22 / 0.40 / 0.43 / 0.49）。
-    let mt = 0.45 + 0.55 * d;
-    let mtint = Color::rgba(mt, mt, (mt * 1.04).min(1.0), 1.0);
-    paint_wrapped_layer(draw, atlas.bg_far, sw, sh, 0.15, 0.14, 0.85, cam_x, cam_y, mtint);
-    paint_wrapped_layer(draw, atlas.bg_mid, sw, sh, 0.22, 0.08, 0.95, cam_x, cam_y, mtint);
-    paint_wrapped_layer(draw, atlas.bg_near, sw, sh, 0.40, 0.02, 0.95, cam_x, cam_y, mtint);
-    paint_wrapped_layer(draw, atlas.bg_ground, sw, sh, 0.43, -0.02, 1.02, cam_x, cam_y, mtint);
-    paint_wrapped_layer(draw, atlas.bg_front, sw, sh, 0.49, -0.06, 1.10, cam_x, cam_y, mtint);
+    if above_surface {
+        paint_tiled_layer(
+            draw, atlas.bg_forest_far, sw, cam_x, y_forest_far, 2.5, 0.40, sky_tint,
+        );
+        paint_tiled_layer(
+            draw, atlas.bg_forest_mid, sw, cam_x, y_forest_mid, 2.62, 0.43, sky_tint,
+        );
+        paint_tiled_layer(
+            draw, atlas.bg_forest_near, sw, cam_x, y_forest_near, 2.68, 0.49, sky_tint,
+        );
+    }
 }
 
 #[cfg(test)]
