@@ -53,7 +53,7 @@ pub fn register_terraria_scenes(runtime: &mut SparkRuntime) {
     runtime.scenes_mut().on_enter(id::PAUSE, |w| enter(w, Screen::Pause, id::PAUSE));
 
     runtime.load_scene(id::TITLE);
-    runtime.add_rust_system(RustPhase::PreUpdate, "terraria_scene_sync", sync_scene_from_screen);
+    runtime.add_system(RustPhase::PreUpdate, "terraria_scene_sync", sync_scene_from_screen);
 }
 
 /// UI 仍写 [`Screen`] 时，把差异同步为 [`SceneRequests`]（过渡期双写）。

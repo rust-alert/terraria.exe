@@ -26,11 +26,9 @@ tr-wasm = { path = "projects/bindings/tr-wasm" }
 # Spark 走 git `dev`。本机 path 覆盖放在已 gitignore 的 `.cargo/config.toml`。
 spark-types = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
 spark-ecs = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
-spark-time = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
 spark-input = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
 spark-localization = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
 spark-renderer = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
-spark-renderer-wgpu = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
 spark-engine = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
 spark-widget = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }
 spark-audio = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = "dev" }

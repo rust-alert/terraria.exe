@@ -397,7 +397,7 @@ fn activate_single_player(state: &mut TerrariaState) {
 
 fn apply_menu_command(state: &mut TerrariaState, cmd: UiCommand) {
     match cmd {
-        UiCommand::Action { name, payload } => apply_menu_action(state, name, payload),
+        UiCommand::Action { name, payload } => apply_menu_action(state, &name, payload),
         UiCommand::Custom(id) => apply_menu_custom(state, id),
         _ => {}
     }

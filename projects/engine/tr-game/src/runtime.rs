@@ -16,7 +16,7 @@ pub struct TerrariaNativePlugin;
 
 impl NativeGamePlugin for TerrariaNativePlugin {
     fn build(&self, runtime: &mut SparkRuntime) {
-        runtime.add_rust_system(RustPhase::Update, "terraria_update", terraria_update);
+        runtime.add_system(RustPhase::Update, "terraria_update", terraria_update);
         runtime.add_render_fn("terraria_draw", terraria_draw);
     }
 }
