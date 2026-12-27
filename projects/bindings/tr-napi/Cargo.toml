@@ -15,14 +15,11 @@ crate-type = ["cdylib", "rlib"]
 
 [features]
 default = []
-node = ["dep:napi", "dep:napi-derive"]
+node = ["dep:wae-napi"]
 
 [dependencies]
 tr-game = { workspace = true }
 tr-content = { workspace = true }
 spark-types = { workspace = true }
-napi = { workspace = true, optional = true }
-napi-derive = { workspace = true, optional = true }
+wae-napi = { workspace = true, optional = true }
 
-[package.metadata.napi]
-name = "@game-gpt/terraria"

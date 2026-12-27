@@ -103,7 +103,8 @@ if (build.status !== 0) {
     process.exit(build.status ?? 1);
 }
 
-const targetDir = path.join(root, "target", profile);
+const cargoTarget = process.env.CARGO_TARGET_DIR;
+const targetDir = cargoTarget ? path.resolve(root, cargoTarget, profile) : path.join(root, "target", profile);
 const stem = "tr_napi";
 const candidates = [];
 if (process.platform === "win32") {

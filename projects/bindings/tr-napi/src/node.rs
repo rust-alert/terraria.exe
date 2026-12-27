@@ -1,76 +1,79 @@
-//! napi 导出（feature = `node`）。
+//! WAE N-API 导出（feature = `node`）。
 
-use napi::bindgen_prelude::*;
-use napi_derive::napi;
+use wae_napi::{Error, Result, class, object, register_module};
 
 use crate::host::TerrariaJsHost;
 
-#[napi(object)]
+/// JS 侧宿主信息。
+#[object]
 pub struct JsHostInfo {
+    /// 显示名。
     pub name: String,
+    /// crate 版本。
     pub version: String,
+    /// npm 包名。
     pub npm_package: String,
 }
 
-#[napi]
+/// JS 侧 Terraria 宿主类。
 pub struct JsTerrariaHost {
     inner: TerrariaJsHost,
 }
 
-#[napi]
+#[class]
 impl JsTerrariaHost {
-    #[napi(constructor)]
-    pub fn new() -> Self {
-        Self {
-            inner: TerrariaJsHost::new(),
-        }
+    /// 创建宿主实例。
+    #[constructor]
+    fn new() -> Result<Self> {
+        Ok(Self { inner: TerrariaJsHost::new() })
     }
 
-    #[napi]
-    pub fn info(&self) -> JsHostInfo {
+    /// 返回宿主元信息。
+    #[method]
+    fn info(&self) -> Result<JsHostInfo> {
         let i = self.inner.info();
-        JsHostInfo {
-            name: i.name.into(),
-            version: i.version.into(),
-            npm_package: i.npm_package.into(),
-        }
+        Ok(JsHostInfo {
+            name: i.name.to_owned(),
+            version: i.version.to_owned(),
+            npm_package: i.npm_package.to_owned(),
+        })
     }
 
-    #[napi]
-    pub fn vec2_length(&self, x: f64, y: f64) -> f64 {
-        self.inner.vec2_length(x, y)
+    /// 向量长度。
+    #[method]
+    fn vec2_length(&self, x: f64, y: f64) -> Result<f64> {
+        Ok(self.inner.vec2_length(x, y))
     }
 
-    #[napi]
-    pub fn block_count(&self) -> u32 {
-        self.inner.block_count()
+    /// 方块数量。
+    #[method]
+    fn block_count(&self) -> Result<u32> {
+        Ok(self.inner.block_count())
     }
 
-    /// 校验 `--path` 是否为 Terraria 安装根（含 `Content/`）。
-    #[napi]
-    pub fn validate_path(&self, path: String) -> Result<()> {
-        self.inner.validate_path(&path).map_err(Error::from_reason)
+    /// 校验 `--path` 是否为安装根（不启动窗口）。
+    #[method]
+    fn validate_path(&self, path: String) -> Result<()> {
+        self.inner.validate_path(&path).map_err(Error::new)
     }
 
-    /// `terraria emulate --path`：阻塞运行至窗口关闭。
-    #[napi]
-    pub fn emulate(&self, path: String) -> Result<()> {
-        self.inner.emulate(&path).map_err(Error::from_reason)
+    /// `emulate`：阻塞运行至窗口关闭。
+    #[method]
+    fn emulate(&self, path: String) -> Result<()> {
+        self.inner.emulate(&path).map_err(Error::new)
     }
 
-    /// `terraria unpack`：写出未压缩 XNB。
-    #[napi]
-    pub fn unpack(&self, path: String, out: String, only: Vec<String>) -> Result<String> {
-        self.inner
-            .unpack(&path, &out, &only)
-            .map_err(Error::from_reason)
+    /// 写出未压缩 XNB。
+    #[method]
+    fn unpack(&self, path: String, out: String, only: Vec<String>) -> Result<String> {
+        self.inner.unpack(&path, &out, &only).map_err(Error::new)
     }
 
-    /// `terraria extract`：把贴图写成 PNG。
-    #[napi]
-    pub fn extract(&self, path: String, out: String, only: Vec<String>) -> Result<String> {
-        self.inner
-            .extract(&path, &out, &only)
-            .map_err(Error::from_reason)
+    /// 把贴图写成 PNG。
+    #[method]
+    fn extract(&self, path: String, out: String, only: Vec<String>) -> Result<String> {
+        self.inner.extract(&path, &out, &only).map_err(Error::new)
     }
 }
+
+register_module![; JsTerrariaHost];

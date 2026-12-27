@@ -38,9 +38,7 @@ spark-asset = { git = "https://github.com/game-gpt/SparkleEngine.git", branch = 
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 serde_json = "1"
-napi = { version = "2", default-features = false, features = ["napi4"] }
-napi-derive = "2"
-
+wae-napi = { git = "https://github.com/doki-land/wae-framework.git", rev = "ddaf2c9ab469e0c1c9b3089a90ab904579f0bc31" }
 [profile.release]
 opt-level = 3
 codegen-units = 1
