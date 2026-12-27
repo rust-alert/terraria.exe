@@ -102,6 +102,36 @@ pub struct PlrItemSlot {
 pub struct PlrLoadout {
     pub summary: PlrSummary,
     pub inventory: Vec<PlrItemSlot>,
+    pub hair_style: i32,
+    pub skin_variant: u8,
+    pub colors: PlrColors,
+    pub armor_net_ids: Vec<i32>,
+}
+
+/// 角色文件内 7 组 `RGB`（各 3 字节）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlrColors {
+    pub hair: [u8; 3],
+    pub skin: [u8; 3],
+    pub eye: [u8; 3],
+    pub shirt: [u8; 3],
+    pub undershirt: [u8; 3],
+    pub pants: [u8; 3],
+    pub shoe: [u8; 3],
+}
+
+impl Default for PlrColors {
+    fn default() -> Self {
+        Self {
+            hair: [151, 100, 69],
+            skin: [255, 125, 90],
+            eye: [105, 90, 75],
+            shirt: [175, 165, 140],
+            undershirt: [160, 180, 215],
+            pants: [255, 230, 175],
+            shoe: [160, 105, 60],
+        }
+    }
 }
 
 /// AES 密钥 / IV：`h3y_gUyZ` 的 UTF-16LE（16 字节）。
@@ -193,83 +223,8 @@ impl<'a> Rd<'a> {
     }
 }
 
-const ITEM_STRIDE: usize = 10;
-
-fn slot_ok(nid: i32, stack: i32, pref: u8, fav: u8) -> bool {
-    if nid == 0 && stack == 0 {
-        return fav <= 1;
-    }
-    nid > 0 && nid < 5500 && stack > 0 && stack <= 9999 && pref < 85 && fav <= 1
-}
-
-fn read_slot(plain: &[u8], at: usize) -> Option<PlrItemSlot> {
-    if at + ITEM_STRIDE > plain.len() {
-        return None;
-    }
-    let nid = i32::from_le_bytes(plain[at..at + 4].try_into().ok()?);
-    let stack = i32::from_le_bytes(plain[at + 4..at + 8].try_into().ok()?);
-    let pref = plain[at + 8];
-    let fav = plain[at + 9];
-    if !slot_ok(nid, stack, pref, fav) {
-        return None;
-    }
-    Some(PlrItemSlot {
-        net_id: nid,
-        stack,
-        prefix: pref,
-    })
-}
-
-/// 在生命四元组之后扫描最长合法物品槽串（主背包）。
-fn find_inventory(plain: &[u8], after_vitals: usize) -> Vec<PlrItemSlot> {
-    let mut best_off = after_vitals;
-    let mut best_n = 0usize;
-    let end = plain.len().saturating_sub(ITEM_STRIDE * 20);
-    for off in after_vitals..=end {
-        let mut n = 0usize;
-        let mut i = off;
-        while let Some(_) = read_slot(plain, i) {
-            n += 1;
-            i += ITEM_STRIDE;
-            if n >= 60 {
-                break;
-            }
-        }
-        if n > best_n {
-            best_n = n;
-            best_off = off;
-        }
-    }
-    let mut out = Vec::with_capacity(best_n);
-    let mut i = best_off;
-    for _ in 0..best_n {
-        if let Some(slot) = read_slot(plain, i) {
-            out.push(slot);
-        }
-        i += ITEM_STRIDE;
-    }
-    out
-}
-
-fn find_vitals(bytes: &[u8]) -> Option<(usize, i32, i32, i32, i32)> {
-    if bytes.len() < 16 {
-        return None;
-    }
-    let limit = bytes.len().min(64);
-    for off in 0..=limit.saturating_sub(16) {
-        let life = i32::from_le_bytes(bytes[off..off + 4].try_into().ok()?);
-        let max_life = i32::from_le_bytes(bytes[off + 4..off + 8].try_into().ok()?);
-        let mana = i32::from_le_bytes(bytes[off + 8..off + 12].try_into().ok()?);
-        let max_mana = i32::from_le_bytes(bytes[off + 12..off + 16].try_into().ok()?);
-        if (100..=600).contains(&max_life)
-            && (20..=400).contains(&max_mana)
-            && (1..=max_life).contains(&life)
-            && (0..=max_mana).contains(&mana)
-        {
-            return Some((off, life, max_life, mana, max_mana));
-        }
-    }
-    None
+fn read_rgb(r: &mut Rd<'_>) -> Result<[u8; 3], PlrError> {
+    Ok([r.u8()?, r.u8()?, r.u8()?])
 }
 
 /// 从已解密明文解析选角摘要。
@@ -277,7 +232,7 @@ pub fn read_plr_summary(plain: &[u8]) -> Result<PlrSummary, PlrError> {
     Ok(read_plr_loadout(plain)?.summary)
 }
 
-/// 从已解密明文解析摘要 + 主背包。
+/// 按原版 `Player.Deserialize` 的精确字段序列解析（不再靠数值启发式猜游标）。
 pub fn read_plr_loadout(plain: &[u8]) -> Result<PlrLoadout, PlrError> {
     let mut r = Rd::new(plain);
     let version = r.i32()?;
@@ -291,24 +246,113 @@ pub fn read_plr_loadout(plain: &[u8]) -> Result<PlrLoadout, PlrError> {
     let name = r.net_string()?;
     let difficulty = r.u8()?;
     let playtime_ticks = r.i64()?;
-    let _hair = r.i32()?;
-    let _hair_dye = r.u8()?;
-    let rest = &r.b[r.i..];
-    let (vitals_rel, life, max_life, mana, max_mana) =
-        find_vitals(rest).ok_or(PlrError::BadString)?;
-    let vitals_abs = r.i + vitals_rel;
-    let inventory = find_inventory(plain, vitals_abs + 16);
+    let hair_style = r.i32()?;
+    let hair_dye = r.u8()?;
+    if version >= 283 {
+        r.u8()?; // team
+    }
+    if version >= 124 {
+        r.u8()?; // hideVisibleAccessory lo
+        r.u8()?; // hideVisibleAccessory hi
+    }
+    if version >= 119 {
+        r.u8()?; // hideMisc
+    }
+    let skin_variant = if version >= 107 {
+        r.u8()?
+    } else if r.u8()? != 0 {
+        0
+    } else {
+        1
+    };
+    let life = r.i32()?;
+    let max_life = r.i32()?;
+    let mana = r.i32()?;
+    let max_mana = r.i32()?;
+    if version >= 125 {
+        r.u8()?; // extraAccessory
+    }
+    if version >= 229 {
+        r.u8()?; // unlockedBiomeTorches
+        r.u8()?; // usingBiomeTorches
+    }
+    if version >= 256 {
+        r.u8()?; // ateArtisanBread
+    }
+    if version >= 324 {
+        r.u8()?;
+    }
+    if version >= 260 {
+        for _ in 0..6 {
+            r.u8()?;
+        }
+    }
+    if version >= 182 {
+        r.u8()?; // downedDD2
+    }
+    if version >= 128 {
+        r.i32()?; // taxMoney
+    }
+    if version >= 254 {
+        r.i32()?; // deaths PVE
+        r.i32()?; // deaths PVP
+    }
+    let colors = PlrColors {
+        hair: read_rgb(&mut r)?,
+        skin: read_rgb(&mut r)?,
+        eye: read_rgb(&mut r)?,
+        shirt: read_rgb(&mut r)?,
+        undershirt: read_rgb(&mut r)?,
+        pants: read_rgb(&mut r)?,
+        shoe: read_rgb(&mut r)?,
+    };
+    let mut armor_net_ids = Vec::with_capacity(20);
+    for _ in 0..20 {
+        let net_id = r.i32()?;
+        r.u8()?; // prefix
+        if version >= 322 {
+            r.u8()?; // favorited
+        }
+        armor_net_ids.push(net_id);
+    }
+    for _ in 0..10 {
+        r.i32()?; // dye netID
+        r.u8()?; // dye prefix
+        if version >= 124 {
+            r.u8()?; // dye favorited
+        }
+    }
+    // 主背包固定 58 格，保留槽序（含空格）。
+    let mut inventory = Vec::with_capacity(58);
+    for _ in 0..58 {
+        let net_id = r.i32()?;
+        let stack = r.i32()?;
+        let prefix = r.u8()?;
+        if version >= 322 {
+            r.u8()?; // favorited
+        }
+        inventory.push(PlrItemSlot {
+            net_id,
+            stack: if net_id > 0 { stack.max(1) } else { 0 },
+            prefix,
+        });
+    }
+    let summary = PlrSummary {
+        name,
+        difficulty,
+        playtime_ticks,
+        life: life.max(0),
+        max_life: max_life.max(1),
+        mana: mana.max(0),
+        max_mana: max_mana.max(0),
+    };
     Ok(PlrLoadout {
-        summary: PlrSummary {
-            name,
-            difficulty,
-            playtime_ticks,
-            life,
-            max_life,
-            mana,
-            max_mana,
-        },
+        summary,
         inventory,
+        hair_style,
+        skin_variant,
+        colors,
+        armor_net_ids,
     })
 }
 

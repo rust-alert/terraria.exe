@@ -30,8 +30,8 @@ impl BlockId {
     pub const COPPER_ORE: Self = Self(7);
     /// 熔炉。`TileID.Furnaces` = 17。
     pub const FURNACE: Self = Self(17);
-    /// 粘土。`TileID.ClayBlock` = 9。
-    pub const CLAY: Self = Self(9);
+    /// 粘土。`TileID.ClayBlock` = 40（9 是 `TileID.Silver`）。
+    pub const CLAY: Self = Self(40);
     /// 关着的门。`TileID.ClosedDoor` = 10。
     pub const CLOSED_DOOR: Self = Self(10);
     /// 开着的门。`TileID.OpenDoor` = 11。
@@ -272,14 +272,8 @@ impl ItemId {
 
     /// `Item.netID` → 本重写已认识的物品。
     pub fn from_net_id(net_id: i32) -> Option<Self> {
-        if net_id <= 0 {
-            return None;
-        }
-        let id = Self(net_id as u32);
-        if Self::ALL.iter().any(|x| *x == id) {
-            return Some(id);
-        }
-        None
+        // `Item_*.xnb` 与存档 `netID` 同号；内容目录未登记的物品仍保留原编号。
+        (1..10_000).contains(&net_id).then(|| Self(net_id as u32))
     }
 
     /// 旧会话夹具物品号。`TR_DEV_SESSION_V3` 起存的是公开编号，不再走这里。

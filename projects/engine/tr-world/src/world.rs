@@ -1588,6 +1588,7 @@ fn hash2(seed: u64, width: i32, x: i32, y: i32) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tr_content::queries::NpcQueries;
 
     #[test]
     fn logical_tile_is_16_and_display_is_integer_2x() {

@@ -31,7 +31,7 @@ pub use fluid::FluidLevel;
 pub use housing::{HouseFail, HouseReport, HouseSlot, query_near, scan_from, try_register};
 pub use lightmap::{LightMap, LightSample};
 pub use plr::{
-    PlrError, PlrItemSlot, PlrLoadout, PlrSummary, decrypt_plr, load_plr_loadout, load_plr_summary,
+    PlrColors, PlrError, PlrItemSlot, PlrLoadout, PlrSummary, decrypt_plr, load_plr_loadout, load_plr_summary,
     read_plr_loadout, read_plr_summary,
 };
 pub use tile_frame::{

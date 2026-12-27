@@ -102,16 +102,6 @@ fn load_world_from_wld_bytes(
     let sx = world.spawn_tx;
     let sy = world.spawn_ty;
     world.rebuild_surface_columns(sx - LOAD_STAMP_PAD, sx + LOAD_STAMP_PAD);
-    crate::tile_frame::stamp_region(
-        &mut world,
-        sx - LOAD_STAMP_PAD,
-        sy - LOAD_STAMP_PAD,
-        sx + LOAD_STAMP_PAD,
-        sy + LOAD_STAMP_PAD,
-    );
-    for tx in (sx - LOAD_STAMP_PAD).max(0)..=(sx + LOAD_STAMP_PAD).min(world.width() - 1) {
-        crate::tree_frame::stamp_column(&mut world, tx);
-    }
 
     let mut chest_n = 0usize;
     if let Ok(chest_off) = header.chest_section_offset() {
@@ -130,7 +120,7 @@ fn load_world_from_wld_bytes(
                             if let Some(id) = ItemId::from_net_id(it.net_id) {
                                 let n = it.stack.max(0) as u32;
                                 if n > 0 {
- *map.entry(id).or_insert(0) += n;
+                                *map.entry(id).or_insert(0) += n;
                                 }
                             }
                         }
@@ -193,10 +183,7 @@ fn load_world_from_wld_bytes(
         if npc_off < bytes.len() {
             match read_town_npcs(&bytes[npc_off..], header.version) {
                 Ok(list) => {
-                    town_npcs = list
-                        .into_iter()
-                        .filter(|n| n.net_id == 22 || n.net_id == 17)
-                        .collect();
+                    town_npcs = list;
                 }
                 Err(e) => {
                     tracing::warn!(error = %e, "NPC 段解析失败，进档不带城镇 NPC");

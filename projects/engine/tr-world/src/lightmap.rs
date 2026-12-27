@@ -119,25 +119,33 @@ impl LightMap {
         let (sky_r, sky_g, sky_b) = sky_tint(dayness);
         let mut queue: VecDeque<(i32, i32)> = VecDeque::with_capacity(n / 2);
 
-        // 1) 天空柱：自上而下，遇挡光固体切断。
+        // 1) 天空柱：从世界 y=0 判断到视口顶是否直通天空。
+        // 直通列空气满亮度入队，首个挡光表土同样受光并把天光向侧下方传播；
+        // 地下只由 BFS 传光，不再按视口局部 y0 截断。
         for lx in 0..w {
             let tx = world.wrap_tx(bx0 + lx);
-            let mut sky = sky_amb;
+            let mut unbroken = true;
+            for y in 0..by0 {
+                if world.get(world.wrap_tx(tx), y).blocks_light() {
+                    unbroken = false;
+                    break;
+                }
+            }
+            if !unbroken {
+                continue;
+            }
             for ly in 0..h {
                 let ty = by0 + ly;
                 let id = world.get(tx, ty);
                 let i = map.idx(lx, ly);
                 if id.blocks_light() {
-                    let s = sky * 0.18;
+                    let s = sky_amb * 0.95;
                     let _ = map.bump_rgb(i, sky_r * s, sky_g * s, sky_b * s);
-                    sky = 0.0;
-                } else {
-                    let _ = map.bump_rgb(i, sky_r * sky, sky_g * sky, sky_b * sky);
-                    sky = (sky * 0.985).max(0.0);
-                    if sky > 0.02 {
-                        queue.push_back((lx, ly));
-                    }
+                    queue.push_back((lx, ly));
+                    break;
                 }
+                let _ = map.bump_rgb(i, sky_r * sky_amb, sky_g * sky_amb, sky_b * sky_amb);
+                queue.push_back((lx, ly));
             }
         }
 
@@ -158,22 +166,18 @@ impl LightMap {
             }
         }
 
-        // 3) BFS：RGB 同衰减传播。
-        const EMPTY_FALL: f32 = 0.085;
-        const SOLID_FALL: f32 = 0.38;
+        // 3) BFS：按乘性衰减逐格传播，避免两三格后线性归零。
+        const AIR_MUL: f32 = 0.91;
+        const SOLID_MUL: f32 = 0.82;
         while let Some((lx, ly)) = queue.pop_front() {
             let i = map.idx(lx, ly);
             let cr = map.r[i];
             let cg = map.g[i];
             let cb = map.b[i];
-            if cr.max(cg).max(cb) <= 0.03 {
+            if cr.max(cg).max(cb) <= 0.045 {
                 continue;
             }
-            let tx = world.wrap_tx(bx0 + lx);
-            let ty = by0 + ly;
-            let cur_block = world.get(tx, ty);
-            let from_solid = cur_block.blocks_light();
-
+            let mut m = AIR_MUL;
             for (dx, dy) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
                 let nlx = lx + dx;
                 let nly = ly + dy;
@@ -183,28 +187,24 @@ impl LightMap {
                 let ntx = world.wrap_tx(bx0 + nlx);
                 let nty = by0 + nly;
                 let nid = world.get(ntx, nty);
-                let to_solid = nid.blocks_light();
-                let mut fall = if to_solid { SOLID_FALL } else { EMPTY_FALL };
-                if from_solid {
-                    fall += 0.12;
-                }
+                m = if nid.blocks_light() { SOLID_MUL } else { AIR_MUL };
                 if matches!(nid, BlockId::LEAF | BlockId::WATER) {
-                    fall += 0.04;
+                    m -= 0.03;
                 }
                 let ni = map.idx(nlx, nly);
-                if map.bump_rgb(ni, cr - fall, cg - fall, cb - fall) {
+                if map.bump_rgb(ni, cr * m, cg * m, cb * m) {
                     queue.push_back((nlx, nly));
                 }
             }
         }
 
-        // 洞穴不再抬全局底光；极弱冷光只保留在几乎全黑时避免 UI 糊成一片。
+        // 洞穴保留极弱冷底光，让未插火把的岩壁轮廓可辨而不发黑死。
         for i in 0..n {
             let peak = map.r[i].max(map.g[i]).max(map.b[i]);
-            if peak < 0.01 {
-                map.r[i] = 0.008;
-                map.g[i] = 0.009;
-                map.b[i] = 0.012;
+            if peak < 0.035 {
+                map.r[i] = 0.034;
+                map.g[i] = 0.037;
+                map.b[i] = 0.048;
             }
         }
 
@@ -216,7 +216,7 @@ fn sky_tint(dayness: f32) -> (f32, f32, f32) {
     let t = dayness.clamp(0.0, 1.0);
     // 昼：略暖白；夜：冷蓝紫。
     let day = (1.0, 0.97, 0.92);
-    let night = (0.32, 0.40, 0.78);
+    let night = (0.48, 0.58, 0.95);
     (
         night.0 + (day.0 - night.0) * t,
         night.1 + (day.1 - night.1) * t,

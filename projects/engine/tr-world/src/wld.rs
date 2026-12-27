@@ -440,7 +440,7 @@ pub fn read_world_properties(
         zenith: r.bool()?,
         skyblock: r.bool()?,
     };
-    let creation_ticks = r.i64()?;
+    let creation_ticks = r.i64()? & 0x3FFF_FFFF_FFFF_FFFF;
     let _last_played = r.i64()?;
     let _moon = r.u8()?;
     let mut skip_i32 = |n: usize, r: &mut Rd<'_>| -> Result<(), WldError> {
@@ -758,9 +758,9 @@ pub struct WldChestItem {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WldChest {
     /// 格坐标 X（通常为箱子左上）。
-    pub x: i16,
+    pub x: i32,
     /// 格坐标 Y。
-    pub y: i16,
+    pub y: i32,
     /// 箱子名（可空）。
     pub name: String,
     /// 非空槽。
@@ -778,36 +778,53 @@ pub struct WldSign {
     pub y: i32,
 }
 
-/// 读取箱子段。失败时返回空（不拖垮进档）。
+/// 按原版 `LoadChests` 读取箱子段（`x/y: i32`、每箱 `slots: i32`、负 stack 置 1）。
 pub fn read_chests(bytes: &[u8], version: u32) -> Result<Vec<WldChest>, WldError> {
     if version < 269 {
         return Err(WldError::UnsupportedVersion(version));
     }
     let mut r = Rd::new(bytes);
     let count = r.i16()?;
-    if count < 0 {
+    if count < 0 || count > 8000 {
         return Err(WldError::BadSection);
     }
-    let max_items = r.i16()?;
-    if max_items <= 0 || max_items > 100 {
-        return Err(WldError::BadSection);
-    }
+    let legacy_slots: usize = if version < 294 {
+        let max_items = r.i16()?;
+        if max_items <= 0 || max_items > 40 {
+            return Err(WldError::BadSection);
+        }
+        max_items as usize
+    } else {
+        40
+    };
     let mut out = Vec::with_capacity(count as usize);
     for _ in 0..count {
-        let x = r.i16()?;
-        let y = r.i16()?;
-        let name = r.net_string().unwrap_or_default();
-        let mut items = Vec::new();
-        for _ in 0..max_items {
+        let x = r.i32()?;
+        let y = r.i32()?;
+        let name = r.net_string()?;
+        let slots: usize = if version >= 294 {
+            let s = r.i32()?;
+            if s < 0 || s > 100_000 {
+                return Err(WldError::BadSection);
+            }
+            s as usize
+        } else {
+            legacy_slots
+        };
+        let keep = slots.min(40);
+        let mut items = Vec::with_capacity(keep);
+        for slot_idx in 0..slots {
             let stack = r.i16()?;
-            if stack > 0 {
+            if stack != 0 {
                 let net_id = r.i32()?;
                 let prefix = r.u8()?;
-                items.push(WldChestItem {
-                    net_id,
-                    stack,
-                    prefix,
-                });
+                if slot_idx < keep {
+                    items.push(WldChestItem {
+                        net_id,
+                        stack: if stack > 0 { stack } else { 1 },
+                        prefix,
+                    });
+                }
             }
         }
         out.push(WldChest { x, y, name, items });
@@ -863,7 +880,7 @@ pub fn read_town_npcs(bytes: &[u8], version: u32) -> Result<Vec<WldTownNpc>, Wld
     }
     let mut r = Rd::new(bytes);
     let mut shimmered = Vec::new();
-    if version > 268 {
+    if version >= 268 {
         let n = r.i32()?;
         if n < 0 || n > 10_000 {
             return Err(WldError::BadSection);
@@ -885,7 +902,7 @@ pub fn read_town_npcs(bytes: &[u8], version: u32) -> Result<Vec<WldTownNpc>, Wld
         let homeless = r.bool()?;
         let home_x = r.i32()?;
         let home_y = r.i32()?;
-        if version >= 225 && r.bool()? {
+        if version >= 213 && (r.u8()? & 1) != 0 {
             let _variation = r.i32()?;
         }
         if version >= 315 {
@@ -913,12 +930,14 @@ pub fn read_town_npcs(bytes: &[u8], version: u32) -> Result<Vec<WldTownNpc>, Wld
 }
 
 /// 把安装 `time` / `dayTime` 映到玩法 `day_t`（`0..180` 循环）。
+/// `.wld` 的 `time` 映射到内部 `hours * 7.5` 相位：
+/// 白天 `time` 为 0..54000 对应 04:30..19:30，夜晚 0..32400 对应 19:30..04:30。
 pub fn day_t_from_wld(time: f64, day_time: bool) -> f32 {
-    let t = (time / 54_000.0).clamp(0.0, 1.0) as f32;
+    let t = time.max(0.0);
     if day_time {
-        t * 90.0
+        (33.75 + (t / 54000.0).clamp(0.0, 1.0) * 112.5) as f32
     } else {
-        90.0 + t * 90.0
+        ((146.25 + (t / 32400.0).clamp(0.0, 1.0) * 67.5) % 180.0) as f32
     }
 }
 
