@@ -7,8 +7,7 @@ use std::collections::HashMap;
 
 use crate::registry::{BlockDef, ContentRegistry, ItemDef, NpcDef, WallDef, install, is_installed};
 use crate::compiled::{TileSets, install_tile_sets, try_tile_sets};
-use tr_types::WeaponStats;
-use tr_types::{BlockId, ItemId, NpcId, WallId};
+use tr_types::{ArmorSlot, BlockId, ItemId, NpcId, WallId, WeaponStats};
 
 /// 一个内容包。vanilla 与 mod 都实现本 trait。
 pub trait ContentModule {
@@ -316,6 +315,8 @@ impl ContentRegistry {
                 heal: None,
                 mana: None,
                 mine_power: None,
+                armor_slot: None,
+                defense: 0,
                 weapon: None,
                 color: [0.5, 0.5, 0.5],
                 in_palette: true,
@@ -398,6 +399,13 @@ impl ItemRegistration<'_> {
 
     pub fn mine_power(mut self, power: u16) -> Self {
         self.def.mine_power = Some(power);
+        self
+    }
+
+    /// 登记原版护甲：穿戴部位与防御值。
+    pub fn armor(mut self, slot: ArmorSlot, defense: u16) -> Self {
+        self.def.armor_slot = Some(slot);
+        self.def.defense = defense;
         self
     }
 

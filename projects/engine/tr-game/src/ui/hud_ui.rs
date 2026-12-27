@@ -214,7 +214,7 @@ impl PlayingHudUi {
                     craft_focus: 0,
                     bag_items: &[],
                     chest_items: &[],
-                    armor: None,
+                    armor: &[],
                     accessory: None,
                 },
             ),

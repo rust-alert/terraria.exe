@@ -10,8 +10,7 @@ use std::sync::{Arc, OnceLock};
 
 use spark_types::{ErrorArg, ErrorArgs};
 
-use tr_types::WeaponStats;
-use tr_types::{BlockId, ItemId, NpcId, WallId};
+use tr_types::{ArmorSlot, BlockId, ItemId, NpcId, WallId, WeaponStats};
 
 static CONTENT: OnceLock<ContentRegistry> = OnceLock::new();
 
@@ -219,6 +218,10 @@ pub struct ItemDef {
     /// 原版 `Item.healMana`：饮用后回复的魔力。
     pub mana: Option<f32>,
     pub mine_power: Option<u16>,
+    /// 护甲部位；仅护甲件有值。
+    pub armor_slot: Option<ArmorSlot>,
+    /// 原版 `Item.defense`。
+    pub defense: u16,
     pub weapon: Option<WeaponStats>,
     pub color: [f32; 3],
     pub in_palette: bool,
@@ -403,6 +406,8 @@ impl ContentRegistry {
             heal: None,
             mana: None,
             mine_power: None,
+            armor_slot: None,
+            defense: 0,
             weapon: None,
             color: [0.5, 0.5, 0.5],
             in_palette: false,

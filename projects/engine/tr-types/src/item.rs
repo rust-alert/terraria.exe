@@ -5,6 +5,25 @@ use std::sync::Arc;
 use crate::content_path::ContentPath;
 use crate::locale_text::LocaleText;
 
+/// 护甲穿戴部位，对应原版 `Item.headSlot` / `bodySlot` / `legSlot`。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ArmorSlot {
+    Head,
+    Body,
+    Legs,
+}
+
+impl ArmorSlot {
+    /// 对应玩家护甲槽下标（`Player.armor[0..2]`）。
+    pub fn index(self) -> usize {
+        match self {
+            Self::Head => 0,
+            Self::Body => 1,
+            Self::Legs => 2,
+        }
+    }
+}
+
 /// 工具种类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ToolKind {

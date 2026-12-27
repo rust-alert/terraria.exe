@@ -236,8 +236,14 @@ impl ItemId {
     pub const COPPER_COIN: Self = Self(71);
     /// 魔镜。`ItemID.MagicMirror` = 50。
     pub const MAGIC_MIRROR: Self = Self(50);
+    /// 铜头盔。`ItemID.CopperHelmet` = 89，防御 1。
+    pub const COPPER_HELMET: Self = Self(89);
+    /// 铜链甲。`ItemID.CopperChainmail` = 80，防御 2。
+    pub const COPPER_CHAINMAIL: Self = Self(80);
+    /// 铜护胫。`ItemID.CopperGreaves` = 76，防御 1。
+    pub const COPPER_GREAVES: Self = Self(76);
 
-    pub const ALL: [Self; 39] = [
+    pub const ALL: [Self; 42] = [
         Self::DIRT,
         Self::STONE,
         Self::WOOD,
@@ -277,6 +283,9 @@ impl ItemId {
         Self::COPPER_AXE,
         Self::IRON_AXE,
         Self::IRON_ANVIL,
+        Self::COPPER_HELMET,
+        Self::COPPER_CHAINMAIL,
+        Self::COPPER_GREAVES,
     ];
 
     /// `Item.netID` → 本重写已认识的物品。

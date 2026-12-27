@@ -29,7 +29,7 @@ pub(crate) enum HudPointer {
     BagCraft(usize),
     /// 商人商店货架行 → `MERCHANT_OFFERS` 下标。
     ShopRow(usize),
-    ArmorSlot,
+    ArmorSlot(usize),
     AccessorySlot,
 }
 
@@ -58,7 +58,7 @@ pub(crate) const CRAFT_X: f32 = 76.0;
 pub(crate) const CRAFT_Y: f32 = 414.0;
 
 /// 原版 `(int)(origin + i * 56 * scale)`：格位坐标按整数截断。
-fn inv_axis(origin: f32, i: usize, scale: f32) -> f32 {
+pub(crate) fn inv_axis(origin: f32, i: usize, scale: f32) -> f32 {
     (origin + (i * 56) as f32 * scale) as i32 as f32
 }
 
@@ -92,11 +92,12 @@ pub(crate) fn container_slot_rect(index: usize, k: f32) -> Rect {
     Rect::new(x * k, y * k, s, s)
 }
 
-/// 护甲格（原版 `x = screenWidth - 64 - 28`，第一行 `y = 20`）。
-pub(crate) fn equip_armor_rect(screen_w: f32, k: f32) -> Rect {
+/// 护甲格（原版 `x = screenWidth - 64 - 28`，头/胸/腿 `y = (int)(20 + i*56*0.85)`）。
+pub(crate) fn equip_armor_rect(screen_w: f32, k: f32, slot: usize) -> Rect {
     let ui_w = screen_w / k.max(0.01);
     let s = INV_TEX * INV_SCALE * k;
-    Rect::new((ui_w - 92.0) * k, INV_ORIGIN * k, s, s)
+    let y = inv_axis(INV_ORIGIN, slot, INV_SCALE);
+    Rect::new((ui_w - 92.0) * k, y * k, s, s)
 }
 
 /// 饰品格（原版 `num40 = 3`：`(int)(20 + 3*56*0.85) + 4 = 166`）。
@@ -272,8 +273,10 @@ impl TerrariaState {
                         return HudPointer::BagSlot(i);
                     }
                 }
-                if equip_armor_rect(self.view.screen_w, k).contains(p) {
-                    return HudPointer::ArmorSlot;
+                for i in 0..3 {
+                    if equip_armor_rect(self.view.screen_w, k, i).contains(p) {
+                        return HudPointer::ArmorSlot(i);
+                    }
                 }
                 if equip_acc_rect(self.view.screen_w, k).contains(p) {
                     return HudPointer::AccessorySlot;
@@ -357,8 +360,13 @@ impl TerrariaState {
                     if let Some(p) = self.play.player.as_mut() {
                         let bag_id = p.inv.bag.get(i).and_then(|s| s.as_ref()).map(|s| s.id);
                         if self.play.cursor_stack.is_none() {
-                                                        if bag_id.is_some_and(|id| id.is_accessory()) {
-                                return (true, p.inv.equip_accessory(bag_id.unwrap()));
+                            if let Some(id) = bag_id {
+                                if id.armor_slot().is_some() {
+                                    return (true, p.inv.equip_armor(id));
+                                }
+                                if id.is_accessory() {
+                                    return (true, p.inv.equip_accessory(id));
+                                }
                             }
                         }
                     }
@@ -414,13 +422,15 @@ impl TerrariaState {
                 };
                 (true, msg)
             }
-            HudPointer::ArmorSlot => {
-                if left {
+            HudPointer::ArmorSlot(slot) => {
+                if left && slot < 3 {
                     if let Some(p) = self.play.player.as_mut() {
-                        if let Some(stack) = p.inv.armor.take() {
+                        if let Some(stack) = p.inv.armor[slot].take() {
                             let left = p.inv.add(stack.id, stack.count);
                             if left > 0 {
-                                p.inv.armor = Some(crate::player::ItemStack::new(stack.id, left));
+                                p.inv.armor[slot] =
+                                    Some(crate::player::ItemStack::new(stack.id, left));
+                                return (true, Some("背包已满，无法卸下护甲".into()));
                             }
                             return (true, Some("已卸下护甲".into()));
                         }
@@ -643,15 +653,20 @@ mod tests {
         assert!(last.y + last.h <= 258.0 + 224.0 * CONTAINER_SCALE + 0.01);
     }
 
-    /// 原版装备列：`screenWidth - 64 - 28`，护甲 `y = 20`，饰品 `(int)(20+3*56*0.85)+4 = 166`。
+    /// 原版装备列：`screenWidth - 64 - 28`，护甲三槽 `y = (int)(20 + i*56*0.85)` = 20/67/115，
+/// 饰品 `(int)(20+3*56*0.85)+4 = 166`。
     #[test]
     fn equip_column_matches_vanilla_coordinates() {
-        let armor = equip_armor_rect(1920.0, 1.0);
-        assert_eq!((armor.x, armor.y), (1828.0, 20.0));
+        let ys = [0, 1, 2].map(|i| equip_armor_rect(1920.0, 1.0, i).y);
+        assert_eq!(ys, [20.0, 67.0, 115.0]);
+        for i in 0..3 {
+            let armor = equip_armor_rect(1920.0, 1.0, i);
+            assert_eq!(armor.x, 1828.0);
+        }
         let acc = equip_acc_rect(1920.0, 1.0);
         assert_eq!((acc.x, acc.y), (1828.0, 166.0));
         // dpi 2.0：UI 坐标乘 2。
-        let armor2 = equip_armor_rect(3840.0, 2.0);
+        let armor2 = equip_armor_rect(3840.0, 2.0, 0);
         assert_eq!((armor2.x, armor2.y), (3656.0, 40.0));
     }
 

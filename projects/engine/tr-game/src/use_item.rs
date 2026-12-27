@@ -107,8 +107,13 @@ pub fn primary_use(
     let is_ranged = wpn
         .map(|w| matches!(w.kind, WeaponKind::Ranged | WeaponKind::Magic))
         .unwrap_or(false);
+    // 原版短剑 `noMelee = true`，伤害全部来自突刺投射物（Projectile 938..=945）。
+    let is_thrust = wpn.is_some_and(|w| {
+        w.kind == WeaponKind::Melee
+            && w.projectile.is_some_and(weapon::is_shortsword_projectile)
+    });
 
-    if is_ranged {
+    if is_ranged || is_thrust {
         if !held || !player.can_swing() {
             return None;
         }

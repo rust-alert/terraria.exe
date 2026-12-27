@@ -89,7 +89,7 @@ fn terraria_update(world: &mut World) {
             craft_focus: b.craft_focus,
                 bag_items: &b.bag_items,
                 chest_items: &b.chest_items,
-                armor: b.armor,
+                armor: &b.armor,
                 accessory: b.accessory,
             });
             let shop_snap = shop_owned.as_ref().map(|s| crate::ui::ShopPanelSnap {
@@ -203,7 +203,7 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
                     .hotbar
                     .iter()
                     .chain(p.inv.bag.iter())
-                    .chain(std::iter::once(&p.inv.armor))
+                    .chain(p.inv.armor.iter())
                     .chain(std::iter::once(&p.inv.accessory))
                     .flatten()
                     .map(|s| s.id.0)
@@ -292,7 +292,7 @@ struct BagOwned {
     craft_focus: usize,
     bag_items: Vec<Option<crate::ui::ItemIconSnap>>,
     chest_items: Vec<Option<crate::ui::ItemIconSnap>>,
-    armor: Option<crate::ui::ItemIconSnap>,
+    armor: Vec<Option<crate::ui::ItemIconSnap>>,
     accessory: Option<crate::ui::ItemIconSnap>,
 }
 
@@ -354,8 +354,9 @@ fn playing_bag_owned(state: &TerrariaState, _sw: f32, _sh: f32) -> Option<BagOwn
     let armor = player
         .inv
         .armor
-        .as_ref()
-        .map(|s| crate::ui::ItemIconSnap::from_stack(atlas, s));
+        .iter()
+        .map(|slot| slot.as_ref().map(|s| crate::ui::ItemIconSnap::from_stack(atlas, s)))
+        .collect();
     let accessory = player
         .inv
         .accessory

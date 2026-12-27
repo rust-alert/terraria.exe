@@ -1681,12 +1681,36 @@ mod tests {
         assert_eq!(copper_pick.damage, 4.0);
         assert_eq!(copper_pick.interval, 15.0 / 60.0);
         assert_eq!(copper_pick.knockback, 2.0);
+        let copper_sword = ItemId::COPPER_SWORD.weapon().unwrap();
+        assert_eq!(copper_sword.damage, 5.0);
+        assert_eq!(copper_sword.interval, 13.0 / 60.0);
+        assert_eq!(copper_sword.reach_or_speed, 2.1);
+        assert_eq!(copper_sword.projectile, Some(938));
+        let iron_sword = ItemId::IRON_SWORD.weapon().unwrap();
+        assert_eq!(iron_sword.damage, 8.0);
+        assert_eq!(iron_sword.projectile, Some(940));
         let wood_bow = ItemId::WOOD_BOW.weapon().unwrap();
         assert_eq!(wood_bow.damage, 4.0);
         assert_eq!(wood_bow.interval, 30.0 / 60.0);
         assert_eq!(wood_bow.knockback, 2.0);
         assert_eq!(wood_bow.ammo, Some(ItemId::WOOD_ARROW));
         assert_eq!(ItemId::CLOUD_BOTTLE.label(), "云朵瓶");
+        assert_eq!(
+            ItemId::COPPER_HELMET.armor_slot(),
+            Some(tr_types::ArmorSlot::Head)
+        );
+        assert_eq!(
+            ItemId::COPPER_CHAINMAIL.armor_slot(),
+            Some(tr_types::ArmorSlot::Body)
+        );
+        assert_eq!(
+            ItemId::COPPER_GREAVES.armor_slot(),
+            Some(tr_types::ArmorSlot::Legs)
+        );
+        assert_eq!(ItemId::COPPER_HELMET.defense_value(), 1);
+        assert_eq!(ItemId::COPPER_CHAINMAIL.defense_value(), 2);
+        assert_eq!(ItemId::COPPER_GREAVES.defense_value(), 1);
+        assert_eq!(ItemId::COPPER_CHAINMAIL.label(), "铜链甲");
         let reg = tr_content::try_content().expect("内容注册表已安装");
         let recipe = |key: &str| {
             reg.recipes()
@@ -1708,6 +1732,18 @@ mod tests {
             pick.inputs,
             vec![(ItemId::COPPER_BAR, 8), (ItemId::WOOD, 4)]
         );
+        let helmet = recipe("terraria:copper_helmet");
+        assert_eq!(helmet.output, ItemId::COPPER_HELMET);
+        assert_eq!(helmet.inputs, vec![(ItemId::COPPER_BAR, 12)]);
+        assert_eq!(helmet.station, tr_content::RecipeStation::Anvil);
+        let chainmail = recipe("terraria:copper_chainmail");
+        assert_eq!(chainmail.output, ItemId::COPPER_CHAINMAIL);
+        assert_eq!(chainmail.inputs, vec![(ItemId::COPPER_BAR, 20)]);
+        assert_eq!(chainmail.station, tr_content::RecipeStation::Anvil);
+        let greaves = recipe("terraria:copper_greaves");
+        assert_eq!(greaves.output, ItemId::COPPER_GREAVES);
+        assert_eq!(greaves.inputs, vec![(ItemId::COPPER_BAR, 16)]);
+        assert_eq!(greaves.station, tr_content::RecipeStation::Anvil);
         assert!(reg.recipes().iter().all(|r| r.key != "terraria:cloud_bottle"
             && r.key != "terraria:grapple"
             && r.key != "terraria:bed"

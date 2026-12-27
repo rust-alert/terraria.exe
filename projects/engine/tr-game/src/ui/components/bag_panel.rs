@@ -12,7 +12,7 @@ use spark_widget::{
 use crate::palette::HUD_TEXT_MAIN;
 use crate::render::hud::{
     CONTAINER_SCALE, CRAFT_X, CRAFT_Y, INV_SCALE, LAYOUT_INV_ROWS, container_slot_pos_ui,
-    craft_adj_middle, craft_row_layout, inv_slot_pos_ui,
+    craft_adj_middle, craft_row_layout, inv_axis, inv_slot_pos_ui,
 };
 use crate::ui::item_icon::{ITEMSTACK_FONT, ItemIconSnap};
 
@@ -51,7 +51,8 @@ pub struct BagPanelSnap<'a> {
     pub craft_focus: usize,
     pub bag_items: &'a [Option<ItemIconSnap>],
     pub chest_items: &'a [Option<ItemIconSnap>],
-    pub armor: Option<ItemIconSnap>,
+    /// 护甲三槽（头 / 胸 / 腿），对应原版 `Player.armor[0..2]`。
+    pub armor: &'a [Option<ItemIconSnap>],
     pub accessory: Option<ItemIconSnap>,
 }
 
@@ -63,7 +64,7 @@ pub struct BagPanel {
     craft_slots: [InvSlotChrome; CRAFT_ROW_CAP],
     bag_slots: [InvSlotChrome; BAG_SLOT_CAP],
     chest_slots: [InvSlotChrome; CHEST_SLOT_CAP],
-    armor_slot: InvSlotChrome,
+    armor_slots: [InvSlotChrome; 3],
     acc_slot: InvSlotChrome,
 }
 
@@ -90,9 +91,10 @@ impl BagPanel {
         for i in 0..CHEST_SLOT_CAP {
             root = root.child(InvSlotChrome::build(format!("chest-slot-{i}")));
         }
-        root = root
-            .child(InvSlotChrome::build("armor-slot"))
-            .child(InvSlotChrome::build("acc-slot"));
+        for i in 0..3 {
+            root = root.child(InvSlotChrome::build(format!("armor-slot-{i}")));
+        }
+        root = root.child(InvSlotChrome::build("acc-slot"));
 
         root
     }
@@ -117,7 +119,12 @@ impl BagPanel {
                 .expect("chest slot");
             InvSlotChrome::bind(tree, id).expect("bind chest slot")
         });
-        let armor_id = tree.child_by_key(root, "armor-slot")?;
+        let armor_slots = std::array::from_fn(|i| {
+            let id = tree
+                .child_by_key(root, &format!("armor-slot-{i}"))
+                .expect("armor slot");
+            InvSlotChrome::bind(tree, id).expect("bind armor slot")
+        });
         let acc_id = tree.child_by_key(root, "acc-slot")?;
         Some(Self {
             root,
@@ -126,7 +133,7 @@ impl BagPanel {
             craft_slots,
             bag_slots,
             chest_slots,
-            armor_slot: InvSlotChrome::bind(tree, armor_id)?,
+            armor_slots,
             acc_slot: InvSlotChrome::bind(tree, acc_id)?,
         })
     }
@@ -222,18 +229,22 @@ impl BagPanel {
             }
         }
 
-        // 装备列：原版 `screenWidth - 64 - 28`（= ui_w - 92），护甲 y=20，饰品 y=166，`Inventory_Back13`。
-        self.armor_slot.sync(
-            tree,
-            ui_w - EQUIP_X_INSET,
-            EQUIP_ARMOR_Y,
-            INV_SCALE,
-            k,
-            true,
-            snap.armor.as_ref(),
-            SlotLook::Equip,
-            None,
-        );
+        // 装备列：原版 `screenWidth - 64 - 28`（= ui_w - 92），护甲三槽 y=(int)(20+i*56*0.85)，
+        // 饰品 y=166，`Inventory_Back13`。
+        for i in 0..3 {
+            let y = inv_axis(EQUIP_ARMOR_Y, i, INV_SCALE);
+            self.armor_slots[i].sync(
+                tree,
+                ui_w - EQUIP_X_INSET,
+                y,
+                INV_SCALE,
+                k,
+                true,
+                snap.armor.get(i).and_then(|s| s.as_ref()),
+                SlotLook::Equip,
+                None,
+            );
+        }
         self.acc_slot.sync(
             tree,
             ui_w - EQUIP_X_INSET,

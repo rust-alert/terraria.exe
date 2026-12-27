@@ -112,11 +112,12 @@ impl Player {
         if self.iframes > 0.0 || hit.amount <= 0.0 {
             return;
         }
-        let typed = resolve_damage(hit, self.resist());
-        let mitigated = typed * (1.0 - self.defense());
-        if mitigated <= 0.0 {
+        let treated = resolve_damage(hit, self.resist());
+        if treated <= 0.0 {
             return;
         }
+        // 原版 `Main.CalculateDamagePlayersTake` Classic：`Damage - Defense * 0.5`，最低 1。
+        let mitigated = (treated - self.defense() * 0.5).max(1.0);
         self.hp = (self.hp - mitigated).max(0.0);
         self.iframes = 0.7;
         if self.hp <= 0.0 {
@@ -128,9 +129,9 @@ impl Player {
         ResistProfile::neutral()
     }
 
-    /// 尚未登记原版护甲防御值，不做额外减伤。
+    /// 已穿戴护甲的防御合计（原版 `Player.statDefense` 装备部分）。
     pub fn defense(&self) -> f32 {
-        0.0
+        self.inv.armor_defense()
     }
 
     pub fn try_spend_mana(&mut self, cost: f32) -> bool {
@@ -940,5 +941,45 @@ mod tests {
         assert_eq!(p.mp, 60.0);
         assert_eq!(p.inv.get(ItemId::LESSER_MANA_POTION), 0);
         assert_eq!(p.potion_cd, 60.0);
+    }
+
+    #[test]
+    fn copper_armor_uses_three_slots_and_vanilla_defense_formula() {
+        tr_content::register_play_content();
+        let mut p = Player::new(0.0, 0.0);
+        p.inv.add(ItemId::COPPER_HELMET, 1);
+        p.inv.add(ItemId::COPPER_CHAINMAIL, 1);
+        p.inv.add(ItemId::COPPER_GREAVES, 1);
+        assert!(p.inv.equip_armor(ItemId::COPPER_HELMET).unwrap().contains("铜头盔"));
+        assert!(p.inv.equip_armor(ItemId::COPPER_CHAINMAIL).unwrap().contains("铜链甲"));
+        assert!(p.inv.equip_armor(ItemId::COPPER_GREAVES).unwrap().contains("铜护胫"));
+        assert_eq!(p.inv.armor[0].as_ref().map(|s| s.id), Some(ItemId::COPPER_HELMET));
+        assert_eq!(p.inv.armor[1].as_ref().map(|s| s.id), Some(ItemId::COPPER_CHAINMAIL));
+        assert_eq!(p.inv.armor[2].as_ref().map(|s| s.id), Some(ItemId::COPPER_GREAVES));
+        assert_eq!(p.defense(), 4.0);
+
+        // 原版 Classic：10 - 4*0.5 = 8。
+        p.hp = 100.0;
+        p.iframes = 0.0;
+        p.hurt(10.0);
+        assert_eq!(p.hp, 92.0);
+        // 最低伤害 1：2 - 4*0.5 截到 1。
+        p.hp = 100.0;
+        p.iframes = 0.0;
+        p.hurt(2.0);
+        assert_eq!(p.hp, 99.0);
+
+        // 存档往返：三槽独立保存；旧单件格式按部位落槽。
+        let saved = p.inv.encode_armor();
+        let mut inv = crate::player::Inventory::default();
+        inv.load_armor(&saved);
+        assert_eq!(inv.armor[0].as_ref().map(|s| s.id), Some(ItemId::COPPER_HELMET));
+        assert_eq!(inv.armor[1].as_ref().map(|s| s.id), Some(ItemId::COPPER_CHAINMAIL));
+        assert_eq!(inv.armor[2].as_ref().map(|s| s.id), Some(ItemId::COPPER_GREAVES));
+        let mut legacy = crate::player::Inventory::default();
+        legacy.load_armor("80:1");
+        assert_eq!(legacy.armor[0], None);
+        assert_eq!(legacy.armor[1].as_ref().map(|s| s.id), Some(ItemId::COPPER_CHAINMAIL));
+        assert_eq!(legacy.armor[2], None);
     }
 }

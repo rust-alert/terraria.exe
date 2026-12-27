@@ -321,6 +321,10 @@ pub trait ItemQueries: Copy {
     fn mine_power(self) -> Option<u16>;
     fn melee_damage(self) -> Option<u16>;
     fn is_tool(self) -> bool;
+    /// 护甲部位；非护甲返回 `None`。
+    fn armor_slot(self) -> Option<tr_types::ArmorSlot>;
+    /// 原版 `Item.defense`；非护甲为 0。
+    fn defense_value(self) -> u16;
     fn weapon(self) -> Option<WeaponStats>;
     fn is_weapon(self) -> bool;
     fn label(self) -> String;
@@ -423,6 +427,19 @@ impl ItemQueries for ItemId {
         try_content()
             .and_then(|c| c.item(self))
             .is_some_and(|d| d.mine_power.is_some() || d.weapon.is_some())
+    }
+
+    fn armor_slot(self) -> Option<tr_types::ArmorSlot> {
+        try_content()
+            .and_then(|c| c.item(self))
+            .and_then(|d| d.armor_slot)
+    }
+
+    fn defense_value(self) -> u16 {
+        try_content()
+            .and_then(|c| c.item(self))
+            .map(|d| d.defense)
+            .unwrap_or(0)
     }
 
     fn weapon(self) -> Option<WeaponStats> {

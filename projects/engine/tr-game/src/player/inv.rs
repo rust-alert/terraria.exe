@@ -3,7 +3,7 @@
 
 use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
 
-use tr_types::ItemId;
+use tr_types::{ArmorSlot, ItemId};
 
 /// 快捷栏固定格数。
 pub const HOTBAR_LEN: usize = 10;
@@ -28,7 +28,8 @@ impl ItemStack {
 pub struct Inventory {
     pub hotbar: [Option<ItemStack>; HOTBAR_LEN],
     pub hotbar_sel: usize,
-    pub armor: Option<ItemStack>,
+    /// 原版 `Player.armor[0..2]`：头 / 胸 / 腿三槽。
+    pub armor: [Option<ItemStack>; 3],
     /// 饰品槽（当前单格）。
     pub accessory: Option<ItemStack>,
     pub bag: Vec<Option<ItemStack>>,
@@ -39,7 +40,7 @@ impl Default for Inventory {
         let mut inv = Self {
             hotbar: std::array::from_fn(|_| None),
             hotbar_sel: 0,
-            armor: None,
+            armor: std::array::from_fn(|_| None),
             accessory: None,
             bag: Vec::new(),
         };
@@ -97,7 +98,7 @@ impl Inventory {
                 }
             }
         }
-        if let Some(a) = &self.armor {
+        for a in self.armor.iter().flatten() {
             if a.id == id {
                 n = n.saturating_add(a.count);
             }
@@ -221,14 +222,17 @@ impl Inventory {
         // 先背包后快捷栏，护甲最后（一般不从护甲扣材料）。
         n = Self::take_from_slots(&mut self.bag, id, n);
         n = Self::take_from_slots(&mut self.hotbar, id, n);
-        if n > 0 {
-            if let Some(a) = &mut self.armor {
+        for slot in self.armor.iter_mut() {
+            if n == 0 {
+                break;
+            }
+            if let Some(a) = slot {
                 if a.id == id {
                     let use_n = n.min(a.count);
                     a.count -= use_n;
                     n -= use_n;
                     if a.count == 0 {
-                        self.armor = None;
+                        *slot = None;
                     }
                 }
             }
@@ -290,34 +294,66 @@ impl Inventory {
 
     pub fn clear(&mut self) {
         self.hotbar = std::array::from_fn(|_| None);
-        self.armor = None;
+        self.armor = std::array::from_fn(|_| None);
         self.accessory = None;
         self.bag.clear();
         self.sync_bag_len();
     }
 
-    /// 穿上护甲（从总数中扣 1 件放到护甲槽）。
+    /// 按原版 `headSlot` / `bodySlot` / `legSlot` 把护甲穿到对应槽；同部位旧件回背包。
     pub fn equip_armor(&mut self, id: ItemId) -> Option<String> {
-        if self.get(id) == 0 {
-            return Some("没有该护甲".into());
+        let Some(slot) = id.armor_slot() else {
+            return Some("不是护甲".into());
+        };
+        let idx = slot.index();
+        let carried = self
+            .hotbar
+            .iter()
+            .chain(self.bag.iter())
+            .flatten()
+            .filter(|s| s.id == id)
+            .map(|s| s.count)
+            .sum::<u32>();
+        if carried == 0 {
+            return Some(format!("没有{}", id.label()));
         }
-        if let Some(old) = self.armor.take() {
+        // 仅从快捷栏/背包扣除新护甲，不从装备槽里“左手倒右手”。
+        let mut need = 1u32;
+        need = Self::take_from_slots(&mut self.bag, id, need);
+        need = Self::take_from_slots(&mut self.hotbar, id, need);
+        if need > 0 {
+            return Some(format!("没有{}", id.label()));
+        }
+        if let Some(old) = self.armor[idx].take() {
             let left = self.add(old.id, old.count);
             if left > 0 {
-                // 装不下旧甲则穿回
-                self.armor = Some(old);
+                // 装不下旧甲则复原。
+                let _ = self.add(id, 1);
+                self.armor[idx] = Some(old);
                 return Some("背包已满，无法替换护甲".into());
             }
         }
-        if !self.try_take(id, 1) {
-            return Some("没有该护甲".into());
-        }
-        self.armor = Some(ItemStack::new(id, 1));
+        self.armor[idx] = Some(ItemStack::new(id, 1));
         Some(format!("已装备 {}", id.label()))
     }
 
+    /// 当前身上是否有任意护甲件。
     pub fn has_armor(&self) -> bool {
-        self.armor.is_some()
+        self.armor.iter().any(Option::is_some)
+    }
+
+    /// 已穿戴护甲的总防御（原版 `Player.statDefense` 的装备部分）。
+    pub fn armor_defense(&self) -> f32 {
+        self.armor
+            .iter()
+            .flatten()
+            .map(|s| s.id.defense_value() as f32)
+            .sum()
+    }
+
+    /// 三槽护套对应的原版槽位；供 UI 定位槽位。
+    pub fn armor_slot_index(slot: ArmorSlot) -> usize {
+        slot.index()
     }
 
     /// 装备饰品到饰品槽。
@@ -367,8 +403,8 @@ impl Inventory {
  *map.entry(s.id.0).or_insert(0u32) += s.count;
             }
         }
-        if let Some(a) = &self.armor {
- *map.entry(a.id.0).or_insert(0u32) += a.count;
+        for a in self.armor.iter().flatten() {
+            *map.entry(a.id.0).or_insert(0u32) += a.count;
         }
         if let Some(a) = &self.accessory {
  *map.entry(a.id.0).or_insert(0u32) += a.count;
@@ -407,11 +443,16 @@ impl Inventory {
             .join(",")
     }
 
+    /// 存档：头/胸/腿三槽，`-` 表空槽。
     pub fn encode_armor(&self) -> String {
-        match &self.armor {
-            None => String::new(),
-            Some(s) => format!("{}:{}", s.id.0, s.count),
-        }
+        self.armor
+            .iter()
+            .map(|s| match s {
+                None => "-".into(),
+                Some(s) => format!("{}:{}", s.id.0, s.count),
+            })
+            .collect::<Vec<_>>()
+            .join(",")
     }
 
     pub fn encode_accessory(&self) -> String {
@@ -432,7 +473,7 @@ impl Inventory {
         for slot in self.bag.iter_mut().flatten() {
             map(slot);
         }
-        if let Some(s) = self.armor.as_mut() {
+        for s in self.armor.iter_mut().flatten() {
             map(s);
         }
         if let Some(s) = self.accessory.as_mut() {
@@ -458,12 +499,27 @@ impl Inventory {
         self.sync_bag_len();
     }
 
+    /// 读取护甲槽：新格式为头/胸/腿三格；旧单件格式按物品部位自动落槽。
     pub fn load_armor(&mut self, raw: &str) {
-        self.armor = if raw.is_empty() {
-            None
-        } else {
-            parse_stack(raw)
-        };
+        self.armor = std::array::from_fn(|_| None);
+        if raw.is_empty() {
+            return;
+        }
+        let parts: Vec<&str> = raw.split(',').collect();
+        if parts.len() >= 3 {
+            for (i, part) in parts.iter().take(3).enumerate() {
+                self.armor[i] = parse_stack(part);
+            }
+            return;
+        }
+        if let Some(old) = parse_stack(parts[0]) {
+            let idx = old
+                .id
+                .armor_slot()
+                .map(ArmorSlot::index)
+                .unwrap_or(old.id.0 as usize % 3);
+            self.armor[idx] = Some(old);
+        }
     }
 
     pub fn load_accessory(&mut self, raw: &str) {

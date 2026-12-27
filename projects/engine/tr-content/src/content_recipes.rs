@@ -69,6 +69,28 @@ impl ContentModule for BootstrapRecipes {
             .station(RecipeStation::Anvil)
             .ingredient(ItemId::COPPER_BAR, 5)
             .register()?;
+        // 铜护甲：铁砧（Recipe.cs 铜头盔 12 / 铜链甲 20 / 铜护胫 16 铜锭）。
+        registry
+            .recipe(ItemId::COPPER_HELMET, 1)
+            .key("terraria:copper_helmet")
+            .label("铜头盔 ×1")
+            .station(RecipeStation::Anvil)
+            .ingredient(ItemId::COPPER_BAR, 12)
+            .register()?;
+        registry
+            .recipe(ItemId::COPPER_CHAINMAIL, 1)
+            .key("terraria:copper_chainmail")
+            .label("铜链甲 ×1")
+            .station(RecipeStation::Anvil)
+            .ingredient(ItemId::COPPER_BAR, 20)
+            .register()?;
+        registry
+            .recipe(ItemId::COPPER_GREAVES, 1)
+            .key("terraria:copper_greaves")
+            .label("铜护胫 ×1")
+            .station(RecipeStation::Anvil)
+            .ingredient(ItemId::COPPER_BAR, 16)
+            .register()?;
         // 铁工具：铁砧（Recipe.cs 1/10/7/6）。
         registry
             .recipe(ItemId::IRON_PICK, 1)

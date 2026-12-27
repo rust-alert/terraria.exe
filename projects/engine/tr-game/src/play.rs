@@ -227,6 +227,7 @@ impl TerrariaState {
             );
             if let Some(msg) = crate::weapon::update_projectiles(
                 world,
+                player,
                 &mut self.play.projectiles,
                 &mut self.play.enemies,
                 &mut self.play.damage_fx,

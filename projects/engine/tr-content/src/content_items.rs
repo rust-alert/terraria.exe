@@ -1,6 +1,6 @@
 //! 当前会用物品的登记。数值身份与ItemID 对齐，贴图文件号即该编号。
 
-use tr_types::{BlockId, DamageType, ItemId, WallId, WeaponKind, WeaponStats};
+use tr_types::{ArmorSlot, BlockId, DamageType, ItemId, WallId, WeaponKind, WeaponStats};
 
 use crate::module::ContentModule;
 use crate::registry::ContentRegistry;
@@ -134,7 +134,7 @@ impl ContentModule for BootstrapItems {
             .color([0.85, 0.75, 0.4])
             .register()?;
         // 原版新角色初始武器：`Item.cs` case 3507：damage=5、useTime=useAnimation=13、
-        // knockBack=4、shoot=938。这里只登记可战斗的短剑参数；原版 938 的突刺投射物由挥动表现另行接入。
+        // knockBack=4、shoot=938、shootSpeed 继承自 SetDefaults1(6)=2.1，noMelee=true。
         registry
             .item_entry(ItemId::COPPER_SWORD.0)
             .key("terraria:copper_shortsword")
@@ -145,11 +145,11 @@ impl ContentModule for BootstrapItems {
                 damage: 5.0,
                 dtype: DamageType::Kinetic,
                 interval: 13.0 / 60.0,
-                reach_or_speed: 1.5,
+                reach_or_speed: 2.1,
                 knockback: 4.0,
                 mana_cost: 0.0,
                 ammo: None,
-                projectile: None,
+                projectile: Some(938),
             })
             .color([0.85, 0.55, 0.28])
             .register()?;
@@ -213,8 +213,8 @@ impl ContentModule for BootstrapItems {
             })
             .color([0.68, 0.58, 0.48])
             .register()?;
-        // 原版 `Item.cs` case 6：damage=8、useTime=12、knockBack=4、shoot=940；
-        // 与铜短剑一样，原版突刺投射物表现尚未接入。
+        // 原版 `Item.cs` case 6：damage=8、useTime=12、knockBack=4、shoot=940、shootSpeed=2.1、
+        // noMelee=true（伤害来自 Projectile 940 突刺）。
         registry
             .item_entry(ItemId::IRON_SWORD.0)
             .key("terraria:iron_shortsword")
@@ -225,11 +225,11 @@ impl ContentModule for BootstrapItems {
                 damage: 8.0,
                 dtype: DamageType::Kinetic,
                 interval: 12.0 / 60.0,
-                reach_or_speed: 1.5,
+                reach_or_speed: 2.1,
                 knockback: 4.0,
                 mana_cost: 0.0,
                 ammo: None,
-                projectile: None,
+                projectile: Some(940),
             })
             .color([0.68, 0.58, 0.48])
             .register()?;
@@ -457,7 +457,32 @@ impl ContentModule for BootstrapItems {
             })
             .color([0.85, 0.55, 0.28])
             .register()?;
-                                        Ok(())
+        // 原版铜护甲三件套：`Item.cs case 89/80/76`，防御 1/2/1。
+        registry
+            .item_entry(ItemId::COPPER_HELMET.0)
+            .key("terraria:copper_helmet")
+            .name("铜头盔")
+            .item_file(89)
+            .armor(ArmorSlot::Head, 1)
+            .color([0.85, 0.55, 0.28])
+            .register()?;
+        registry
+            .item_entry(ItemId::COPPER_CHAINMAIL.0)
+            .key("terraria:copper_chainmail")
+            .name("铜链甲")
+            .item_file(80)
+            .armor(ArmorSlot::Body, 2)
+            .color([0.85, 0.55, 0.28])
+            .register()?;
+        registry
+            .item_entry(ItemId::COPPER_GREAVES.0)
+            .key("terraria:copper_greaves")
+            .name("铜护胫")
+            .item_file(76)
+            .armor(ArmorSlot::Legs, 1)
+            .color([0.85, 0.55, 0.28])
+            .register()?;
+        Ok(())
     }
 }
 

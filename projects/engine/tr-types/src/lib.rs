@@ -18,7 +18,8 @@ pub use content_path::{ContentPath, ContentPathError};
 pub use damage::{DamageHit, DamageType, ResistProfile, resolve_damage};
 pub use ids::{BlockId, ItemId, NpcId, TerrariaError, WallId};
 pub use item::{
-    TerrariaConsumableItem, TerrariaItem, TerrariaPlaceableItem, TerrariaToolItem, ToolKind,
+    ArmorSlot, TerrariaConsumableItem, TerrariaItem, TerrariaPlaceableItem, TerrariaToolItem,
+    ToolKind,
 };
 pub use locale_text::{LocaleSymbol, LocaleText};
 pub use overlay::{BlockFieldOverride, ItemFieldOverride, merge_block, merge_placeable_item};
