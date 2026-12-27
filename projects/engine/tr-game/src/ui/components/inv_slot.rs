@@ -34,6 +34,9 @@ pub enum SlotLook {
     Shop,
     /// context 8–12：护甲/饰品格 `Inventory_Back13`，底色乘 loadout 0 颜色。
     Equip,
+    /// context 22：制作配方格 `Inventory_Back4`；原版 `CraftingUI.DrawRecipesList` 把
+    /// `Main.inventoryBack` 临时改为灰度 `(α, α, α, α)`（边缘淡出时 α 变小）。
+    Craft { alpha: u8 },
 }
 
 impl SlotLook {
@@ -44,6 +47,7 @@ impl SlotLook {
             SlotLook::Chest => FancyTex::InvBack5,
             SlotLook::Shop => FancyTex::InvBack6,
             SlotLook::Equip => FancyTex::InvBack13,
+            SlotLook::Craft { .. } => FancyTex::InvBack4,
         }
     }
 
@@ -58,6 +62,10 @@ impl SlotLook {
                     LOADOUT_ARMOR_RGB.2 / 255.0 * m,
                     m,
                 )
+            }
+            SlotLook::Craft { alpha } => {
+                let g = alpha as f32 / 255.0;
+                Color::rgba(g, g, g, g)
             }
             _ => INVENTORY_BACK,
         }
@@ -201,6 +209,10 @@ mod tests {
         assert_eq!(SlotLook::Chest.face_tex(), FancyTex::InvBack5);
         assert_eq!(SlotLook::Shop.face_tex(), FancyTex::InvBack6);
         assert_eq!(SlotLook::Equip.face_tex(), FancyTex::InvBack13);
+        assert_eq!(SlotLook::Craft { alpha: 220 }.face_tex(), FancyTex::InvBack4);
+        let craft = SlotLook::Craft { alpha: 220 }.face_tint();
+        assert!((craft.r - 220.0 / 255.0).abs() < 1e-5);
+        assert!((craft.a - 220.0 / 255.0).abs() < 1e-5);
         assert_eq!(
             SlotLook::Inventory { hotbar_row: false, selected: false }.face_tint(),
             INVENTORY_BACK

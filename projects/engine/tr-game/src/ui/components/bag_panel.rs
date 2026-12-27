@@ -9,10 +9,10 @@ use spark_widget::{
     set_absolute_offset, set_font_size, set_foreground, set_text, set_visible,
 };
 
-use crate::palette::{HUD_TEXT_DIM, HUD_TEXT_MAIN};
+use crate::palette::HUD_TEXT_MAIN;
 use crate::render::hud::{
-    CONTAINER_SCALE, INV_SCALE, LAYOUT_INV_ROWS, house_query_rect, inv_slot_pos_ui,
-    container_slot_pos_ui, CRAFT_X, CRAFT_Y,
+    CONTAINER_SCALE, CRAFT_X, CRAFT_Y, INV_SCALE, LAYOUT_INV_ROWS, container_slot_pos_ui,
+    craft_adj_middle, craft_row_layout, house_query_rect, inv_slot_pos_ui,
 };
 use crate::ui::item_icon::{ITEMSTACK_FONT, ItemIconSnap};
 
@@ -20,7 +20,8 @@ use super::inv_slot::{InvSlotChrome, SlotDigit, SlotLook};
 
 pub const BAG_SLOT_CAP: usize = 50;
 pub const CHEST_SLOT_CAP: usize = 40;
-pub const CRAFT_ROW_CAP: usize = 14;
+/// 原版 `Recipe.maxRecipes` 足够大，可见行数受 `middleY` 限制；1080 高约 13 行，留 21 槽上限。
+pub const CRAFT_ROW_CAP: usize = 21;
 
 /// 原版护甲列相对屏幕右缘的偏移（`screenWidth - 64 - 28`）。
 const EQUIP_X_INSET: f32 = 92.0;
@@ -44,8 +45,10 @@ pub struct BagPanelSnap<'a> {
     /// 热栏 10 格（原版背包界面第 0 行）。
     pub hotbar_items: &'a [Option<ItemIconSnap>],
     pub hotbar_sel: usize,
-    /// `(可制作, 行文案)`，长度 ≤ `CRAFT_ROW_CAP`。
-    pub craft_rows: &'a [(bool, String)],
+    /// 原版 `availableRecipe` 配方产物图标（顺序即可见配方顺序）。
+    pub craft_items: &'a [Option<ItemIconSnap>],
+    /// 原版 `Main.focusRecipe`（居中显示的配方下标）。
+    pub craft_focus: usize,
     pub bag_items: &'a [Option<ItemIconSnap>],
     pub chest_items: &'a [Option<ItemIconSnap>],
     pub armor: Option<ItemIconSnap>,
@@ -57,7 +60,8 @@ pub struct BagPanel {
     root: WidgetId,
     title: WidgetId,
     house_label: WidgetId,
-    craft_labels: [WidgetId; CRAFT_ROW_CAP],
+    craft_title: WidgetId,
+    craft_slots: [InvSlotChrome; CRAFT_ROW_CAP],
     bag_slots: [InvSlotChrome; BAG_SLOT_CAP],
     chest_slots: [InvSlotChrome; CHEST_SLOT_CAP],
     armor_slot: InvSlotChrome,
@@ -76,10 +80,11 @@ impl BagPanel {
             })
             .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 1280.0, 720.0))
             .child(section_label("title", "物品栏", Color::rgba(1.0, 1.0, 1.0, 1.0), 16.0))
-            .child(section_label("house-label", "住房查询", HUD_TEXT_MAIN, 12.0));
+            .child(section_label("house-label", "房屋询问", HUD_TEXT_MAIN, 12.0))
+            .child(section_label("craft-title", "制作", HUD_TEXT_MAIN, 12.0));
 
         for i in 0..CRAFT_ROW_CAP {
-            root = root.child(section_label(format!("craft-lb-{i}"), "", HUD_TEXT_MAIN, 12.0));
+            root = root.child(InvSlotChrome::build(format!("craft-slot-{i}")));
         }
         for i in 0..BAG_SLOT_CAP {
             root = root.child(InvSlotChrome::build(format!("bag-slot-{i}")));
@@ -96,9 +101,11 @@ impl BagPanel {
 
     pub fn bind(tree: &WidgetTree, hud_root: WidgetId) -> Option<Self> {
         let root = tree.child_by_key(hud_root, Self::KEY)?;
-        let craft_labels = std::array::from_fn(|i| {
-            tree.child_by_key(root, &format!("craft-lb-{i}"))
-                .expect("craft label")
+        let craft_slots = std::array::from_fn(|i| {
+            let id = tree
+                .child_by_key(root, &format!("craft-slot-{i}"))
+                .expect("craft slot");
+            InvSlotChrome::bind(tree, id).expect("bind craft slot")
         });
         let bag_slots = std::array::from_fn(|i| {
             let id = tree
@@ -118,7 +125,8 @@ impl BagPanel {
             root,
             title: tree.child_by_key(root, "title")?,
             house_label: tree.child_by_key(root, "house-label")?,
-            craft_labels,
+            craft_title: tree.child_by_key(root, "craft-title")?,
+            craft_slots,
             bag_slots,
             chest_slots,
             armor_slot: InvSlotChrome::bind(tree, armor_id)?,
@@ -241,28 +249,51 @@ impl BagPanel {
             None,
         );
 
-        // 制作列表：原版 `CraftingUI.DrawRecipesList` 从 (76, 414) 向下，纯文字行、无彩色行底。
+        // 制作列表：原版 `CraftingUI.DrawRecipesList` 标题 `Lang.inter[25]` 在 `(76, 414 + adjY)`，
+        // 配方格 context 22（`Inventory_Back4`）围绕 `focusRecipe` 每行 65 px 排布。
+        let (adj_y, _middle_y) = craft_adj_middle(ui_h);
+        let craft_n = snap.craft_items.len().min(CRAFT_ROW_CAP);
+        let focus = snap.craft_focus.min(craft_n.saturating_sub(1));
+        if craft_n > 0 {
+            set_visible(tree, self.craft_title, true);
+            set_absolute_offset(tree, self.craft_title, CRAFT_X * k, (CRAFT_Y + adj_y) * k);
+            set_font_size(tree, self.craft_title, Some(ITEMSTACK_FONT * 0.85 * k));
+            set_foreground(tree, self.craft_title, Some(HUD_TEXT_MAIN));
+            set_text(tree, self.craft_title, "制作");
+        } else {
+            set_visible(tree, self.craft_title, false);
+        }
         for i in 0..CRAFT_ROW_CAP {
-            let y = CRAFT_Y + i as f32 * 24.0;
-            let in_screen = y + 20.0 <= ui_h;
-            if let Some((can, text)) = snap.craft_rows.get(i).filter(|_| in_screen) {
-                set_visible(tree, self.craft_labels[i], true);
-                set_absolute_offset(tree, self.craft_labels[i], CRAFT_X * k, y * k);
-                set_font_size(tree, self.craft_labels[i], Some(ITEMSTACK_FONT * 0.85 * k));
-                set_foreground(
-                    tree,
-                    self.craft_labels[i],
-                    Some(if *can { HUD_TEXT_MAIN } else { HUD_TEXT_DIM }),
-                );
-                set_text(tree, self.craft_labels[i], text.as_str());
+            let laid = if i < craft_n {
+                craft_row_layout(i, focus, ui_h)
             } else {
-                set_visible(tree, self.craft_labels[i], false);
+                None
+            };
+            match laid {
+                Some(l) => {
+                    let item = snap.craft_items.get(i).and_then(|s| s.as_ref());
+                    self.craft_slots[i].sync(
+                        tree,
+                        l.x,
+                        l.y,
+                        l.scale,
+                        k,
+                        true,
+                        item,
+                        SlotLook::Craft { alpha: l.alpha },
+                        None,
+                    );
+                }
+                None => self.craft_slots[i].sync(
+                    tree, 0.0, 0.0, 1.0, k, false, None,
+                    SlotLook::Craft { alpha: 220 }, None,
+                ),
             }
         }
 
         // 住房查询（本重写交互入口）：无底色纯文字，放在装备列下方，不占用原版槽位。
         let hq = house_query_rect(snap.screen_w, snap.screen_h, k);
-        place_label(tree, self.house_label, hq.x + 4.0, hq.y + 4.0, true, Some("住房查询"));
+        place_label(tree, self.house_label, hq.x + 4.0, hq.y + 4.0, true, Some("房屋询问"));
     }
 }
 

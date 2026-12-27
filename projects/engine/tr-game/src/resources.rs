@@ -112,6 +112,8 @@ pub struct PlayBoard {
     pub survived_night: bool,
     pub night_warned: bool,
     pub craft_open: bool,
+    /// 原版 `Main.focusRecipe`：制作列表居中配方在 `availableRecipe` 中的下标。
+    pub craft_focus: usize,
     pub bag_open: bool,
     pub shop_open: bool,
     pub map_open: bool,
@@ -137,6 +139,7 @@ impl Default for PlayBoard {
             survived_night: false,
             night_warned: false,
             craft_open: false,
+            craft_focus: 0,
             bag_open: false,
             shop_open: false,
             map_open: false,

@@ -86,7 +86,8 @@ fn terraria_update(world: &mut World) {
                 chest_filled: b.chest_filled,
                 hotbar_items: &hotbar_items,
                 hotbar_sel,
-                craft_rows: &b.craft_rows,
+                craft_items: &b.craft_items,
+            craft_focus: b.craft_focus,
                 bag_items: &b.bag_items,
                 chest_items: &b.chest_items,
                 armor: b.armor,
@@ -284,7 +285,9 @@ struct BagOwned {
     bag_n: usize,
     chest_open: bool,
     chest_filled: usize,
-    craft_rows: Vec<(bool, String)>,
+    /// 可见配方产物的图标（原版 `availableRecipe` 顺序）。
+    craft_items: Vec<Option<crate::ui::ItemIconSnap>>,
+    craft_focus: usize,
     bag_items: Vec<Option<crate::ui::ItemIconSnap>>,
     chest_items: Vec<Option<crate::ui::ItemIconSnap>>,
     armor: Option<crate::ui::ItemIconSnap>,
@@ -321,28 +324,14 @@ fn playing_bag_owned(state: &TerrariaState, _sw: f32, _sh: f32) -> Option<BagOwn
         .map(|m| m.values().filter(|n| **n > 0).count())
         .unwrap_or(0);
     let station = player.craft_station_now(world);
-    let recipes_vis = crate::craft::recipes()
+    let vis = crate::craft::visible_indices(station);
+    let craft_focus = state.play.craft_focus.min(vis.len().saturating_sub(1));
+    let craft_items: Vec<_> = vis
         .iter()
-        .enumerate()
-        .filter(|(_, r)| match r.station {
-            crate::craft::CraftStation::Hand => true,
-            crate::craft::CraftStation::Workbench => {
-                matches!(station, crate::craft::CraftStation::Workbench)
-            }
-            crate::craft::CraftStation::Furnace => {
-                matches!(station, crate::craft::CraftStation::Furnace)
-            }
-        })
-        .take(crate::ui::CRAFT_ROW_CAP)
-        .map(|(_, recipe)| {
-            let can = player.inv.can_pay(&recipe.inputs);
-            let need: String = recipe
-                .inputs
-                .iter()
-                .map(|(id, n)| format!("{}×{}", id.label(), n))
-                .collect::<Vec<_>>()
-                .join("+");
-            (can, format!("{} ←{}", recipe.label, need))
+        .map(|&ri| {
+            crate::craft::recipes().get(ri).map(|recipe| {
+                crate::ui::ItemIconSnap::from_entry(atlas, recipe.output, recipe.output_count)
+            })
         })
         .collect();
 
@@ -375,7 +364,8 @@ fn playing_bag_owned(state: &TerrariaState, _sw: f32, _sh: f32) -> Option<BagOwn
         bag_n,
         chest_open,
         chest_filled,
-        craft_rows: recipes_vis,
+        craft_items,
+        craft_focus,
         bag_items,
         chest_items,
         armor,

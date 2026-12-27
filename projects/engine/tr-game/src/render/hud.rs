@@ -115,25 +115,70 @@ pub(crate) fn house_query_rect(screen_w: f32, _screen_h: f32, k: f32) -> Rect {
     Rect::new((ui_w - 210.0) * k, 226.0 * k, 160.0 * k, 24.0 * k)
 }
 
-/// 制作列表行物理矩形（原版列表起点 `(76, 414)` 下方的纯文本行）。
-pub(crate) fn craft_row_rect(screen_h: f32, row: usize, k: f32) -> Rect {
-    let ui_h = screen_h / k.max(0.01);
-    let y = CRAFT_Y + row as f32 * 24.0;
-    let visible = y + 22.0 <= ui_h;
-    Rect::new(CRAFT_X * k, y * k, 300.0 * k, if visible { 22.0 * k } else { 0.0 })
+/// 原版 `CraftingUI.DrawRecipesList` 的 `adjY` 与 `middleY`（均由屏幕 UI 高度决定）。
+pub(crate) fn craft_adj_middle(ui_h: f32) -> (f32, f32) {
+    let mut adj_y = ((ui_h - 600.0) / 2.0) as i32 as f32;
+    let mut middle_y = (ui_h / 600.0 * 250.0) as i32 as f32;
+    if ui_h < 700.0 {
+        adj_y = ((ui_h - 508.0) / 2.0) as i32 as f32;
+        middle_y = (ui_h / 600.0 * 200.0) as i32 as f32;
+    } else if ui_h < 850.0 {
+        middle_y = (ui_h / 600.0 * 225.0) as i32 as f32;
+    }
+    (adj_y, middle_y)
 }
 
-/// 背包界面整体命中区域（用于吞掉空处点击，不挖世界）。
+/// 原版制作配方格布局：`availableRecipeY = (i - focus) * 65`，
+/// `scale = clamp(100 / (|dy| + 100), 0.75, 1)`，`x = (int)(46 - 26*scale)`，
+/// `y = (int)(410 + dy*scale - 30*scale + adjY)`，边缘 100 px 内按 `GetItemSlotColors` 淡出。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct CraftRowLayout {
+    pub x: f32,
+    pub y: f32,
+    pub scale: f32,
+    pub alpha: u8,
+}
+
+pub(crate) fn craft_row_layout(i: usize, focus: usize, ui_h: f32) -> Option<CraftRowLayout> {
+    let (adj_y, middle_y) = craft_adj_middle(ui_h);
+    let dy = (i as f32 - focus as f32) * 65.0;
+    if dy.abs() > middle_y {
+        return None;
+    }
+    let scale = (100.0 / (dy.abs() + 100.0)).clamp(0.75, 1.0);
+    let x = (46.0 - 26.0 * scale) as i32 as f32;
+    let y = (410.0 + dy * scale - 30.0 * scale + adj_y) as i32 as f32;
+    let alpha_before = if dy.abs() > middle_y - 100.0 {
+        150.0 * (100.0 - (dy.abs() - (middle_y - 100.0))) * 0.01
+    } else {
+        220.0 + 50.0
+    };
+    let alpha = (alpha_before - 50.0).clamp(0.0, 255.0) as u8;
+    Some(CraftRowLayout { x, y, scale, alpha })
+}
+
+/// 制作配方格的物理像素矩形；不在 `middleY` 范围内时返回 `None`。
+pub(crate) fn craft_row_rect(i: usize, focus: usize, screen_h: f32, k: f32) -> Option<Rect> {
+    let kk = k.max(0.01);
+    let l = craft_row_layout(i, focus, screen_h / kk)?;
+    let s = INV_TEX * l.scale * kk;
+    Some(Rect::new(l.x * kk, l.y * kk, s, s))
+}
+
+/// 背包界面整体命中区域（网格 + 容器 + 装备列；制作列表行单独命中）。
 pub(crate) fn inv_bounds_rect(screen_w: f32, screen_h: f32, k: f32) -> Rect {
     let ui_w = screen_w / k.max(0.01);
-    let ui_h = screen_h / k.max(0.01);
+    let _ = screen_h;
     let grid_r = (INV_ORIGIN, INV_ORIGIN, 560.0 * INV_SCALE, 280.0 * INV_SCALE);
     let equip_r = (ui_w - 210.0, 0.0, 210.0, 400.0);
-    let craft_bottom = (CRAFT_Y + 14.0 * 24.0).min(ui_h);
-    let left = grid_r.0.min(CONTAINER_X).min(CRAFT_X).min(equip_r.0);
+    let left = grid_r.0.min(CONTAINER_X).min(equip_r.0);
     let top = grid_r.1.min(equip_r.1);
-    let right = (grid_r.0 + grid_r.2).max(CONTAINER_X + 560.0 * CONTAINER_SCALE).max(CRAFT_X + 300.0).max(equip_r.0 + equip_r.2);
-    let bottom = (grid_r.1 + grid_r.3).max(CONTAINER_Y + 224.0 * CONTAINER_SCALE).max(craft_bottom).max(equip_r.1 + equip_r.3);
+    let right = (grid_r.0 + grid_r.2)
+        .max(CONTAINER_X + 560.0 * CONTAINER_SCALE)
+        .max(equip_r.0 + equip_r.2);
+    let bottom = (grid_r.1 + grid_r.3)
+        .max(CONTAINER_Y + 224.0 * CONTAINER_SCALE)
+        .max(equip_r.1 + equip_r.3);
     Rect::new(left * k, top * k, (right - left) * k, (bottom - top) * k)
 }
 
@@ -165,18 +210,6 @@ pub(crate) fn minimap_chip_rect() -> Rect {
     Rect::new(16.0, 16.0, 150.0, 64.0)
 }
 
-fn visible_recipe_indices(station: CraftStation) -> Vec<usize> {
-    recipes()
-        .iter()
-        .enumerate()
-        .filter(|(_, r)| match r.station {
-            CraftStation::Hand => true,
-            CraftStation::Workbench => matches!(station, CraftStation::Workbench),
-            CraftStation::Furnace => matches!(station, CraftStation::Furnace),
-        })
-        .map(|(i, _)| i)
-        .collect()
-}
 
 pub(crate) fn map_panel_rect(screen_w: f32, screen_h: f32) -> Rect {
     let w = (screen_w * 0.62).clamp(420.0, 720.0);
@@ -278,12 +311,6 @@ impl TerrariaState {
                 if house_query_rect(self.view.screen_w, self.view.screen_h, k).contains(p) {
                     return HudPointer::HouseQuery;
                 }
-                let recipes_vis = visible_recipe_indices(self.station_now());
-                for (row, &ri) in recipes_vis.iter().enumerate().take(14) {
-                    if craft_row_rect(self.view.screen_h, row, k).contains(p) {
-                        return HudPointer::BagCraft(ri);
-                    }
-                }
                 if chest {
                     let entries_n = self.play.world
                         .as_ref()
@@ -302,6 +329,13 @@ impl TerrariaState {
                     }
                 }
                 return HudPointer::Chrome;
+            }
+            let vis = crate::craft::visible_indices(self.station_now());
+            let focus = self.play.craft_focus.min(vis.len().saturating_sub(1));
+            for (row, &ri) in vis.iter().enumerate() {
+                if craft_row_rect(row, focus, self.view.screen_h, k).is_some_and(|r| r.contains(p)) {
+                    return HudPointer::BagCraft(ri);
+                }
             }
         }
         if self.play.map_open && map_panel_rect(self.view.screen_w, self.view.screen_h).contains(p) {
@@ -380,7 +414,13 @@ impl TerrariaState {
                 (true, None)
             }
             HudPointer::BagCraft(i) => {
-                let msg = if left {
+                // 原版 `HoverOverCraftingItemButton`：点未聚焦配方只把 `focusRecipe` 移到该行；
+                // 点当前聚焦配方才真正制作。
+                let vis = crate::craft::visible_indices(self.station_now());
+                let focus = vis.iter().position(|&r| r == i).unwrap_or(0);
+                let was_focused = self.play.craft_focus.min(vis.len().saturating_sub(1)) == focus;
+                self.play.craft_focus = focus;
+                let msg = if left && was_focused {
                     if let (Some(player), Some(world)) = (self.play.player.as_mut(), self.play.world.as_mut())
                     {
                         let out = player.try_craft(world, i);
@@ -797,18 +837,41 @@ mod tests {
         assert_eq!((armor2.x, armor2.y), (3656.0, 40.0));
     }
 
-    /// 原版制作列表起点 `(76, 414 + adjY)`；本重写以纯文本行承载，超出屏幕的行不可命中。
+    /// 原版 `CraftingUI.DrawRecipesList`：600 高时 `adjY=0, middleY=250`；rows 步进 65，
+/// `scale=clamp(100/(|dy|+100), 0.75, 1)`，`x=(int)(46-26*scale)`，
+/// `y=(int)(410+dy*scale-30*scale+adjY)`，`|dy| > middleY` 不画。
     #[test]
-    fn craft_rows_start_at_vanilla_recipe_origin() {
-        let r0 = craft_row_rect(1080.0, 0, 1.0);
-        assert_eq!((r0.x, r0.y), (76.0, 414.0));
-        assert!(r0.h > 0.0);
-        let r1 = craft_row_rect(1080.0, 1, 1.0);
-        assert_eq!(r1.y, 438.0);
-        // 1080 - 414 = 666 → 27 行可放，但只取 14 行；小屏 1280×720 时 414+14*24=750 超出，
-        // 超出屏幕的行高度为 0 不参与命中。
-        let outside = craft_row_rect(720.0, 13, 1.0);
-        assert_eq!(outside.h, 0.0);
+    fn craft_rows_match_vanilla_recipes_list() {
+        assert_eq!(craft_adj_middle(600.0), (46.0, 200.0));
+        assert_eq!(craft_adj_middle(720.0), (60.0, 270.0));
+        assert_eq!(craft_adj_middle(1080.0), (240.0, 450.0));
+
+        // 600 高（<700 分支：adjY=46, middleY=200）、focus=0：
+        // 第 0 行 scale 1 → 槽左上 (20, 410-30+46=426)，底色 α=220。
+        let l0 = craft_row_layout(0, 0, 600.0).unwrap();
+        assert_eq!((l0.x, l0.y, l0.scale, l0.alpha), (20.0, 426.0, 1.0, 220));
+        // 第 1 行 dy=65 → scale=0.75，x=(int)(46-19.5)=26，y=(int)(410+48.75-22.5+46)=482。
+        let l1 = craft_row_layout(1, 0, 600.0).unwrap();
+        assert_eq!((l1.x, l1.y, l1.scale, l1.alpha), (26.0, 482.0, 0.75, 220));
+        // 第 3 行 dy=195 ≤ 200 进入 100 px 淡出区，α 衰减到 0；第 4 行 dy=260 > 200 不画。
+        let l3 = craft_row_layout(3, 0, 600.0).unwrap();
+        assert_eq!(l3.alpha, 0);
+        assert!(craft_row_layout(4, 0, 600.0).is_none());
+
+        // 720 高（700..850 分支：adjY=60, middleY=270）：列表整体下移；末行 α=0。
+        let l0_720 = craft_row_layout(0, 0, 720.0).unwrap();
+        assert_eq!((l0_720.x, l0_720.y), (20.0, 440.0));
+        let l4_720 = craft_row_layout(4, 0, 720.0).unwrap();
+        assert_eq!(l4_720.alpha, 0);
+
+        // 聚焦第 2 条时它移到列表中央（dy=0），其他行按 (i-focus)*65 排布。
+        let centered = craft_row_layout(2, 2, 600.0).unwrap();
+        assert_eq!((centered.x, centered.y, centered.scale), (20.0, 426.0, 1.0));
+        let r = craft_row_rect(2, 2, 600.0, 1.0).unwrap();
+        assert_eq!((r.x, r.y, r.w, r.h), (20.0, 426.0, 52.0, 52.0));
+        // 2 倍 dpi 下物理矩形乘 k（UI 高度仍为 600，故 adjY/middleY 不变）。
+        let r2 = craft_row_rect(2, 2, 1200.0, 2.0).unwrap();
+        assert_eq!((r2.x, r2.y, r2.w, r2.h), (40.0, 852.0, 104.0, 104.0));
     }
 
     /// 背包界面命中区必须覆盖 10×5 网格但不吞掉屏幕右下大片世界。

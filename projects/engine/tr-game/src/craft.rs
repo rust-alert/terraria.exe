@@ -12,3 +12,17 @@ pub fn recipes() -> &'static [RecipeDef] {
         None => &[],
     }
 }
+
+/// 当前制作站可用的配方在 [`recipes()`] 中的下标（原版 `Main.availableRecipe`）。
+pub fn visible_indices(station: CraftStation) -> Vec<usize> {
+    recipes()
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| match r.station {
+            CraftStation::Hand => true,
+            CraftStation::Workbench => matches!(station, CraftStation::Workbench),
+            CraftStation::Furnace => matches!(station, CraftStation::Furnace),
+        })
+        .map(|(i, _)| i)
+        .collect()
+}

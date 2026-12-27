@@ -34,6 +34,8 @@ pub enum FancyTex {
     InvBack,
     /// `Inventory_Back2.xnb`：商店/银行格（context 4/32）。
     InvBack2,
+    /// `Inventory_Back4.xnb`：制作配方格（context 22）。
+    InvBack4,
     /// `Inventory_Back5.xnb`：木箱格（context 3）。
     InvBack5,
     /// `Inventory_Back6.xnb`：商店货架格（context 15）。
@@ -47,7 +49,7 @@ pub enum FancyTex {
 }
 
 impl FancyTex {
-    pub const ALL: [FancyTex; 19] = [
+    pub const ALL: [FancyTex; 20] = [
         FancyTex::HeartLeft,
         FancyTex::HeartMiddle,
         FancyTex::HeartRight,
@@ -62,6 +64,7 @@ impl FancyTex {
         FancyTex::StarFill,
         FancyTex::InvBack,
         FancyTex::InvBack2,
+        FancyTex::InvBack4,
         FancyTex::InvBack5,
         FancyTex::InvBack6,
         FancyTex::InvBack9,
@@ -85,6 +88,7 @@ impl FancyTex {
             FancyTex::StarFill => (22.0, 24.0),
             FancyTex::InvBack
             | FancyTex::InvBack2
+            | FancyTex::InvBack4
             | FancyTex::InvBack5
             | FancyTex::InvBack6
             | FancyTex::InvBack9
@@ -109,6 +113,7 @@ impl FancyTex {
             FancyTex::StarFill => "UI/PlayerResourceSets/FancyClassic/Star_Fill.xnb",
             FancyTex::InvBack => "Inventory_Back.xnb",
             FancyTex::InvBack2 => "Inventory_Back2.xnb",
+            FancyTex::InvBack4 => "Inventory_Back4.xnb",
             FancyTex::InvBack5 => "Inventory_Back5.xnb",
             FancyTex::InvBack6 => "Inventory_Back6.xnb",
             FancyTex::InvBack9 => "Inventory_Back9.xnb",
@@ -296,6 +301,7 @@ mod tests {
             match kind {
                 InvBack
                 | InvBack2
+                | InvBack4
                 | InvBack5
                 | InvBack6
                 | InvBack9
@@ -313,6 +319,7 @@ mod tests {
         }
         assert_eq!(InvBack.rel_path(), "Inventory_Back.xnb");
         assert_eq!(InvBack2.rel_path(), "Inventory_Back2.xnb");
+        assert_eq!(InvBack4.rel_path(), "Inventory_Back4.xnb");
         assert_eq!(InvBack5.rel_path(), "Inventory_Back5.xnb");
         assert_eq!(InvBack6.rel_path(), "Inventory_Back6.xnb");
         assert_eq!(InvBack9.rel_path(), "Inventory_Back9.xnb");
@@ -326,6 +333,7 @@ mod tests {
     fn sizes_match_xnb_dimensions() {
         assert_eq!(FancyTex::InvBack.size(), (52.0, 52.0));
         assert_eq!(FancyTex::InvBack2.size(), (52.0, 52.0));
+        assert_eq!(FancyTex::InvBack4.size(), (52.0, 52.0));
         assert_eq!(FancyTex::InvBack5.size(), (52.0, 52.0));
         assert_eq!(FancyTex::InvBack6.size(), (52.0, 52.0));
         assert_eq!(FancyTex::InvBack9.size(), (52.0, 52.0));
