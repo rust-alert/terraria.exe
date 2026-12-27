@@ -16,8 +16,8 @@ use crate::shop::MERCHANT_OFFERS;
 use crate::ui::components::inv_slot::{InvSlotChrome, SlotLook};
 use crate::ui::item_icon::ITEMSTACK_FONT;
 
-/// 货架行数上限（与 `MERCHANT_OFFERS` 对齐）。
-pub const SHOP_ROW_CAP: usize = 8;
+/// 货架行数上限（与 10×4 商店槽对齐）。
+pub const SHOP_ROW_CAP: usize = 40;
 /// 货架槽位上限（10×4 容器格）。
 const SHOP_SLOT_CAP: usize = 40;
 

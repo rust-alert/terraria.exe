@@ -258,6 +258,16 @@ impl ItemId {
     pub const SLIME_STAFF: Self = Self(1309);
     /// 毛绒 Spiffo。`ItemID.SpiffoPlush` = 5332。
     pub const SPIFFO_PLUSH: Self = Self(5332);
+    /// 猪猪存钱罐。`ItemID.PiggyBank` = 87。
+    pub const PIGGY_BANK: Self = Self(87);
+    /// 挖矿头盔。`ItemID.MiningHelmet` = 88，防御 2。
+    pub const MINING_HELMET: Self = Self(88);
+    /// 虫网。`ItemID.BugNet` = 1991。
+    pub const BUG_NET: Self = Self(1991);
+    /// 手里剑。`ItemID.Shuriken` = 42。
+    pub const SHURIKEN: Self = Self(42);
+    /// 镰刀。`ItemID.Sickle` = 1786。
+    pub const SICKLE: Self = Self(1786);
     /// 魔镜。`ItemID.MagicMirror` = 50。
     pub const MAGIC_MIRROR: Self = Self(50);
     /// 铜头盔。`ItemID.CopperHelmet` = 89，防御 1。
@@ -267,7 +277,7 @@ impl ItemId {
     /// 铜护胫。`ItemID.CopperGreaves` = 76，防御 1。
     pub const COPPER_GREAVES: Self = Self(76);
 
-    pub const ALL: [Self; 54] = [
+    pub const ALL: [Self; 59] = [
         Self::DIRT,
         Self::STONE,
         Self::WOOD,
@@ -322,6 +332,11 @@ impl ItemId {
         Self::COPPER_HELMET,
         Self::COPPER_CHAINMAIL,
         Self::COPPER_GREAVES,
+        Self::PIGGY_BANK,
+        Self::MINING_HELMET,
+        Self::BUG_NET,
+        Self::SHURIKEN,
+        Self::SICKLE,
     ];
 
     /// `Item.netID` → 本重写已认识的物品。

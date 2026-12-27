@@ -386,8 +386,8 @@ fn playing_shop_owned(state: &TerrariaState) -> Option<ShopOwned> {
         return None;
     }
     let player = state.play.player.as_ref()?;
-    let coins = player.inv.get(tr_types::ItemId::COPPER_COIN);
-    let subtitle = format!("铜币 {coins} · 点击购买 · Esc");
+    let coins = crate::shop::coins_total(&player.inv);
+    let subtitle = format!("持有 {} · 点击购买 · Esc", crate::shop::format_coins(coins));
     let rows = crate::shop::MERCHANT_OFFERS
         .iter()
         .map(|offer| {
@@ -395,7 +395,7 @@ fn playing_shop_owned(state: &TerrariaState) -> Option<ShopOwned> {
             (
                 can,
                 offer.label.to_string(),
-                format!("{} 铜", offer.price),
+                crate::shop::format_coins(offer.price),
             )
         })
         .collect();

@@ -482,6 +482,60 @@ impl ContentModule for BootstrapItems {
             .armor(ArmorSlot::Legs, 1)
             .color([0.85, 0.55, 0.28])
             .register()?;
+        // 原版商人货架（`Chest.cs SetupShop case 1`）：价格取 `Item.cs` 的 `value`。
+        // 猪猪存钱罐：case 87，value=10000（1 金币），createTile=29；放置待存钱罐系统接入。
+        registry
+            .item_entry(ItemId::PIGGY_BANK.0)
+            .key("terraria:piggy_bank")
+            .name("猪猪存钱罐")
+            .item_file(87)
+            .color([0.85, 0.55, 0.45])
+            .register()?;
+        // 挖矿头盔：case 88，defense=2、headSlot=11、value=buyPrice(0,4)=40000。
+        registry
+            .item_entry(ItemId::MINING_HELMET.0)
+            .key("terraria:mining_helmet")
+            .name("挖矿头盔")
+            .item_file(88)
+            .armor(ArmorSlot::Head, 2)
+            .color([0.95, 0.78, 0.25])
+            .register()?;
+        // 虫网：case 1991，value=buyPrice(0,0,25)=2500；捕虫玩法待接入。
+        registry
+            .item_entry(ItemId::BUG_NET.0)
+            .key("terraria:bug_net")
+            .name("虫网")
+            .item_file(1991)
+            .color([0.72, 0.78, 0.62])
+            .register()?;
+        // 手里剑：case 42，damage=10、useTime=15、shoot=3、value=15；投掷弹道待接入。
+        registry
+            .item_entry(ItemId::SHURIKEN.0)
+            .key("terraria:shuriken")
+            .name("手里剑")
+            .item_file(42)
+            .color([0.72, 0.74, 0.78])
+            .register()?;
+        // 镰刀：case 1786，damage=9、useTime=useAnimation=24、knockBack=2.25、melee、
+        // value=buyPrice(0,0,60)=6000。
+        registry
+            .item_entry(ItemId::SICKLE.0)
+            .key("terraria:sickle")
+            .name("镰刀")
+            .item_file(1786)
+            .weapon(WeaponStats {
+                kind: WeaponKind::Melee,
+                damage: 9.0,
+                dtype: DamageType::Kinetic,
+                interval: 24.0 / 60.0,
+                reach_or_speed: 2.0,
+                knockback: 2.25,
+                mana_cost: 0.0,
+                ammo: None,
+                projectile: None,
+            })
+            .color([0.72, 0.74, 0.78])
+            .register()?;
         // 原版掉落物：名称取自中文 `ItemName` 表，身份号与 `ItemID` 一致。
         registry
             .item_entry(ItemId::SILVER_COIN.0)
