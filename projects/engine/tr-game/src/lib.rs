@@ -117,6 +117,7 @@ pub fn run_emulate(opts: EmulateOptions) -> Result<(), String> {
 
     let assets = tr_assets::content_boot::boot_content(&opts.original_path)?;
     let mut state = TerrariaState::new();
+    text::register_install_locale(&assets.locale);
     state.content_assets = assets;
     let mut runtime = SparkRuntime::new();
     runtime.insert_resource(state);

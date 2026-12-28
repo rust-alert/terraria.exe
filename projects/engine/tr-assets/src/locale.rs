@@ -26,6 +26,11 @@ impl InstallLocale {
     pub fn get_or<'a>(&'a self, key: &str, fallback: &'a str) -> &'a str {
         self.get(key).unwrap_or(fallback)
     }
+
+    /// 遍历全部已装载条目，供上层语言资源覆盖层复用原版键值。
+    pub fn entries(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.entries.iter().map(|(k, v)| (k.as_str(), v.as_str()))
+    }
 }
 
 /// 从安装根装载本地化。优先 `preferred`（BCP47 或短码），再回退 `en-US`。
@@ -119,6 +124,16 @@ fn try_extract_locale(bytes: &[u8], lang: &str) -> Option<InstallLocale> {
     } else if let Some(pair) = extract_ui_menu_pair(bytes, lang) {
         for (k, v) in pair {
             entries.insert(k, v);
+        }
+    }
+    // 原版物品/首领/NPC 名称与 UI 一起嵌在资源 JSON 中；按语言身份切出类别后
+    // 并入同一张 `Category.Entry` 表，避免在游戏源码里另维护翻译副本。
+    if let Some((item_marker, npc_marker)) = category_language_markers(lang) {
+        if let Some(items) = extract_marked_category(bytes, b"\"ItemName\":", item_marker) {
+            merge_flat_category(&mut entries, "ItemName", &items);
+        }
+        if let Some(npcs) = extract_marked_category(bytes, b"\"NPCName\":", npc_marker) {
+            merge_flat_category(&mut entries, "NPCName", &npcs);
         }
     }
     // 不再接受任意语言的第一组 Credits/Workshop 兜底：资源块没有语言身份时宁可缺项。
@@ -251,8 +266,94 @@ fn extract_category_object(bytes: &[u8], _marker: &[u8]) -> Option<String> {
     extract_legacy_menu(bytes, "en-US")
 }
 
+/// 每个受支持语言在 `ItemName` / `NPCName` 类目中的确定性身份样本。
+/// 这些值只用于从 12 份同构资源块中挑出目标语言，不参与显示。
+fn category_language_markers(lang: &str) -> Option<(&'static str, &'static str)> {
+    Some(match lang {
+        "zh-Hans" => ("铁短剑", "向导"),
+        "zh-Hant" => ("鐵短劍", "嚮導"),
+        "en-US" => ("Iron Shortsword", "Merchant"),
+        "de-DE" => ("Eisenkurzschwert", "Fremdenführer"),
+        "es-ES" => ("Espada corta de hierro", "Mercader"),
+        "fr-FR" => ("Épée courte en fer", "Marchand"),
+        "it-IT" => ("Spada corta di ferro", "Mercante"),
+        "pl-PL" => ("Żelazny krótki miecz", "Kupiec"),
+        "pt-BR" => ("Espada Curta de Ferro", "Comerciante"),
+        "ru-RU" => ("Железный короткий меч", "Торговец"),
+        "ja-JP" => ("てつのショートソード", "しょうにん"),
+        "ko-KR" => ("철 단검", "상인"),
+        _ => return None,
+    })
+}
+
+/// 从某个类目标记（如 `"ItemName":`）的多个对象中，按语言身份样本挑选目标块。
+fn extract_marked_category(bytes: &[u8], marker: &[u8], identity: &str) -> Option<String> {
+    let mut start = 0usize;
+    while let Some(rel) = find_slice(bytes, marker, start) {
+        let brace_at = match find_byte(bytes, b'{', rel) {
+            Some(i) => i,
+            None => break,
+        };
+        let end = match match_brace(bytes, brace_at) {
+            Some(e) => e,
+            None => {
+                start = rel + marker.len();
+                continue;
+            }
+        };
+        if let Ok(s) = std::str::from_utf8(&bytes[brace_at..end]) {
+            if s.contains(identity) {
+                return Some(s.to_string());
+            }
+        }
+        start = end;
+        if start >= bytes.len() {
+            break;
+        }
+    }
+    None
+}
+
+/// 去掉原版 JSON 在尾项后遗留的逗号（Terraria 自带解析器容忍，serde_json 不容忍）。
+fn strip_trailing_commas(input: &str) -> String {
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = String::with_capacity(input.len());
+    let mut in_str = false;
+    let mut escape = false;
+    for (i, &c) in chars.iter().enumerate() {
+        if in_str {
+            out.push(c);
+            if escape {
+                escape = false;
+            } else if c == '\\' {
+                escape = true;
+            } else if c == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        if c == '"' {
+            in_str = true;
+            out.push(c);
+            continue;
+        }
+        if c == ',' {
+            let mut j = i + 1;
+            while j < chars.len() && chars[j].is_whitespace() {
+                j += 1;
+            }
+            if j < chars.len() && matches!(chars[j], '}' | ']') {
+                continue;
+            }
+        }
+        out.push(c);
+    }
+    out
+}
+
 fn merge_flat_category(out: &mut HashMap<String, String>, category: &str, obj_json: &str) {
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(obj_json) else {
+    let cleaned = strip_trailing_commas(obj_json);
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&cleaned) else {
         return;
     };
     let Some(map) = v.as_object() else {
@@ -484,5 +585,39 @@ mod tests {
         // 非法标签与没有匹配块的语言都不能拿第一个块凑数。
         assert!(try_extract_locale(bytes, "C").is_none());
         assert!(try_extract_locale(bytes, "fr-FR").is_none());
+    }
+
+    #[test]
+    fn item_name_category_handles_vanilla_trailing_commas_and_tracks_language_identity() {
+        let bytes = concat!(
+            r#"{"ItemName":{"Torch":"Fackel","WoodenTable":"Holztisch","IronShortsword":"Eisenkurzschwert",},"NPCName":{"Guide":"Fremdenführer",},"LegacyMenu":{"12":"Einzelspieler"},"UI":{"SelectPlayer":"Spieler auswählen"}}"#,
+            r#"{"ItemName":{"Torch":"Torch","WoodenTable":"Wooden Table","IronShortsword":"Iron Shortsword",},"NPCName":{"Guide":"Merchant",},"LegacyMenu":{"12":"Single Player"},"UI":{"SelectPlayer":"Select Player"}}"#,
+            r#"{"ItemName":{"Torch":"火把","WoodenTable":"木桌","IronShortsword":"铁短剑",},"NPCName":{"Guide":"向导",},"LegacyMenu":{"12":"单人模式"},"UI":{"SelectPlayer":"选择玩家"}}"#
+        )
+        .as_bytes();
+        let zh = try_extract_locale(bytes, "zh-Hans").expect("zh block");
+        assert_eq!(zh.get("ItemName.Torch"), Some("火把"));
+        assert_eq!(zh.get("ItemName.WoodenTable"), Some("木桌"));
+        assert_eq!(zh.get("NPCName.Guide"), Some("向导"));
+        let en = try_extract_locale(bytes, "en-US").expect("en block");
+        assert_eq!(en.get("ItemName.Torch"), Some("Torch"));
+        assert_eq!(en.get("NPCName.Guide"), Some("Merchant"));
+        let de = try_extract_locale(bytes, "de-DE").expect("de block");
+        assert_eq!(de.get("ItemName.Torch"), Some("Fackel"));
+        assert_eq!(de.get("ItemName.WoodenTable"), Some("Holztisch"));
+    }
+
+    #[test]
+    fn real_install_locale_exposes_item_and_npc_names() {
+        let Some(root) = std::env::var_os("TR_ORIGINAL") else {
+            return;
+        };
+        let root = std::path::PathBuf::from(root);
+        for (lang, torch) in [("zh-Hans", "火把"), ("en-US", "Torch"), ("de-DE", "Fackel")] {
+            let locale = load_install_locale(&root, lang);
+            assert_eq!(locale.language, lang);
+            assert_eq!(locale.get("ItemName.Torch"), Some(torch), "{lang} ItemName.Torch");
+            assert!(locale.entries().count() > 2000, "{lang} entries too few");
+        }
     }
 }

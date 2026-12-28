@@ -3280,6 +3280,7 @@ dependencies = [
 name = "tr-game"
 version = "0.0.0"
 dependencies = [
+ "serde_json",
  "spark-asset",
  "spark-audio",
  "spark-ecs",
