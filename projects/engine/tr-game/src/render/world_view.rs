@@ -362,7 +362,10 @@ impl TerrariaState {
             sh,
             self.camera.x,
             self.camera.y,
-            world.surface_at(ptx),
+            // 原版 `Main.Draw()` / `DrawSurfaceBG` 的 `num3` 与地表层显示判定都以
+            // `Main.worldSurface`（世界全局地表高度）为准，不能用当前列局部地表高度，
+            // 否则出生点附近局部地表更高时整组天空山/林视差层会被顶出屏幕、只剩松林铺满全屏。
+            world.surface_level,
             world.height(),
             dayness,
             biome,
