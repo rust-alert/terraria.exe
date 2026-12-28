@@ -247,13 +247,16 @@ impl BagPanel {
             n.layout.height = Size::Px(snap.screen_h);
         }
 
-        // 标题 `Lang.inter[4]` 在 UI (40, 0)。
+        // 原版 `Lang.inter[4]` 在 UI (40, 0)，以 MouseText 1.0 倍绘制（明显大于槽号字体）。
+        // 这里用 ItemStack 基准字号 1.2 倍并乘 dpi，避免标题沿用未缩放的 16 物理像素。
         place_label(tree, self.title, 40.0 * k, 0.0, true, Some("物品栏"));
+        set_font_size(tree, self.title, Some(ITEMSTACK_FONT * 1.2 * k));
+        set_foreground(tree, self.title, Some(Color::rgba(1.0, 1.0, 1.0, 1.0)));
         // 原版 `Lang.inter[26/27]`（"Coins"/"Ammo"）画在 (496,84)/(532,84)，字级 0.75×MouseText。
         place_label(tree, self.coins_title, 496.0 * k, COIN_AMMO_TITLE_Y * k, true, Some("钱币"));
         place_label(tree, self.ammo_title, 532.0 * k, COIN_AMMO_TITLE_Y * k, true, Some("弹药"));
         for id in [self.coins_title, self.ammo_title] {
-            set_font_size(tree, id, Some(0.75 * ITEMSTACK_FONT * k));
+            set_font_size(tree, id, Some(0.85 * ITEMSTACK_FONT * k));
             set_foreground(tree, id, Some(Color::rgba(1.0, 1.0, 1.0, 1.0)));
         }
 
