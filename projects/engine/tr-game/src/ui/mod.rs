@@ -34,7 +34,7 @@ use components::{
     ACT_BACK, ACT_CHAR_CLOUD, ACT_CHAR_DELETE, ACT_CHAR_FAV, ACT_CHAR_PLAY, ACT_CHAR_RENAME,
     ACT_CHAR_SELECT, ACT_NEW_CHARACTER, ACT_NEW_WORLD, ACT_TITLE_EXIT, ACT_TITLE_SINGLE, ACT_TITLE_STUBS, ACT_WORLD_CLOUD, ACT_WORLD_DELETE,
     ACT_WORLD_FAV, ACT_WORLD_PLAY, ACT_WORLD_RENAME, ACT_WORLD_SELECT, CMD_CHAR_CLOUD,
-    CMD_CHAR_DELETE, CMD_CHAR_FAV, CMD_CHAR_PLAY_BASE, CMD_WORLD_PLAY_BASE, ROOT_STUBS,
+    CMD_CHAR_DELETE, CMD_CHAR_FAV, CMD_CHAR_PLAY_BASE, CMD_WORLD_PLAY_BASE, ROOT_STUB_KEYS,
 };
 
 /// 菜单 retained 运行时（Playing 时清空 scene）。
@@ -457,7 +457,8 @@ fn apply_menu_action(state: &mut TerrariaState, name: &str, payload: Option<u64>
         return;
     }
     if let Some(i) = ACT_TITLE_STUBS.iter().position(|&a| a == name) {
-        state.set_toast(ROOT_STUBS[i]);
+        let lang = crate::text::GameLang::from_tag(&state.content_assets.locale.language);
+        state.set_toast(crate::text::text(lang, ROOT_STUB_KEYS[i]).to_string());
         return;
     }
     if name == ACT_BACK {

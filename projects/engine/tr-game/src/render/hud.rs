@@ -413,10 +413,18 @@ impl TerrariaState {
                         if self.play.cursor_stack.is_none() {
                             if let Some(id) = bag_id {
                                 if id.armor_slot().is_some() {
-                                    return (true, p.inv.equip_armor(id));
+                                    let lang = p.lang;
+                                    return (
+                                        true,
+                                        Some(p.inv.equip_armor_result(id).message(lang)),
+                                    );
                                 }
                                 if id.is_accessory() {
-                                    return (true, p.inv.equip_accessory(id));
+                                    let lang = p.lang;
+                                    return (
+                                        true,
+                                        Some(p.inv.equip_accessory_result(id).message(lang)),
+                                    );
                                 }
                             }
                         }
@@ -479,14 +487,9 @@ impl TerrariaState {
             HudPointer::ArmorSlot(slot) => {
                 if left && slot < 3 {
                     if let Some(p) = self.play.player.as_mut() {
-                        if let Some(stack) = p.inv.armor[slot].take() {
-                            let left = p.inv.add(stack.id, stack.count);
-                            if left > 0 {
-                                p.inv.armor[slot] =
-                                    Some(crate::player::ItemStack::new(stack.id, left));
-                                return (true, Some(crate::text::text(p.lang, "unequip_armor_full").into()));
-                            }
-                            return (true, Some(crate::text::text(p.lang, "unequip_armor").into()));
+                        let lang = p.lang;
+                        if let Some(result) = p.inv.unequip_armor_result(slot) {
+                            return (true, Some(result.message(lang)));
                         }
                     }
                 }
@@ -495,13 +498,9 @@ impl TerrariaState {
             HudPointer::AccessorySlot => {
                 if left {
                     if let Some(p) = self.play.player.as_mut() {
-                        if let Some(stack) = p.inv.accessory.take() {
-                            let left = p.inv.add(stack.id, stack.count);
-                            if left > 0 {
-                                p.inv.accessory =
-                                    Some(crate::player::ItemStack::new(stack.id, left));
-                            }
-                            return (true, Some(crate::text::text(p.lang, "unequip_accessory").into()));
+                        let lang = p.lang;
+                        if let Some(result) = p.inv.unequip_accessory_result() {
+                            return (true, Some(result.message(lang)));
                         }
                     }
                 }

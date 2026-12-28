@@ -67,9 +67,9 @@ impl TerrariaState {
                 // 站在两格外，避免碰撞盒扫到目标格
                 player.x = (wb_tx - 2) as f32 * TILE + 2.0;
                 player.y = (wb_ty + 1) as f32 * TILE - crate::player::HIT_H;
-                if let Some(msg) = player.try_place(world, wb_tx, wb_ty) {
-                    if msg == "工作台" {
-                        tracing::info!(msg, wb_tx, wb_ty, "demo place workbench");
+                if let Some(out) = player.try_place_result(world, wb_tx, wb_ty) {
+                    if out == (crate::player::PlaceOutcome::Placed { block: tr_types::BlockId::WORKBENCH }) {
+                        tracing::info!(msg = %out.message(player.lang), wb_tx, wb_ty, "demo place workbench");
                         player.x = wb_tx as f32 * TILE + 2.0;
                         wb_placed = true;
                         break;
@@ -309,9 +309,9 @@ impl TerrariaState {
                 }
                 player.x = (ctx - 2) as f32 * TILE + 2.0;
                 player.y = (cty + 1) as f32 * TILE - crate::player::HIT_H;
-                if let Some(msg) = player.try_place(world, ctx, cty) {
-                    if msg == "木箱" {
-                        tracing::info!(msg, ctx, cty, "demo place chest");
+                if let Some(out) = player.try_place_result(world, ctx, cty) {
+                    if out == (crate::player::PlaceOutcome::Placed { block: tr_types::BlockId::CHEST }) {
+                        tracing::info!(msg = %out.message(player.lang), ctx, cty, "demo place chest");
                         player.x = ctx as f32 * TILE + 2.0;
                         chest_ok = true;
                         break;

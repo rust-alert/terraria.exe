@@ -31,7 +31,7 @@ impl GameLang {
 }
 
 /// 查一条固定文案；未知键返回键本身，便于测试发现漏配。
-pub fn text(lang: GameLang, key: &str) -> &'static str {
+pub fn text(lang: GameLang, key: &str) -> &str {
     match lang {
         GameLang::ZhHans => match key {
             "not_armor" => "不是护甲",
@@ -47,6 +47,7 @@ pub fn text(lang: GameLang, key: &str) -> &'static str {
             "equip_accessory_full" => "背包已满，无法替换饰品",
             "equipped" => "已装备 {0}",
             "unequip_armor_full" => "背包已满，无法卸下护甲",
+            "unequip_accessory_full" => "背包已满，无法卸下饰品",
             "unequip_armor" => "已卸下护甲",
             "unequip_accessory" => "已卸下饰品",
             "too_far" => "太远了",
@@ -110,6 +111,7 @@ pub fn text(lang: GameLang, key: &str) -> &'static str {
             "shop_title" => "商店",
             "npc_line" => "{0}：{1}",
             "npc_moved_in" => "{0} 搬进了新房子",
+            "merchant_moved_in" => "商人听说有空房，搬来了",
             "chest_hint" => "木箱 · 拖放物品，Shift 快移",
             "sign_empty" => "（空白告示牌）",
             "sign_text" => "告示牌：{0}",
@@ -130,7 +132,14 @@ pub fn text(lang: GameLang, key: &str) -> &'static str {
             "choose_character" => "请先选择角色",
             "choose_world" => "请先选择世界",
             "world_load_failed" => "读取世界失败：{0}",
-            _ => "?",
+            "weapon_no_projectile" => "该武器未配置原版投射物",
+            "teleport_home" => "已用魔镜传回家园",
+            "stub_multiplayer" => "多人模式尚未实装",
+            "stub_achievements" => "成就尚未实装",
+            "stub_workshop" => "创意工坊尚未实装",
+            "stub_settings" => "设置尚未实装",
+            "stub_credits" => "制作人员尚未实装",
+            _ => key,
         },
         GameLang::EnUs => match key {
             "not_armor" => "Not armor",
@@ -146,6 +155,7 @@ pub fn text(lang: GameLang, key: &str) -> &'static str {
             "equip_accessory_full" => "Inventory full; cannot swap accessory",
             "equipped" => "Equipped {0}",
             "unequip_armor_full" => "Inventory full; cannot unequip armor",
+            "unequip_accessory_full" => "Inventory full; cannot unequip accessory",
             "unequip_armor" => "Armor unequipped",
             "unequip_accessory" => "Accessory unequipped",
             "too_far" => "Too far away",
@@ -209,6 +219,7 @@ pub fn text(lang: GameLang, key: &str) -> &'static str {
             "shop_title" => "Shop",
             "npc_line" => "{0}: {1}",
             "npc_moved_in" => "{0} moved into a new house",
+            "merchant_moved_in" => "The Merchant heard about the free room and moved in",
             "chest_hint" => "Chest - drag items, Shift to quick-move",
             "sign_empty" => "(Blank sign)",
             "sign_text" => "Sign: {0}",
@@ -229,7 +240,14 @@ pub fn text(lang: GameLang, key: &str) -> &'static str {
             "choose_character" => "Select a character first",
             "choose_world" => "Select a world first",
             "world_load_failed" => "Failed to load world: {0}",
-            _ => "?",
+            "weapon_no_projectile" => "This weapon has no vanilla projectile configured",
+            "teleport_home" => "Returned home with Magic Mirror",
+            "stub_multiplayer" => "Multiplayer is not implemented yet",
+            "stub_achievements" => "Achievements are not implemented yet",
+            "stub_workshop" => "Workshop is not implemented yet",
+            "stub_settings" => "Settings are not implemented yet",
+            "stub_credits" => "Credits are not implemented yet",
+            _ => key,
         },
         GameLang::DeDe => match key {
             "not_armor" => "Keine Rüstung",
@@ -245,6 +263,7 @@ pub fn text(lang: GameLang, key: &str) -> &'static str {
             "equip_accessory_full" => "Inventar voll; Accessoire kann nicht getauscht werden",
             "equipped" => "{0} ausgerüstet",
             "unequip_armor_full" => "Inventar voll; Rüstung kann nicht abgelegt werden",
+            "unequip_accessory_full" => "Inventar voll; Accessoire kann nicht abgelegt werden",
             "unequip_armor" => "Rüstung abgelegt",
             "unequip_accessory" => "Accessoire abgelegt",
             "too_far" => "Zu weit entfernt",
@@ -308,6 +327,7 @@ pub fn text(lang: GameLang, key: &str) -> &'static str {
             "shop_title" => "Laden",
             "npc_line" => "{0}: {1}",
             "npc_moved_in" => "{0} ist in ein neues Haus gezogen",
+            "merchant_moved_in" => "Der Händler hat vom freien Zimmer gehört und ist eingezogen",
             "chest_hint" => "Truhe - ziehen, Umschalttaste für Schnellverschieben",
             "sign_empty" => "(Leeres Schild)",
             "sign_text" => "Schild: {0}",
@@ -328,26 +348,15 @@ pub fn text(lang: GameLang, key: &str) -> &'static str {
             "choose_character" => "Bitte zuerst einen Charakter wählen",
             "choose_world" => "Bitte zuerst eine Welt wählen",
             "world_load_failed" => "Welt konnte nicht geladen werden: {0}",
-            _ => "?",
+            "weapon_no_projectile" => "Für diese Waffe ist kein Vanilla-Projektil konfiguriert",
+            "teleport_home" => "Mit dem Zauberspiegel nach Hause zurückgekehrt",
+            "stub_multiplayer" => "Mehrspieler ist noch nicht umgesetzt",
+            "stub_achievements" => "Erfolge sind noch nicht umgesetzt",
+            "stub_workshop" => "Workshop ist noch nicht umgesetzt",
+            "stub_settings" => "Einstellungen sind noch nicht umgesetzt",
+            "stub_credits" => "Mitwirkende sind noch nicht umgesetzt",
+            _ => key,
         },
-    }
-}
-
-/// 取模板第一个占位符之前的固定前缀，供旧调用方做本地化提示判定。
-pub fn prefix(lang: GameLang, key: &str) -> &'static str {
-    let template = text(lang, key);
-    match template.find('{') {
-        Some(index) => &template[..index],
-        None => template,
-    }
-}
-
-/// 取模板最后一个占位符之后的固定后缀。
-pub fn suffix(lang: GameLang, key: &str) -> &'static str {
-    let template = text(lang, key);
-    match template.rfind('}') {
-        Some(index) => &template[index + 1..],
-        None => template,
     }
 }
 
@@ -596,5 +605,62 @@ mod tests {
         let msg = crate::shop::try_buy_lang(&mut inv, 6, GameLang::EnUs).unwrap();
         assert!(msg.starts_with("Bought Torch"));
         assert!(msg.contains("50 copper"));
+    }
+
+    /// 从源码提取三种语言各自的键表与占位符，确保键集合完整、无重复、占位符一致。
+    #[test]
+    fn text_tables_have_identical_keys_and_placeholders() {
+        use std::collections::BTreeMap;
+        let src = include_str!("text.rs");
+        let start = src.find("pub fn text(lang: GameLang").unwrap();
+        let end = src[start..]
+            .find("/// 取文案并替换")
+            .map(|i| start + i)
+            .unwrap();
+        let block = &src[start..end];
+        let parts: Vec<&str> = block.split("=> match key {").collect();
+        assert_eq!(parts.len(), 4, "应有三种语言的键表");
+        let mut tables = Vec::new();
+        for part in &parts[1..] {
+            let mut map = BTreeMap::new();
+            for line in part.lines() {
+                let t = line.trim_start();
+                if !t.starts_with('"') {
+                    continue;
+                }
+                let Some(arrow) = t.find("\" =>") else {
+                    continue;
+                };
+                let key = &t[1..arrow];
+                let value = &t[arrow + 4..];
+                let prev = map.insert(key.to_string(), value.to_string());
+                assert!(prev.is_none(), "重复键: {key}");
+            }
+            assert!(map.len() > 60, "键表过少: {}", map.len());
+            tables.push(map);
+        }
+        for (label, table) in [("en", &tables[1]), ("de", &tables[2])] {
+            for (key, zh) in &tables[0] {
+                let other = table
+                    .get(key)
+                    .unwrap_or_else(|| panic!("{label} 缺键 {key}"));
+                let ph = |v: &str| {
+                    let mut out: Vec<String> = Vec::new();
+                    for i in 0..4 {
+                        if v.contains(&format!("{{{i}}}")) {
+                            out.push(format!("{{{i}}}"));
+                        }
+                    }
+                    out
+                };
+                assert_eq!(ph(zh), ph(other), "{label} 键 {key} 占位符不一致");
+            }
+            assert_eq!(table.len(), tables[0].len(), "{label} 多出键");
+        }
+        // 未知键返回键本身，不返回 "?"。
+        assert_eq!(text(GameLang::EnUs, "no_such_key"), "no_such_key");
+        assert_eq!(text(GameLang::ZhHans, "stub_multiplayer"), "多人模式尚未实装");
+        assert_eq!(text(GameLang::EnUs, "stub_multiplayer"), "Multiplayer is not implemented yet");
+        assert_eq!(text(GameLang::DeDe, "stub_multiplayer"), "Mehrspieler ist noch nicht umgesetzt");
     }
 }

@@ -10,11 +10,13 @@ mod movement;
 mod replay;
 pub mod sprite;
 
-pub use inv::{BAG_POCKET_SLOTS, HOTBAR_LEN, Inventory, ItemStack};
+pub use inv::{
+    BAG_POCKET_SLOTS, EquipResult, HOTBAR_LEN, Inventory, ItemStack, UnequipResult,
+};
 pub use sprite::PlayerAtlas;
 
 use spark_input::Input;
-use tr_types::{BlockId, DamageHit, ItemId, ResistProfile, resolve_damage};
+use tr_types::{BlockId, DamageHit, ItemId, ResistProfile, WallId, resolve_damage};
 
 use crate::craft::{CraftStation, recipes};
 use crate::grapple::Grapple;
@@ -92,6 +94,204 @@ impl CraftAttempt {
         match self {
             Self::Crafted(message) | Self::Failed(message) => Some(message),
             Self::Missing => None,
+        }
+    }
+}
+
+/// 挖掘目标：前景方块或背景墙。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DigTarget {
+    Block(BlockId),
+    Wall(WallId),
+}
+
+impl DigTarget {
+    pub fn name(self, lang: GameLang) -> String {
+        match self {
+            Self::Block(block) => text::block_name(lang, block),
+            Self::Wall(wall) => text::wall_name(lang, wall),
+        }
+    }
+}
+
+/// 挖掘/砍树的结构化结果：音效与粒子按枚举决定，不比较本地化文案。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DigOutcome {
+    TooFar,
+    NeedPick {
+        block: BlockId,
+        need: u16,
+        power: u16,
+    },
+    Dropped {
+        target: DigTarget,
+    },
+    Broke {
+        target: DigTarget,
+    },
+    Progress {
+        target: DigTarget,
+        left: u16,
+        max: u16,
+    },
+    TreeFelled {
+        wood: u32,
+    },
+    BranchDropped,
+}
+
+impl DigOutcome {
+    pub fn message(self, lang: GameLang) -> String {
+        match self {
+            Self::TooFar => text::text(lang, "too_far").into(),
+            Self::NeedPick { block, need, power } => {
+                let need = need.to_string();
+                let power = power.to_string();
+                text::fmt(
+                    lang,
+                    "need_pick",
+                    &[&text::block_name(lang, block), &need, &power],
+                )
+            }
+            Self::Dropped { target } => {
+                text::fmt(lang, "dropped", &[&target.name(lang)])
+            }
+            Self::Broke { target } => text::fmt(lang, "broke", &[&target.name(lang)]),
+            Self::Progress { target, left, max } => {
+                format!("{} {}/{}", target.name(lang), left, max)
+            }
+            Self::TreeFelled { wood } => text::fmt(
+                lang,
+                "tree_felled",
+                &[&text::item_name(lang, ItemId::WOOD), &wood.to_string()],
+            ),
+            Self::BranchDropped => text::text(lang, "branch_dropped").into(),
+        }
+    }
+}
+
+/// 放置方块/墙的结构化结果。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaceOutcome {
+    TooFar,
+    StumpSelf,
+    SaplingMissing,
+    SaplingGround,
+    CannotPlace,
+    NoBlock,
+    Placed { block: BlockId },
+    SaplingPlanted,
+    BedPlaced,
+    WallHelp,
+    NoWallMaterial,
+    WallExists,
+    WallPlaced { wall: WallId },
+}
+
+impl PlaceOutcome {
+    pub fn is_success(self) -> bool {
+        matches!(
+            self,
+            Self::Placed { .. } | Self::SaplingPlanted | Self::BedPlaced | Self::WallPlaced { .. }
+        )
+    }
+
+    pub fn message(self, lang: GameLang) -> String {
+        match self {
+            Self::TooFar => text::text(lang, "too_far").into(),
+            Self::StumpSelf => text::text(lang, "stump_self").into(),
+            Self::SaplingMissing => text::text(lang, "sapling_missing").into(),
+            Self::SaplingGround => text::text(lang, "sapling_ground").into(),
+            Self::CannotPlace => text::text(lang, "cannot_place").into(),
+            Self::NoBlock => text::text(lang, "no_block").into(),
+            Self::Placed { block } => {
+                text::fmt(lang, "place_item", &[&text::block_name(lang, block)])
+            }
+            Self::SaplingPlanted => text::text(lang, "place_sapling").into(),
+            Self::BedPlaced => text::text(lang, "bed_home").into(),
+            Self::WallHelp => text::text(lang, "wall_help").into(),
+            Self::NoWallMaterial => text::text(lang, "no_wall_material").into(),
+            Self::WallExists => text::text(lang, "wall_exists").into(),
+            Self::WallPlaced { wall } => {
+                text::fmt(lang, "wall_bg", &[&text::wall_name(lang, wall)])
+            }
+        }
+    }
+}
+
+/// 拾取结算：供宿主按物品身份播放音效并生成本地化提示。
+#[derive(Debug, Clone, PartialEq)]
+pub struct PickupResult {
+    pub items: Vec<(ItemId, u32)>,
+    pub heart_heal: Option<f32>,
+    pub star_mana: Option<f32>,
+}
+
+impl PickupResult {
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty() && self.heart_heal.is_none() && self.star_mana.is_none()
+    }
+
+    pub fn picked_up(&self, id: ItemId) -> bool {
+        self.items.iter().any(|(got, n)| *got == id && *n > 0)
+    }
+
+    pub fn message(&self, lang: GameLang) -> String {
+        if self.is_empty() {
+            return text::text(lang, "bag_full").into();
+        }
+        let mut parts = Vec::new();
+        if let Some(heal) = self.heart_heal {
+            parts.push(text::fmt(lang, "pickup_heart", &[&format!("{heal:.0}")]));
+        }
+        if let Some(mana) = self.star_mana {
+            parts.push(text::fmt(lang, "pickup_star", &[&format!("{mana:.0}")]));
+        }
+        for (item, count) in &self.items {
+            parts.push(format!("{}×{}", text::item_name(lang, *item), count));
+        }
+        text::fmt(lang, "pickup", &[&parts.join(" ")])
+    }
+}
+
+/// 饮用/食用结果。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EatOutcome {
+    NotEdible,
+    NotManaPotion,
+    MissingItem(ItemId),
+    HpFull,
+    MpFull,
+    PotionCd(u32),
+    DrankHp { item: ItemId, heal: u16 },
+    DrankMp { item: ItemId, mana: u16 },
+}
+
+impl EatOutcome {
+    pub fn consumed(self) -> bool {
+        matches!(self, Self::DrankHp { .. } | Self::DrankMp { .. })
+    }
+
+    pub fn message(self, lang: GameLang) -> String {
+        match self {
+            Self::NotEdible => text::text(lang, "not_edible").into(),
+            Self::NotManaPotion => text::text(lang, "not_mana_potion").into(),
+            Self::MissingItem(id) => {
+                text::fmt(lang, "missing_item", &[&text::item_name(lang, id)])
+            }
+            Self::HpFull => text::text(lang, "hp_full").into(),
+            Self::MpFull => text::text(lang, "mp_full").into(),
+            Self::PotionCd(secs) => text::fmt(lang, "potion_cd", &[&secs.to_string()]),
+            Self::DrankHp { item, heal } => text::fmt(
+                lang,
+                "drink_hp",
+                &[&text::item_name(lang, item), &heal.to_string()],
+            ),
+            Self::DrankMp { item, mana } => text::fmt(
+                lang,
+                "drink_mp",
+                &[&text::item_name(lang, item), &mana.to_string()],
+            ),
         }
     }
 }
@@ -456,8 +656,8 @@ impl Player {
         true
     }
 
-    /// 按住挖掘：有冷却的挥击，扣方块 HP；空格有墙则挖墙。打碎掉到地面。
-    pub fn dig_hold(&mut self, world: &mut World, tx: i32, ty: i32) -> Option<String> {
+    /// 按住挖掘：返回结构化结果，宿主据此播音效与粒子。
+    pub fn dig_hold_result(&mut self, world: &mut World, tx: i32, ty: i32) -> Option<DigOutcome> {
         if self.swing_cd > 0.0 {
             return None;
         }
@@ -468,7 +668,7 @@ impl Player {
         if !id.mineable() {
             // 前景可透视且有墙 → 挖墙
             if Self::can_mine_wall_through(id) && world.get_wall(tx, ty).mineable() {
-                return self.dig_wall(world, tx, ty);
+                return self.dig_wall_result(world, tx, ty);
             }
             return None;
         }
@@ -478,20 +678,14 @@ impl Player {
         let by = ty as f32 * TILE + TILE * 0.5;
         let dist = (wrap_delta_x(cx, bx).hypot(by - cy)) / TILE;
         if dist > 4.5 {
-            return Some(text::text(self.lang, "too_far").into());
+            return Some(DigOutcome::TooFar);
         }
 
         self.swing_cd = SWING_INTERVAL;
         if let Some(need) = id.mine_power_need() {
             let power = self.selected_item().mine_power().unwrap_or(0);
             if power < need {
-                let need = need.to_string();
-                let power = power.to_string();
-                return Some(text::fmt(
-                    self.lang,
-                    "need_pick",
-                    &[&text::block_name(self.lang, id), &need, &power],
-                ));
+                return Some(DigOutcome::NeedPick { block: id, need, power });
             }
         }
         let dmg = self.mine_damage();
@@ -507,25 +701,33 @@ impl Player {
                     }
                 }
             }
-            let name = text::block_name(self.lang, broken);
-            let msg = if broken.drop_item().is_some() {
-                text::fmt(self.lang, "dropped", &[&name])
+            let target = DigTarget::Block(broken);
+            if broken.drop_item().is_some() {
+                Some(DigOutcome::Dropped { target })
             } else {
-                text::fmt(self.lang, "broke", &[&name])
-            };
-            Some(msg)
+                Some(DigOutcome::Broke { target })
+            }
         } else {
-            let left = world.hp_left(tx, ty);
-            Some(format!("{} {}/{}", text::block_name(self.lang, id), left, id.max_hp()))
+            Some(DigOutcome::Progress {
+                target: DigTarget::Block(id),
+                left: world.hp_left(tx, ty),
+                max: id.max_hp(),
+            })
         }
+    }
+
+    /// 旧文本接口：保留给既有调用方。
+    pub fn dig_hold(&mut self, world: &mut World, tx: i32, ty: i32) -> Option<String> {
+        let lang = self.lang;
+        self.dig_hold_result(world, tx, ty).map(|out| out.message(lang))
     }
 
     fn can_mine_wall_through(id: BlockId) -> bool {
         id == BlockId::AIR || id.is_fluid() || id.replaceable() || id.is_platform()
     }
 
-    /// 斧类专用：砍倒目标所在的整棵树（树干列 + 同一高度段的侧枝），按树干格数掉落木材。
-    pub fn chop_tree(&mut self, world: &mut World, tx: i32, ty: i32) -> Option<String> {
+    /// 斧类专用：砍倒目标所在的整棵树，返回结构化结果。
+    pub fn chop_tree_result(&mut self, world: &mut World, tx: i32, ty: i32) -> Option<DigOutcome> {
         if self.swing_cd > 0.0 {
             return None;
         }
@@ -542,7 +744,7 @@ impl Player {
         let by = ty as f32 * TILE + TILE * 0.5;
         let dist = (wrap_delta_x(cx, bx).hypot(by - cy)) / TILE;
         if dist > 4.5 {
-            return Some(text::text(self.lang, "too_far").into());
+            return Some(DigOutcome::TooFar);
         }
         self.swing_cd = SWING_INTERVAL;
         let tool = self.selected_item();
@@ -577,7 +779,7 @@ impl Player {
             // 孤立侧枝：只清掉这一格。
             world.set(wx, ty, BlockId::AIR);
             world.spawn_drop_at_tile(wx, ty, ItemId::WOOD, 1);
-            return Some(text::text(self.lang, "branch_dropped").into());
+            return Some(DigOutcome::BranchDropped);
         };
 
         let mut top = ty;
@@ -613,26 +815,34 @@ impl Player {
         if roll < 35 {
             world.spawn_drop_at_tile(cx, bottom, ItemId::SAPLING, 1);
         }
-        let count = trunk_cells.max(1).to_string();
-        Some(text::fmt(
-            self.lang,
-            "tree_felled",
-            &[&text::item_name(self.lang, ItemId::WOOD), &count],
-        ))
+        Some(DigOutcome::TreeFelled {
+            wood: trunk_cells.max(1) as u32,
+        })
     }
 
-    /// 锤类专用：拆背景墙。
-    pub fn dig_wall_at(&mut self, world: &mut World, tx: i32, ty: i32) -> Option<String> {
+    /// 旧文本接口：保留给既有调用方。
+    pub fn chop_tree(&mut self, world: &mut World, tx: i32, ty: i32) -> Option<String> {
+        let lang = self.lang;
+        self.chop_tree_result(world, tx, ty).map(|out| out.message(lang))
+    }
+
+    /// 锤类专用：拆背景墙，返回结构化结果。
+    pub fn dig_wall_at_result(&mut self, world: &mut World, tx: i32, ty: i32) -> Option<DigOutcome> {
         if self.swing_cd > 0.0 {
             return None;
         }
         if !world.in_bounds(tx, ty) {
             return None;
         }
-        self.dig_wall(world, tx, ty)
+        self.dig_wall_result(world, tx, ty)
     }
 
-    fn dig_wall(&mut self, world: &mut World, tx: i32, ty: i32) -> Option<String> {
+    pub fn dig_wall_at(&mut self, world: &mut World, tx: i32, ty: i32) -> Option<String> {
+        let lang = self.lang;
+        self.dig_wall_at_result(world, tx, ty).map(|out| out.message(lang))
+    }
+
+    fn dig_wall_result(&mut self, world: &mut World, tx: i32, ty: i32) -> Option<DigOutcome> {
         let wall = world.get_wall(tx, ty);
         if !wall.mineable() {
             return None;
@@ -643,7 +853,7 @@ impl Player {
         let by = ty as f32 * TILE + TILE * 0.5;
         let dist = (wrap_delta_x(cx, bx).hypot(by - cy)) / TILE;
         if dist > 4.5 {
-            return Some(text::text(self.lang, "too_far").into());
+            return Some(DigOutcome::TooFar);
         }
         self.swing_cd = SWING_INTERVAL;
         // 墙伤害略低于前景，便于徒手清洞
@@ -652,19 +862,15 @@ impl Player {
             if let Some(item) = broken.drop_item() {
                 world.spawn_drop_at_tile(tx, ty, item, 1);
             }
-            Some(text::fmt(
-                self.lang,
-                "dropped",
-                &[&text::wall_name(self.lang, broken)],
-            ))
+            Some(DigOutcome::Dropped {
+                target: DigTarget::Wall(broken),
+            })
         } else {
-            let left = world.wall_hp_left(tx, ty);
-            Some(format!(
-                "{} {}/{}",
-                text::wall_name(self.lang, wall),
-                left,
-                wall.max_hp()
-            ))
+            Some(DigOutcome::Progress {
+                target: DigTarget::Wall(wall),
+                left: world.wall_hp_left(tx, ty),
+                max: wall.max_hp(),
+            })
         }
     }
 
@@ -699,14 +905,18 @@ impl Player {
         }
     }
 
-    /// 走近地面掉落物拾取进背包。
-    pub fn pickup_nearby(&mut self, world: &mut World) -> Option<String> {
+    /// 走近地面掉落物拾取进背包；返回结构化结算结果。
+    pub fn pickup_nearby_result(&mut self, world: &mut World) -> Option<PickupResult> {
         let (px, py, pw, ph) = self.hitbox();
         let got = world.try_pickup(px, py, pw, ph);
         if got.is_empty() {
             return None;
         }
-        let mut parts = Vec::new();
+        let mut result = PickupResult {
+            items: Vec::new(),
+            heart_heal: None,
+            star_mana: None,
+        };
         for (item, n) in got {
             // 原版 `Player.PickupItem`：心/星不进背包，直接结算回复。
             // 心（type 58）`Heal(20)`；星（type 184）`statMana += 100` 后封顶。
@@ -714,13 +924,13 @@ impl Player {
                 ItemId::HEART => {
                     let before = self.hp;
                     self.hp = (self.hp + 20.0 * n as f32).min(self.max_hp);
-                    parts.push(text::fmt(self.lang, "pickup_heart", &[&format!("{:.0}", self.hp - before)]));
+                    result.heart_heal = Some(self.hp - before);
                     continue;
                 }
                 ItemId::STAR => {
                     let before = self.mp;
                     self.mp = (self.mp + 100.0 * n as f32).min(self.max_mp);
-                    parts.push(text::fmt(self.lang, "pickup_star", &[&format!("{:.0}", self.mp - before)]));
+                    result.star_mana = Some(self.mp - before);
                     continue;
                 }
                 _ => {}
@@ -728,7 +938,7 @@ impl Player {
             let left = self.inv.add(item, n);
             let took = n.saturating_sub(left);
             if took > 0 {
-                parts.push(format!("{}×{}", text::item_name(self.lang, item), took));
+                result.items.push((item, took));
             }
             if left > 0 {
                 world.spawn_drop_at_tile(
@@ -739,13 +949,15 @@ impl Player {
                 );
             }
         }
-        if parts.is_empty() {
-            return Some(text::text(self.lang, "bag_full").into());
-        }
-        Some(text::fmt(self.lang, "pickup", &[&parts.join(" ")]))
+        Some(result)
     }
 
-    pub fn try_place(&mut self, world: &mut World, tx: i32, ty: i32) -> Option<String> {
+    pub fn pickup_nearby(&mut self, world: &mut World) -> Option<String> {
+        let lang = self.lang;
+        self.pickup_nearby_result(world).map(|r| r.message(lang))
+    }
+
+    pub fn try_place_result(&mut self, world: &mut World, tx: i32, ty: i32) -> Option<PlaceOutcome> {
         if !world.in_bounds(tx, ty) || world.get(tx, ty).solid() {
             return None;
         }
@@ -758,34 +970,34 @@ impl Player {
         let bx = world.wrap_tx(tx) as f32 * TILE;
         let by = ty as f32 * TILE;
         if (wrap_delta_x(cx, bx + TILE * 0.5).hypot(by + TILE * 0.5 - cy)) / TILE > 4.5 {
-            return Some(text::text(self.lang, "too_far").into());
+            return Some(PlaceOutcome::TooFar);
         }
         if aabb_overlap(self.x, self.y, HIT_W, HIT_H, bx, by, TILE, TILE) {
             // 树苗不挡人，仍可种脚下旁格；仅实心放置挡自己
             let item = self.selected_item();
             if item.as_block().map(|b| b.blocks_motion()).unwrap_or(true) {
-                return Some(text::text(self.lang, "stump_self").into());
+                return Some(PlaceOutcome::StumpSelf);
             }
         }
 
         let item = self.selected_item();
         if item.as_block() == Some(BlockId::SAPLING) {
             if self.inv.get(ItemId::SAPLING) == 0 {
-                return Some(text::text(self.lang, "sapling_missing").into());
+                return Some(PlaceOutcome::SaplingMissing);
             }
             if !world.can_plant_sapling(tx, ty) {
-                return Some(text::text(self.lang, "sapling_ground").into());
+                return Some(PlaceOutcome::SaplingGround);
             }
             let _ = self.inv.try_take(ItemId::SAPLING, 1);
             world.plant_sapling(tx, ty);
-            return Some(text::text(self.lang, "place_sapling").into());
+            return Some(PlaceOutcome::SaplingPlanted);
         }
 
         let Some(block) = item.as_block() else {
-            return Some(text::text(self.lang, "cannot_place").into());
+            return Some(PlaceOutcome::CannotPlace);
         };
         if self.inv.get(item) == 0 {
-            return Some(text::text(self.lang, "no_block").into());
+            return Some(PlaceOutcome::NoBlock);
         }
         let _ = self.inv.try_take(item, 1);
         world.set(tx, ty, block);
@@ -793,85 +1005,109 @@ impl Player {
             let bx = world.wrap_tx(tx) as f32 * TILE + TILE * 0.5;
             let by = ty as f32 * TILE;
             self.home_spawn = Some((bx, by - HIT_H));
-            return Some(text::text(self.lang, "bed_home").into());
+            return Some(PlaceOutcome::BedPlaced);
         }
-        Some(text::fmt(self.lang, "place_item", &[&text::block_name(self.lang, block)]))
+        Some(PlaceOutcome::Placed { block })
+    }
+
+    pub fn try_place(&mut self, world: &mut World, tx: i32, ty: i32) -> Option<String> {
+        let lang = self.lang;
+        self.try_place_result(world, tx, ty).map(|out| out.message(lang))
     }
 
     /// 右键铺背景墙（泥土/石头/木材，或专用墙物品）。
-    pub fn try_place_wall(&mut self, world: &mut World, tx: i32, ty: i32) -> Option<String> {
+    pub fn try_place_wall_result(
+        &mut self,
+        world: &mut World,
+        tx: i32,
+        ty: i32,
+    ) -> Option<PlaceOutcome> {
         if !world.in_bounds(tx, ty) {
             return None;
         }
-        let lang = self.lang;
         let item = self.selected_item();
         let Some(wall) = item.as_wall() else {
-            return Some(text::text(lang, "wall_help").into());
+            return Some(PlaceOutcome::WallHelp);
         };
         if self.inv.get(item) == 0 {
-            return Some(text::text(lang, "no_wall_material").into());
+            return Some(PlaceOutcome::NoWallMaterial);
         }
         let cx = self.x + HIT_W * 0.5;
         let cy = self.y + HIT_H * 0.5;
         let bx = world.wrap_tx(tx) as f32 * TILE + TILE * 0.5;
         let by = ty as f32 * TILE + TILE * 0.5;
         if (wrap_delta_x(cx, bx).hypot(by - cy)) / TILE > 4.5 {
-            return Some(text::text(lang, "too_far").into());
+            return Some(PlaceOutcome::TooFar);
         }
         if world.get_wall(tx, ty) == wall {
-            return Some(text::text(lang, "wall_exists").into());
+            return Some(PlaceOutcome::WallExists);
         }
         let _ = self.inv.try_take(item, 1);
         world.set_wall(tx, ty, wall);
-        Some(text::fmt(lang, "wall_bg", &[&text::wall_name(lang, wall)]))
+        Some(PlaceOutcome::WallPlaced { wall })
+    }
+
+    pub fn try_place_wall(&mut self, world: &mut World, tx: i32, ty: i32) -> Option<String> {
+        let lang = self.lang;
+        self.try_place_wall_result(world, tx, ty).map(|out| out.message(lang))
     }
 
     /// F：食用当前选中食物。
-    pub fn try_eat(&mut self) -> Option<String> {
-        let lang = self.lang;
+    pub fn try_eat_result(&mut self) -> Option<EatOutcome> {
         let item = self.selected_item();
         let Some(heal) = item.heal_amount() else {
-            return Some(text::text(lang, "not_edible").into());
+            return Some(EatOutcome::NotEdible);
         };
         if self.inv.get(item) == 0 {
-            return Some(text::fmt(lang, "missing_item", &[&text::item_name(lang, item)]));
+            return Some(EatOutcome::MissingItem(item));
         }
         if self.hp >= self.max_hp - 0.5 {
-            return Some(text::text(lang, "hp_full").into());
+            return Some(EatOutcome::HpFull);
         }
         if self.potion_cd > 0.0 {
-            let secs = format!("{:.0}", self.potion_cd.ceil());
-            return Some(text::fmt(lang, "potion_cd", &[&secs]));
+            return Some(EatOutcome::PotionCd(self.potion_cd.ceil() as u32));
         }
         let _ = self.inv.try_take(item, 1);
         self.hp = (self.hp + heal).min(self.max_hp);
         self.potion_cd = 60.0;
-        let heal = format!("{heal:.0}");
-        Some(text::fmt(lang, "drink_hp", &[&text::item_name(lang, item), &heal]))
+        Some(EatOutcome::DrankHp {
+            item,
+            heal: heal.round() as u16,
+        })
+    }
+
+    pub fn try_eat(&mut self) -> Option<String> {
+        let lang = self.lang;
+        self.try_eat_result().map(|out| out.message(lang))
     }
 
     /// 饮用当前选中的魔力药水。
-    pub fn try_drink_mana(&mut self) -> Option<String> {
-        let lang = self.lang;
+    pub fn try_drink_mana_result(&mut self) -> Option<EatOutcome> {
         let item = self.selected_item();
         let Some(mana) = item.mana_amount() else {
-            return Some(text::text(lang, "not_mana_potion").into());
+            return Some(EatOutcome::NotManaPotion);
         };
         if self.inv.get(item) == 0 {
-            return Some(text::fmt(lang, "missing_item", &[&text::item_name(lang, item)]));
+            return Some(EatOutcome::MissingItem(item));
         }
         if self.mp >= self.max_mp - 0.5 {
-            return Some(text::text(lang, "mp_full").into());
+            return Some(EatOutcome::MpFull);
         }
         if self.potion_cd > 0.0 {
-            let secs = format!("{:.0}", self.potion_cd.ceil());
-            return Some(text::fmt(lang, "potion_cd", &[&secs]));
+            return Some(EatOutcome::PotionCd(self.potion_cd.ceil() as u32));
         }
         let _ = self.inv.try_take(item, 1);
         self.mp = (self.mp + mana).min(self.max_mp);
         self.potion_cd = 60.0;
-        let mana = format!("{mana:.0}");
-        Some(text::fmt(lang, "drink_mp", &[&text::item_name(lang, item), &mana]))
+        Some(EatOutcome::DrankMp {
+            item,
+            mana: mana.round() as u16,
+        })
+    }
+
+    pub fn try_drink_mana(&mut self) -> Option<String> {
+        let lang = self.lang;
+        self.try_drink_mana_result().map(|out| out.message(lang))
     }
 
     /// 快速治疗：扫描热键栏与背包中带回复量的物品。
@@ -1121,5 +1357,88 @@ mod tests {
         assert_eq!(p.inv.get(ItemId::COPPER_COIN), 50);
         assert_eq!(crate::shop::coins_total(&p.inv), 150);
         assert!(world.drops.is_empty());
+    }
+
+    #[test]
+    fn equip_and_unequip_results_do_not_depend_on_toast_language() {
+        tr_content::register_play_content();
+        let mut inv = Inventory::default();
+        // 失败原因由枚举决定，文案只是结果的本地化投影。
+        assert_eq!(
+            inv.equip_armor_result(ItemId::TORCH),
+            EquipResult::NotArmor
+        );
+        assert_eq!(
+            inv.equip_armor_result(ItemId::COPPER_HELMET),
+            EquipResult::MissingItem(ItemId::COPPER_HELMET)
+        );
+        assert_eq!(
+            inv.equip_accessory_result(ItemId::TORCH),
+            EquipResult::NotAccessory
+        );
+        inv.add(ItemId::COPPER_HELMET, 1);
+        assert_eq!(
+            inv.equip_armor_result(ItemId::COPPER_HELMET),
+            EquipResult::Equipped(ItemId::COPPER_HELMET)
+        );
+        assert_eq!(inv.armor[0].as_ref().map(|s| s.id), Some(ItemId::COPPER_HELMET));
+        assert!(inv.hotbar.iter().chain(inv.bag.iter()).flatten().all(|s| s.id != ItemId::COPPER_HELMET));
+        assert_eq!(
+            inv.equip_armor_result(ItemId::COPPER_HELMET),
+            EquipResult::MissingItem(ItemId::COPPER_HELMET)
+        );
+        for lang in [GameLang::ZhHans, GameLang::EnUs, GameLang::DeDe] {
+            inv.set_language(lang);
+            let msg = EquipResult::MissingItem(ItemId::COPPER_HELMET).message(lang);
+            assert!(msg.contains(&text::item_name(lang, ItemId::COPPER_HELMET)), "{msg}");
+            assert!(!msg.contains("没有") || lang == GameLang::ZhHans, "{msg}");
+        }
+        inv.set_language(GameLang::EnUs);
+        let result = inv.unequip_armor_result(0).unwrap();
+        assert_eq!(result, UnequipResult::ArmorUnequipped(ItemId::COPPER_HELMET));
+        assert_eq!(inv.get(ItemId::COPPER_HELMET), 1);
+        assert_eq!(inv.unequip_armor_result(0), None);
+        assert_eq!(
+            result.message(GameLang::EnUs),
+            text::text(GameLang::EnUs, "unequip_armor")
+        );
+    }
+
+    #[test]
+    fn structured_place_eat_and_dig_outcomes_message_in_all_languages() {
+        tr_content::register_play_content();
+        assert!(PlaceOutcome::Placed { block: BlockId::WORKBENCH }.is_success());
+        assert!(PlaceOutcome::WallPlaced { wall: WallId::WOOD }.is_success());
+        assert!(!PlaceOutcome::TooFar.is_success());
+        assert!(!PlaceOutcome::WallHelp.is_success());
+        for lang in [GameLang::ZhHans, GameLang::EnUs, GameLang::DeDe] {
+            let placed = PlaceOutcome::Placed { block: BlockId::WORKBENCH }.message(lang);
+            assert!(
+                placed.contains(&text::block_name(lang, BlockId::WORKBENCH)),
+                "{placed}"
+            );
+            let eq = EatOutcome::DrankHp { item: ItemId::LESSER_HEALING_POTION, heal: 50 };
+            assert!(eq.consumed());
+            assert!(eq.message(lang).contains("50"), "{}", eq.message(lang));
+            assert!(!EatOutcome::HpFull.consumed());
+            let dig = DigOutcome::Dropped { target: DigTarget::Block(BlockId::DIRT) };
+            assert!(dig.message(lang).contains(&text::block_name(lang, BlockId::DIRT)));
+            assert_eq!(
+                DigOutcome::TooFar.message(lang),
+                text::text(lang, "too_far")
+            );
+        }
+        // 语言不影响枚举判定：英文环境下把药水喝满仍是同一结果类型。
+        let mut p = Player::new(0.0, 0.0);
+        p.inv.set_language(GameLang::EnUs);
+        p.inv.add(ItemId::LESSER_HEALING_POTION, 2);
+        p.select_item(ItemId::LESSER_HEALING_POTION);
+        p.hp = 10.0;
+        let outcome = p.try_eat_result().unwrap();
+        assert!(matches!(outcome, EatOutcome::DrankHp { .. }));
+        assert!(outcome.consumed());
+        assert_eq!(p.hp, 60.0);
+        p.hp = p.max_hp;
+        assert_eq!(p.try_eat_result(), Some(EatOutcome::HpFull));
     }
 }

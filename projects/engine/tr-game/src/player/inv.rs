@@ -7,6 +7,54 @@ use tr_types::{ArmorSlot, ItemId};
 
 use crate::text::{self, GameLang};
 
+/// 穿戴护甲/饰品的结果：供 UI 事件分支使用，不依赖提示文案反推状态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EquipResult {
+    NotArmor,
+    NotAccessory,
+    MissingItem(ItemId),
+    /// 旧装备无法放回背包；`armor` 区分护甲与饰品。
+    BagFull { armor: bool },
+    Equipped(ItemId),
+    EquippedAccessory(ItemId),
+}
+
+impl EquipResult {
+    pub fn message(self, lang: GameLang) -> String {
+        match self {
+            Self::NotArmor => text::text(lang, "not_armor").into(),
+            Self::NotAccessory => text::text(lang, "not_accessory").into(),
+            Self::MissingItem(id) => {
+                text::fmt(lang, "missing_item", &[&text::item_name(lang, id)])
+            }
+            Self::BagFull { armor: true } => text::text(lang, "equip_armor_full").into(),
+            Self::BagFull { armor: false } => text::text(lang, "equip_accessory_full").into(),
+            Self::Equipped(id) | Self::EquippedAccessory(id) => {
+                text::fmt(lang, "equipped", &[&text::item_name(lang, id)])
+            }
+        }
+    }
+}
+
+/// 卸下装备的结果。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnequipResult {
+    ArmorUnequipped(ItemId),
+    AccessoryUnequipped(ItemId),
+    BagFull { armor: bool },
+}
+
+impl UnequipResult {
+    pub fn message(self, lang: GameLang) -> String {
+        match self {
+            Self::ArmorUnequipped(_) => text::text(lang, "unequip_armor").into(),
+            Self::AccessoryUnequipped(_) => text::text(lang, "unequip_accessory").into(),
+            Self::BagFull { armor: true } => text::text(lang, "unequip_armor_full").into(),
+            Self::BagFull { armor: false } => text::text(lang, "unequip_accessory_full").into(),
+        }
+    }
+}
+
 /// 快捷栏固定格数。
 pub const HOTBAR_LEN: usize = 10;
 /// 无背包道具时的口袋底数。
@@ -419,10 +467,9 @@ impl Inventory {
     }
 
     /// 按原版 `headSlot` / `bodySlot` / `legSlot` 把护甲穿到对应槽；同部位旧件回背包。
-    pub fn equip_armor(&mut self, id: ItemId) -> Option<String> {
-        let lang = self.lang;
+    pub fn equip_armor_result(&mut self, id: ItemId) -> EquipResult {
         let Some(slot) = id.armor_slot() else {
-            return Some(text::text(lang, "not_armor").into());
+            return EquipResult::NotArmor;
         };
         let idx = slot.index();
         let carried = self
@@ -434,14 +481,14 @@ impl Inventory {
             .map(|s| s.count)
             .sum::<u32>();
         if carried == 0 {
-            return Some(text::fmt(lang, "missing_item", &[&text::item_name(lang, id)]));
+            return EquipResult::MissingItem(id);
         }
         // 仅从快捷栏/背包扣除新护甲，不从装备槽里“左手倒右手”。
         let mut need = 1u32;
         need = Self::take_from_slots(&mut self.bag, id, need);
         need = Self::take_from_slots(&mut self.hotbar, id, need);
         if need > 0 {
-            return Some(text::fmt(lang, "missing_item", &[&text::item_name(lang, id)]));
+            return EquipResult::MissingItem(id);
         }
         if let Some(old) = self.armor[idx].take() {
             let left = self.add(old.id, old.count);
@@ -449,11 +496,17 @@ impl Inventory {
                 // 装不下旧甲则复原。
                 let _ = self.add(id, 1);
                 self.armor[idx] = Some(old);
-                return Some(text::text(lang, "equip_armor_full").into());
+                return EquipResult::BagFull { armor: true };
             }
         }
         self.armor[idx] = Some(ItemStack::new(id, 1));
-        Some(text::fmt(lang, "equipped", &[&text::item_name(lang, id)]))
+        EquipResult::Equipped(id)
+    }
+
+    /// 旧文本接口：保留给既有调用方与测试，内部走结构化结果。
+    pub fn equip_armor(&mut self, id: ItemId) -> Option<String> {
+        let lang = self.lang;
+        Some(self.equip_armor_result(id).message(lang))
     }
 
     /// 当前身上是否有任意护甲件。
@@ -476,26 +529,52 @@ impl Inventory {
     }
 
     /// 装备饰品到饰品槽。
-    pub fn equip_accessory(&mut self, id: ItemId) -> Option<String> {
-        let lang = self.lang;
+    pub fn equip_accessory_result(&mut self, id: ItemId) -> EquipResult {
         if !id.is_accessory() {
-            return Some(text::text(lang, "not_accessory").into());
+            return EquipResult::NotAccessory;
         }
         if self.get(id) == 0 {
-            return Some(text::fmt(lang, "missing_item", &[&text::item_name(lang, id)]));
+            return EquipResult::MissingItem(id);
         }
         if let Some(old) = self.accessory.take() {
             let left = self.add(old.id, old.count);
             if left > 0 {
                 self.accessory = Some(old);
-                return Some(text::text(lang, "equip_accessory_full").into());
+                return EquipResult::BagFull { armor: false };
             }
         }
         if !self.try_take(id, 1) {
-            return Some(text::fmt(lang, "missing_item", &[&text::item_name(lang, id)]));
+            return EquipResult::MissingItem(id);
         }
         self.accessory = Some(ItemStack::new(id, 1));
-        Some(text::fmt(lang, "equipped", &[&text::item_name(lang, id)]))
+        EquipResult::EquippedAccessory(id)
+    }
+
+    pub fn equip_accessory(&mut self, id: ItemId) -> Option<String> {
+        let lang = self.lang;
+        Some(self.equip_accessory_result(id).message(lang))
+    }
+
+    /// 卸下指定护甲槽；空槽返回 `None`。
+    pub fn unequip_armor_result(&mut self, slot: usize) -> Option<UnequipResult> {
+        let stack = self.armor.get_mut(slot)?.take()?;
+        let left = self.add(stack.id, stack.count);
+        if left > 0 {
+            self.armor[slot] = Some(ItemStack::new(stack.id, left));
+            return Some(UnequipResult::BagFull { armor: true });
+        }
+        Some(UnequipResult::ArmorUnequipped(stack.id))
+    }
+
+    /// 卸下饰品；空槽返回 `None`。
+    pub fn unequip_accessory_result(&mut self) -> Option<UnequipResult> {
+        let stack = self.accessory.take()?;
+        let left = self.add(stack.id, stack.count);
+        if left > 0 {
+            self.accessory = Some(ItemStack::new(stack.id, left));
+            return Some(UnequipResult::BagFull { armor: false });
+        }
+        Some(UnequipResult::AccessoryUnequipped(stack.id))
     }
 
     pub fn has_cloud_jump(&self) -> bool {

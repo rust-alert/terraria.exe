@@ -401,6 +401,7 @@ pub fn spawn_guide(world: &World) -> TownNpc {
 
 /// 把无家可归的 NPC 填进空房；需要时生成商人。返回提示。
 pub fn assign_homes(
+    lang: crate::text::GameLang,
     world: &World,
     houses: &mut [HouseSlot],
     npcs: &mut Vec<TownNpc>,
@@ -414,7 +415,11 @@ pub fn assign_homes(
             let kind = npc.kind;
             npc.move_into(house_i, stand);
             houses[house_i].occupied = Some(kind.npc_id());
-            return Some(format!("{} 搬进了新房子", kind.label()));
+            return Some(crate::text::fmt(
+                lang,
+                "npc_moved_in",
+                &[&kind.label_lang(lang)],
+            ));
         }
     }
 
@@ -427,7 +432,7 @@ pub fn assign_homes(
             m.move_into(house_i, stand);
             houses[house_i].occupied = Some(TownKind::Merchant.npc_id());
             npcs.push(m);
-            return Some("商人听说有空房，搬来了".into());
+            return Some(crate::text::text(lang, "merchant_moved_in").into());
         }
     }
     None

@@ -260,13 +260,13 @@ impl TerrariaState {
                     text::text(lang, "wake_spawn").into()
                 });
             }
-            if let Some(msg) = player.pickup_nearby(world) {
-                if msg.contains(&text::item_name(lang, tr_types::ItemId::COPPER_COIN)) {
+            if let Some(result) = player.pickup_nearby_result(world) {
+                if result.picked_up(tr_types::ItemId::COPPER_COIN) {
                     sfx::coins(&self.audio.sfx, &self.audio.audio);
                 } else {
                     sfx::pickup(&self.audio.sfx, &self.audio.audio);
                 }
-                toast = Some(msg);
+                toast = Some(result.message(lang));
             }
 
             let mut flush_cursor = false;
@@ -391,11 +391,11 @@ impl TerrariaState {
                 } else if player.selected_item().is_grapple() && player.can_swing() {
                     let aim_x = world_of_screen(mx, self.camera.x);
                     let aim_y = world_of_screen(my, self.camera.y);
-                    if let Some(msg) = crate::grapple::try_use(player, aim_x, aim_y) {
-                        if msg.contains(text::prefix(lang, "grapple_throw")) {
+                    if let Some(outcome) = crate::grapple::try_use_result(player, aim_x, aim_y) {
+                        if outcome == crate::grapple::GrappleOutcome::Thrown {
                             sfx::place(&self.audio.sfx, &self.audio.audio);
                         }
-                        toast = Some(msg);
+                        toast = Some(outcome.message(lang));
                     }
                 }
             }
@@ -433,11 +433,11 @@ impl TerrariaState {
                     }
                 }
                 if frame.input.mouse_pressed(MouseBtn::Right) {
-                    if let Some(msg) = crate::use_item::secondary_use(player, world, tx, ty) {
-                        if msg.ends_with(text::suffix(lang, "wall_bg")) {
+                    if let Some(outcome) = crate::use_item::secondary_use_result(player, world, tx, ty) {
+                        if outcome.is_success() {
                             sfx::place(&self.audio.sfx, &self.audio.audio);
                         }
-                        toast = Some(msg);
+                        toast = Some(outcome.message(lang));
                     }
                 }
             }
@@ -516,24 +516,18 @@ fn apply_primary(
 ) {
     use crate::use_item::PrimaryOutcome;
     match out {
-        PrimaryOutcome::Eat(msg) => {
-            if msg.starts_with(text::prefix(lang, "eat_self")) {
+        PrimaryOutcome::Eat(outcome) => {
+            if outcome.consumed() {
                 sfx::pickup(bank, audio);
             }
-            *toast = Some(msg);
+            *toast = Some(outcome.message(lang));
         }
-        PrimaryOutcome::Teleport(msg) => {
+        PrimaryOutcome::Teleport => {
             sfx::pickup(bank, audio);
-            *toast = Some(msg);
+            *toast = Some(text::text(lang, "teleport_home").into());
         }
-        PrimaryOutcome::Place { msg, tx, ty } => {
-            let failed = msg == text::text(lang, "too_far")
-                || msg == text::text(lang, "stump_self")
-                || msg == text::text(lang, "cannot_place")
-                || msg == text::text(lang, "no_block")
-                || msg.starts_with(text::prefix(lang, "missing_item"))
-                || msg.starts_with(text::prefix(lang, "sapling_ground"));
-            if !failed {
+        PrimaryOutcome::Place { outcome, tx, ty } => {
+            if outcome.is_success() {
                 sfx::place(bank, audio);
                 crate::fx::burst_dust(
                     dust,
@@ -542,59 +536,76 @@ fn apply_primary(
                     0.4,
                 );
             }
+            let msg = outcome.message(lang);
             *toast = Some(fmt(lang, "place_result", &[&msg]));
         }
-        PrimaryOutcome::Dig { msg, tx, ty } => {
-            cue_dig_fx(lang, bank, audio, dust, tx, ty, &msg);
-            *toast = Some(msg);
+        PrimaryOutcome::Dig { outcome, tx, ty } => {
+            cue_dig_fx(lang, bank, audio, dust, tx, ty, outcome);
+            *toast = Some(outcome.message(lang));
         }
         PrimaryOutcome::Melee(msg) => {
             sfx::melee_hit(bank, audio);
             *toast = Some(msg);
         }
-        PrimaryOutcome::Ranged(msg) => {
-            sfx::melee_hit(bank, audio);
-            *toast = Some(msg);
+        PrimaryOutcome::Ranged(fire) => {
+            if fire.is_fired() {
+                sfx::melee_hit(bank, audio);
+            }
+            *toast = fire.message(lang);
         }
     }
 }
 
-fn cue_dig(lang: GameLang, bank: &crate::sfx::SfxBank, audio: &spark_audio::AudioBus, msg: &str) {
-    if msg == text::text(lang, "too_far") {
-        return;
-    }
-    if msg.contains(text::prefix(lang, "dropped")) || msg.contains(text::prefix(lang, "broke")) {
-        sfx::dig_break(bank, audio);
-    } else if msg.contains(text::block_name(lang, tr_types::BlockId::STONE).as_str())
-        || msg.contains(text::block_name(lang, tr_types::BlockId::IRON_ORE).as_str())
-        || msg.contains(text::block_name(lang, tr_types::BlockId::COPPER_ORE).as_str())
-    {
-        sfx::dig_tink(bank, audio);
-    } else {
-        sfx::dig_chip(bank, audio);
-    }
-}
-
 fn cue_dig_fx(
-    lang: GameLang,
+    _lang: GameLang,
     bank: &crate::sfx::SfxBank,
     audio: &spark_audio::AudioBus,
     dust: &mut Vec<crate::fx::DustParticle>,
     tx: i32,
     ty: i32,
-    msg: &str,
+    outcome: crate::player::DigOutcome,
 ) {
-    cue_dig(lang, bank, audio, msg);
-    if msg == text::text(lang, "too_far") {
-        return;
-    }
-    let x = tx as f32 * TILE + TILE * 0.5;
-    let y = ty as f32 * TILE + TILE * 0.5;
-    if msg.contains(text::prefix(lang, "dropped")) || msg.contains(text::prefix(lang, "broke")) {
-        crate::fx::burst_chips(dust, x, y);
-        crate::fx::burst_dust(dust, x, y + TILE * 0.25, 0.7);
-    } else {
-        crate::fx::burst_dust(dust, x, y, 0.35);
+    use crate::player::{DigOutcome, DigTarget};
+    match outcome {
+        DigOutcome::TooFar => {}
+        DigOutcome::Dropped { .. }
+        | DigOutcome::Broke { .. }
+        | DigOutcome::TreeFelled { .. }
+        | DigOutcome::BranchDropped => {
+            sfx::dig_break(bank, audio);
+            let x = tx as f32 * TILE + TILE * 0.5;
+            let y = ty as f32 * TILE + TILE * 0.5;
+            crate::fx::burst_chips(dust, x, y);
+            crate::fx::burst_dust(dust, x, y + TILE * 0.25, 0.7);
+        }
+        DigOutcome::Progress {
+            target: DigTarget::Block(block),
+            ..
+        }
+        | DigOutcome::NeedPick { block, .. } => {
+            if matches!(
+                block,
+                tr_types::BlockId::STONE
+                    | tr_types::BlockId::IRON_ORE
+                    | tr_types::BlockId::COPPER_ORE
+            ) {
+                sfx::dig_tink(bank, audio);
+            } else {
+                sfx::dig_chip(bank, audio);
+            }
+            let x = tx as f32 * TILE + TILE * 0.5;
+            let y = ty as f32 * TILE + TILE * 0.5;
+            crate::fx::burst_dust(dust, x, y, 0.35);
+        }
+        DigOutcome::Progress {
+            target: DigTarget::Wall(_),
+            ..
+        } => {
+            sfx::dig_chip(bank, audio);
+            let x = tx as f32 * TILE + TILE * 0.5;
+            let y = ty as f32 * TILE + TILE * 0.5;
+            crate::fx::burst_dust(dust, x, y, 0.35);
+        }
     }
 }
 

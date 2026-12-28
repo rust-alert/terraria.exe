@@ -41,17 +41,35 @@ impl Grapple {
     }
 }
 
+/// 钩爪操作结果：宿主按枚举播放音效，不靠文本匹配。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GrappleOutcome {
+    NoGrapple,
+    Retracted,
+    Thrown,
+}
+
+impl GrappleOutcome {
+    pub fn message(self, lang: crate::text::GameLang) -> String {
+        match self {
+            Self::NoGrapple => crate::text::text(lang, "grapple_none").into(),
+            Self::Retracted => crate::text::text(lang, "grapple_retract").into(),
+            Self::Thrown => crate::text::text(lang, "grapple_throw").into(),
+        }
+    }
+}
+
 /// 手持钩爪时按 Q：有绳则收回，否则朝瞄准点发射。
-pub fn try_use(player: &mut Player, aim_x: f32, aim_y: f32) -> Option<String> {
+pub fn try_use_result(player: &mut Player, aim_x: f32, aim_y: f32) -> Option<GrappleOutcome> {
     if !player.selected_item().is_grapple() {
         return None;
     }
     if player.inv.get(ItemId::GRAPPLE) == 0 {
-        return Some("没有钩爪".into());
+        return Some(GrappleOutcome::NoGrapple);
     }
     if player.grapple.is_some() {
         player.grapple = None;
-        return Some("收回钩爪".into());
+        return Some(GrappleOutcome::Retracted);
     }
     let (px, py, pw, ph) = player.hitbox();
     let ox = px + pw * 0.5;
@@ -71,7 +89,13 @@ pub fn try_use(player: &mut Player, aim_x: f32, aim_y: f32) -> Option<String> {
         },
     });
     player.mark_swing_for(0.18);
-    Some("抛出钩爪".into())
+    Some(GrappleOutcome::Thrown)
+}
+
+/// 旧文本接口。
+pub fn try_use(player: &mut Player, aim_x: f32, aim_y: f32) -> Option<String> {
+    let lang = player.lang;
+    try_use_result(player, aim_x, aim_y).map(|out| out.message(lang))
 }
 
 /// 挂点时覆盖本帧速度（在 `move_axis` 之前调用）。

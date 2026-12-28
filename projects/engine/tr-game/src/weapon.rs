@@ -60,14 +60,50 @@ pub fn is_shortsword_projectile(type_id: u16) -> bool {
     (938..=945).contains(&type_id) || type_id == 1127
 }
 
+/// 开火结果：成功附带攻击报告，失败按原因枚举给出本地化提示。
+#[derive(Debug, Clone, PartialEq)]
+pub enum FireOutcome {
+    Fired { report: String },
+    MissingItem(ItemId),
+    NoProjectile,
+    MissingAmmo(ItemId),
+    ManaLow(f32),
+}
+
+impl FireOutcome {
+    pub fn is_fired(&self) -> bool {
+        matches!(self, Self::Fired { .. })
+    }
+
+    pub fn message(&self, lang: crate::text::GameLang) -> Option<String> {
+        match self {
+            Self::Fired { report } => Some(report.clone()),
+            Self::MissingItem(id) => Some(fmt(
+                lang,
+                "missing_item",
+                &[&text::item_name(lang, *id)],
+            )),
+            Self::NoProjectile => Some(text::text(lang, "weapon_no_projectile").into()),
+            Self::MissingAmmo(id) => Some(fmt(
+                lang,
+                "missing_ammo",
+                &[&text::item_name(lang, *id)],
+            )),
+            Self::ManaLow(cost) => {
+                Some(fmt(lang, "mana_low", &[&format!("{cost:.0}")]))
+            }
+        }
+    }
+}
+
 /// 朝世界坐标瞄准点开火；成功时推入 `out` 并扣弹药 / 魔力。
-pub fn try_fire(
+pub fn try_fire_result(
     player: &mut Player,
     world: &World,
     aim_x: f32,
     aim_y: f32,
     out: &mut Vec<Projectile>,
-) -> Option<String> {
+) -> Option<FireOutcome> {
     let item = player.selected_item();
     let Some(wpn) = item.weapon() else {
         return None;
@@ -76,14 +112,14 @@ pub fn try_fire(
         return None;
     }
     if player.inv.get(item) == 0 {
-        return Some(fmt(player.lang, "missing_item", &[&text::item_name(player.lang, item)]));
+        return Some(FireOutcome::MissingItem(item));
     }
     // 先确认武器有原版投射物，再扣除弹药与魔力，避免失败时白扣资源。
     let Some(type_id) = wpn.projectile else {
         if wpn.kind == WeaponKind::Melee {
             return None;
         }
-        return Some("该武器未配置原版投射物".into());
+        return Some(FireOutcome::NoProjectile);
     };
     let thrust = wpn.kind == WeaponKind::Melee && is_shortsword_projectile(type_id);
     if !thrust && !matches!(wpn.kind, WeaponKind::Ranged | WeaponKind::Magic) {
@@ -91,11 +127,11 @@ pub fn try_fire(
     }
     if let Some(ammo) = wpn.ammo {
         if player.inv.get(ammo) == 0 {
-            return Some(fmt(player.lang, "missing_ammo", &[&text::item_name(player.lang, ammo)]));
+            return Some(FireOutcome::MissingAmmo(ammo));
         }
     }
     if wpn.mana_cost > 0.0 && !player.try_spend_mana(wpn.mana_cost) {
-        return Some(fmt(player.lang, "mana_low", &[&format!("{:.0}", wpn.mana_cost)]));
+        return Some(FireOutcome::ManaLow(wpn.mana_cost));
     }
 
     let (px, py, pw, ph) = player.hitbox();
@@ -141,15 +177,17 @@ pub fn try_fire(
             },
         });
         player.mark_swing_for(wpn.interval);
-        return Some(fmt(
-            player.lang,
-            "attack_report",
-            &[
-                text::weapon_kind_name(player.lang, wpn.kind),
-                text::damage_name(player.lang, wpn.dtype),
-                &format!("{:.0}", wpn.damage),
-            ],
-        ));
+        return Some(FireOutcome::Fired {
+            report: fmt(
+                player.lang,
+                "attack_report",
+                &[
+                    text::weapon_kind_name(player.lang, wpn.kind),
+                    text::damage_name(player.lang, wpn.dtype),
+                    &format!("{:.0}", wpn.damage),
+                ],
+            ),
+        });
     }
 
     // 原版 `Projectile.NewProjectile` 的 `shootSpeed` 单位是像素 / 游戏刻。
@@ -188,15 +226,29 @@ pub fn try_fire(
     });
     player.mark_swing_for(wpn.interval);
     let _ = world; // 预留：日后穿墙判定按武器
-    Some(fmt(
-        player.lang,
-        "attack_report",
-        &[
-            text::weapon_kind_name(player.lang, wpn.kind),
-            text::damage_name(player.lang, wpn.dtype),
-            &format!("{:.0}", wpn.damage),
-        ],
-    ))
+    Some(FireOutcome::Fired {
+        report: fmt(
+            player.lang,
+            "attack_report",
+            &[
+                text::weapon_kind_name(player.lang, wpn.kind),
+                text::damage_name(player.lang, wpn.dtype),
+                &format!("{:.0}", wpn.damage),
+            ],
+        ),
+    })
+}
+
+/// 旧文本接口：保留给既有测试与调用方。
+pub fn try_fire(
+    player: &mut Player,
+    world: &World,
+    aim_x: f32,
+    aim_y: f32,
+    out: &mut Vec<Projectile>,
+) -> Option<String> {
+    let lang = player.lang;
+    try_fire_result(player, world, aim_x, aim_y, out).and_then(|f| f.message(lang))
 }
 
 fn lerp_value(min: f32, max: f32, value: f32) -> f32 {

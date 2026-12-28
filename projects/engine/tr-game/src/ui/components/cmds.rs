@@ -4,7 +4,7 @@
 pub const ACT_TITLE_SINGLE: &str = "title.single";
 /// 标题：退出。
 pub const ACT_TITLE_EXIT: &str = "title.exit";
-/// 标题 stub 动作（与 [`ROOT_STUBS`] 一一对应）。
+/// 标题 stub 动作（与 [`ROOT_STUB_KEYS`] 一一对应）。
 pub const ACT_TITLE_STUBS: &[&str] = &[
     "title.stub.0",
     "title.stub.1",
@@ -57,10 +57,11 @@ pub const CMD_CHAR_PLAY_BASE: u64 = 1_000;
 pub const CMD_WORLD_PLAY_BASE: u64 = 5_000;
 
 /// 与根菜单 stub 项一一对应（跳过「单人」「退出」）。
-pub const ROOT_STUBS: &[&str] = &[
-    "多人模式尚未实装",
-    "成就尚未实装",
-    "创意工坊尚未实装",
-    "设置尚未实装",
-    "制作人员尚未实装",
+/// 这里只存 `text.rs` 键；实际显示按当前语言查表。
+pub const ROOT_STUB_KEYS: &[&str] = &[
+    "stub_multiplayer",
+    "stub_achievements",
+    "stub_workshop",
+    "stub_settings",
+    "stub_credits",
 ];
