@@ -47,6 +47,9 @@ const EQUIP_TOP_Y: f32 = 174.0;
 const COIN_X: f32 = 497.0;
 const AMMO_X: f32 = 534.0;
 const COIN_AMMO_TITLE_Y: f32 = 84.0;
+const COIN_AMMO_TITLE_X: f32 = 496.0;
+const COIN_AMMO_TITLE_GAP: f32 = 6.0;
+const COIN_AMMO_TITLE_FONT: f32 = 0.85 * ITEMSTACK_FONT;
 const COIN_AMMO_TOP_Y: f32 = 85.0;
 const COIN_AMMO_SCALE: f32 = 0.6;
 /// 原版 `Main.DrawTrashItemSlot`：默认 `(448, 258)` scale 0.85；箱子/商店打开时 `+5,+168` scale 0.755。
@@ -56,6 +59,63 @@ const TRASH_SCALE: f32 = 0.85;
 const TRASH_CHEST_DX: f32 = 5.0;
 const TRASH_CHEST_DY: f32 = 168.0;
 const TRASH_CHEST_SCALE: f32 = 0.755;
+
+/// 钱币/弹药标题的 UI 像素布局（与 widget 文本测量器一致，按当前语言实测宽度排布）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CoinAmmoTitleLayout {
+    pub coins_x: f32,
+    pub ammo_x: f32,
+    pub y: f32,
+    pub coins_w: f32,
+    pub ammo_w: f32,
+    pub font_px: f32,
+}
+
+std::thread_local! {
+    static TITLE_MEASURER: std::cell::RefCell<Box<dyn spark_widget::TextMeasurer>> =
+        std::cell::RefCell::new(match spark_widget::FontMeasurer::try_system() {
+            Some(font) => Box::new(font) as Box<dyn spark_widget::TextMeasurer>,
+            None => Box::new(spark_widget::EstimateMeasurer) as Box<dyn spark_widget::TextMeasurer>,
+        });
+}
+
+/// 用与 `UiRuntime` 默认一致的测量器测标签宽度；失败/空文本时回退估算。
+pub fn measure_title_width(text: &str, font_px: f32) -> f32 {
+    TITLE_MEASURER.with(|cell| {
+        let style = spark_widget::TextStyle {
+            size: font_px,
+            ..Default::default()
+        };
+        cell.borrow_mut().measure(text, &style, None).size.x
+    })
+}
+
+/// 原版位置 `(496, 84)`/`(532, 84)` 在英文/德文下会粘连；
+/// 保留原版锚点，仅当左侧标题按实测宽度越过右侧起点时右移（并夹在屏幕内）。
+pub fn coin_ammo_title_layout(lang: crate::text::GameLang, ui_w: f32) -> CoinAmmoTitleLayout {
+    let coins = crate::text::text(lang, "bag_coins");
+    let ammo = crate::text::text(lang, "bag_ammo");
+    let coins_w = measure_title_width(coins, COIN_AMMO_TITLE_FONT);
+    let ammo_w = measure_title_width(ammo, COIN_AMMO_TITLE_FONT);
+    let mut coins_x = COIN_AMMO_TITLE_X;
+    let mut ammo_x = AMMO_X.max(coins_x + coins_w + COIN_AMMO_TITLE_GAP);
+    let limit = (ui_w - 8.0).max(0.0);
+    let overflow = (ammo_x + ammo_w - limit).max(0.0);
+    if overflow > 0.0 {
+        // 先整体左移；最多移到左边距 8，保持两标题间实测间距。
+        let shift = overflow.min(coins_x - 8.0);
+        coins_x -= shift;
+        ammo_x -= shift;
+    }
+    CoinAmmoTitleLayout {
+        coins_x,
+        ammo_x,
+        y: COIN_AMMO_TITLE_Y,
+        coins_w,
+        ammo_w,
+        font_px: COIN_AMMO_TITLE_FONT,
+    }
+}
 
 /// 原版装备行 y：`(int)(174 + row*56*0.85) + (row > 2 ? 4 : 0)`（第 4 行起与护甲三槽留 4px 缝）。
 fn equip_row_y(row: usize) -> f32 {
@@ -136,10 +196,11 @@ impl BagPanel {
                 ..Style::default()
             })
             .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 1280.0, 720.0))
-            .child(section_label("title", "物品栏", Color::rgba(1.0, 1.0, 1.0, 1.0), 16.0))
-            .child(section_label("craft-title", "制作", HUD_TEXT_MAIN, 12.0))
-            .child(section_label("coins-title", "钱币", Color::rgba(1.0, 1.0, 1.0, 1.0), 12.0))
-            .child(section_label("ammo-title", "弹药", Color::rgba(1.0, 1.0, 1.0, 1.0), 12.0));
+            // 占位文本留空；`sync()` 每帧按 `snap.lang` 从 `text.rs` 覆盖标题/钱币/弹药。
+            .child(section_label("title", "", Color::rgba(1.0, 1.0, 1.0, 1.0), 16.0))
+            .child(section_label("craft-title", "", HUD_TEXT_MAIN, 12.0))
+            .child(section_label("coins-title", "", Color::rgba(1.0, 1.0, 1.0, 1.0), 12.0))
+            .child(section_label("ammo-title", "", Color::rgba(1.0, 1.0, 1.0, 1.0), 12.0));
 
         for i in 0..CRAFT_ROW_CAP {
             root = root.child(InvSlotChrome::build(format!("craft-slot-{i}")));
@@ -276,10 +337,12 @@ impl BagPanel {
         set_font_size(tree, self.title, Some(ITEMSTACK_FONT * 1.2 * k));
         set_foreground(tree, self.title, Some(Color::rgba(1.0, 1.0, 1.0, 1.0)));
         // 原版 `Lang.inter[26/27]`（"Coins"/"Ammo"）画在 (496,84)/(532,84)，字级 0.75×MouseText。
-        place_label(tree, self.coins_title, 496.0 * k, COIN_AMMO_TITLE_Y * k, true, Some(crate::text::text(snap.lang, "bag_coins")));
-        place_label(tree, self.ammo_title, 532.0 * k, COIN_AMMO_TITLE_Y * k, true, Some(crate::text::text(snap.lang, "bag_ammo")));
+        // 英文/德文标题按实测宽度重新定位，避免 `CoinsAmmo` 粘连。
+        let titles = coin_ammo_title_layout(snap.lang, ui_w);
+        place_label(tree, self.coins_title, titles.coins_x * k, titles.y * k, true, Some(crate::text::text(snap.lang, "bag_coins")));
+        place_label(tree, self.ammo_title, titles.ammo_x * k, titles.y * k, true, Some(crate::text::text(snap.lang, "bag_ammo")));
         for id in [self.coins_title, self.ammo_title] {
-            set_font_size(tree, id, Some(0.85 * ITEMSTACK_FONT * k));
+            set_font_size(tree, id, Some(titles.font_px * k));
             set_foreground(tree, id, Some(Color::rgba(1.0, 1.0, 1.0, 1.0)));
         }
 
@@ -586,6 +649,95 @@ fn place_label(
         set_absolute_offset(tree, id, x, y);
         if let Some(t) = text {
             set_text(tree, id, t);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::render::hud::{hud_ui_k, minimap_screen_rect, INV_SCALE, INV_TEX};
+
+    fn overlaps(a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)) -> bool {
+        a.0 < b.0 + b.2 && a.0 + a.2 > b.0 && a.1 < b.1 + b.3 && a.1 + a.3 > b.1
+    }
+
+    #[test]
+    fn bag_title_and_equip_layout_matrix_all_sizes_dpi_and_languages() {
+        let sizes = [
+            ("720p", 1280.0_f32, 720.0_f32),
+            ("900p", 1600.0, 900.0),
+            ("1080p", 1920.0, 1080.0),
+            ("1440p", 2560.0, 1440.0),
+        ];
+        let dpis = [1.0_f32, 1.25, 1.5];
+        for lang in [
+            crate::text::GameLang::ZhHans,
+            crate::text::GameLang::EnUs,
+            crate::text::GameLang::DeDe,
+        ] {
+            for (label, sw, sh) in sizes {
+                for dpi in dpis {
+                    let k = hud_ui_k(sh, dpi);
+                    let ui_w = sw / k;
+                    let ui_h = sh / k;
+                    let ctx = format!("{label} dpi={dpi} lang={lang:?} ui={ui_w:.1}x{ui_h:.1}");
+
+                    // 钱币/弹药标题按实测宽度排布：不重叠、不越界。
+                    let t = coin_ammo_title_layout(lang, ui_w);
+                    let coins_h = t.font_px * 1.25;
+                    let coins = (t.coins_x, t.y, t.coins_w, coins_h);
+                    let ammo = (t.ammo_x, t.y, t.ammo_w, coins_h);
+                    assert!(!overlaps(coins, ammo), "标题重叠: {ctx} {t:?}");
+                    assert!(
+                        t.coins_x >= 0.0 && t.ammo_x >= t.coins_x + t.coins_w,
+                        "标题顺序异常: {ctx} {t:?}"
+                    );
+                    assert!(
+                        t.ammo_x + t.ammo_w <= ui_w - 7.9,
+                        "标题越右界: {ctx} {t:?}"
+                    );
+                    assert!(t.y + coins_h <= ui_h, "标题越下界: {ctx} {t:?}");
+
+                    // 背包网格本身不越界。
+                    let grid_right = 20.0 + 10.0 * 56.0 * INV_SCALE;
+                    let grid_bottom = 20.0 + 5.0 * 56.0 * INV_SCALE;
+                    assert!(grid_right <= ui_w, "背包网格越右界: {ctx}");
+                    assert!(grid_bottom <= ui_h, "背包网格越下界: {ctx}");
+
+                    // 装备三列 × 8 行、配装按钮：不越界，且不压右上小地图。
+                    let map = minimap_screen_rect(sw, k);
+                    let map_rect = (map.x, map.y, map.w, map.h);
+                    let slot = INV_TEX * INV_SCALE;
+                    for col in 0..EQUIP_COLS {
+                        let x = ui_w - EQUIP_X_INSETS[col] - EQUIP_MAP_AVOID;
+                        assert!(x >= 0.0, "装备列越左界: {ctx} col={col}");
+                        assert!(x + slot <= ui_w, "装备列越右界: {ctx} col={col}");
+                        for row in 0..EQUIP_ROWS {
+                            let y = equip_row_y(row);
+                            assert!(y >= 0.0 && y + slot <= ui_h, "装备槽越界: {ctx} {col}/{row}");
+                            let phys = (x * k, y * k, slot * k, slot * k);
+                            assert!(
+                                !overlaps(phys, map_rect),
+                                "装备槽压小地图: {ctx} {col}/{row} slot={phys:?} map={map_rect:?}"
+                            );
+                        }
+                    }
+                    let btn_x = ui_w - 58.0 + 14.0 - EQUIP_MAP_AVOID;
+                    for i in 0..3usize {
+                        let by = EQUIP_TOP_Y - 2.0 + (32.0 + 4.0) * i as f32;
+                        let bx = btn_x + 16.0 - 19.0;
+                        let by_top = by + 16.0 - 17.0;
+                        assert!(bx >= 0.0 && bx + 38.0 <= ui_w, "配装按钮越界: {ctx} i={i}");
+                        assert!(by_top >= 0.0 && by_top + 34.0 <= ui_h, "配装按钮越界: {ctx} i={i}");
+                        let phys = (bx * k, by_top * k, 38.0 * k, 34.0 * k);
+                        assert!(
+                            !overlaps(phys, map_rect),
+                            "配装按钮压小地图: {ctx} i={i} btn={phys:?} map={map_rect:?}"
+                        );
+                    }
+                }
+            }
         }
     }
 }
