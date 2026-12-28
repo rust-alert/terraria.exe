@@ -107,6 +107,72 @@ fn draw_lit_rect(
     }
 }
 
+/// 原版 `TileDrawing.DrawTile` 普通斜坡切片渲染（`TileDrawing.cs:1571–1604`）。
+///
+/// 斜坡按 2px 源宽切成 8 条竖片并逐片缩短，再加一条 16×2 的底边/顶边；
+/// 这等价原版对 `Tiles_*` 图集做的 8 次 `TileBatch.Draw`，不改贴图内容。
+#[allow(clippy::too_many_arguments)]
+fn draw_slope_block(
+    draw: &mut DrawList,
+    lmap: &LightMap,
+    tx: i32,
+    ty: i32,
+    tex: TextureId,
+    uv: Rect,
+    sx: f32,
+    sy: f32,
+    tile_px: f32,
+    slope: u8,
+) {
+    let pps = tile_px / 16.0;
+    for i in 0..8i32 {
+        let (num3, num6, num4, num5) = match slope {
+            1 => (0, i * 2, 14 - i * 2, 0),
+            2 => (0, 16 - i * 2 - 2, 14 - i * 2, 0),
+            3 => (i * -2, i * 2, 16 - i * 2, i * 2),
+            _ => (i * -2, 16 - i * 2 - 2, 16 - i * 2, i * 2),
+        };
+        if num4 <= 0 {
+            continue;
+        }
+        let dy = i * 2 + num3;
+        draw_lit_rect(
+            draw,
+            lmap,
+            tx,
+            ty,
+            tex,
+            Rect::new(sx + num6 as f32 * pps, sy + dy as f32 * pps, 2.0 * pps, num4 as f32 * pps),
+            Rect::new(
+                uv.x + num6 as f32 / 16.0 * uv.w,
+                uv.y + num5 as f32 / 16.0 * uv.h,
+                2.0 / 16.0 * uv.w,
+                num4 as f32 / 16.0 * uv.h,
+            ),
+            Color::rgb(1.0, 1.0, 1.0),
+            num6 as f32 / 16.0,
+            dy as f32 / 16.0,
+            (num6 + 2) as f32 / 16.0,
+            (dy + num4) as f32 / 16.0,
+        );
+    }
+    let num7: i32 = if slope <= 2 { 14 } else { 0 };
+    draw_lit_rect(
+        draw,
+        lmap,
+        tx,
+        ty,
+        tex,
+        Rect::new(sx, sy + num7 as f32 * pps, tile_px, 2.0 * pps),
+        Rect::new(uv.x, uv.y + num7 as f32 / 16.0 * uv.h, uv.w, 2.0 / 16.0 * uv.h),
+        Color::rgb(1.0, 1.0, 1.0),
+        0.0,
+        num7 as f32 / 16.0,
+        1.0,
+        (num7 + 2) as f32 / 16.0,
+    );
+}
+
 fn entity_light(lmap: &LightMap, x: f32, y: f32) -> LightSample {
     lmap.sample((x / TILE).floor() as i32, (y / TILE).floor() as i32)
 }
@@ -480,8 +546,23 @@ impl TerrariaState {
                 let sy = screen_of(ty as f32 * TILE, self.camera.y);
 
                 if let Some(view) = self.render.tile_atlas.block_framed(world, tx, ty) {
-                    let (_slope, half) = world.shape(tx, ty);
-                    if half {
+                    let (slope, half) = world.shape(tx, ty);
+                    if slope != tr_types::SlopeKind::None && !matches!(id.0, 421 | 422) {
+                        // 原版 `TileDrawing.DrawTile`（TileDrawing.cs:1571–1604）：
+                        // 普通斜坡不是整格矩形，而是 8 条 2px 竖切片 + 一条 16×2 底/顶边。
+                        draw_slope_block(
+                            draw,
+                            &lmap,
+                            tx,
+                            ty,
+                            view.tex,
+                            view.uv,
+                            sx,
+                            sy,
+                            tile_px,
+                            slope as u8,
+                        );
+                    } else if half {
                         // 原版半砖：取帧上半 8px 画在格子下半 8px，光照覆盖目标下半格。
                         let quv = Rect::new(view.uv.x, view.uv.y, view.uv.w, view.uv.h * 0.5);
                         draw_lit_rect(
@@ -684,8 +765,21 @@ impl TerrariaState {
                 let sx = screen_of(tx as f32 * TILE, cam_x);
                 let sy = screen_of(ty as f32 * TILE, cam_y);
                 if let Some(view) = self.render.tile_atlas.block_framed(world, tx, ty) {
-                    let (_slope, half) = world.shape(tx, ty);
-                    if half {
+                    let (slope, half) = world.shape(tx, ty);
+                    if slope != tr_types::SlopeKind::None && !matches!(id.0, 421 | 422) {
+                        draw_slope_block(
+                            draw,
+                            &lmap,
+                            tx,
+                            ty,
+                            view.tex,
+                            view.uv,
+                            sx,
+                            sy,
+                            tile_px,
+                            slope as u8,
+                        );
+                    } else if half {
                         let quv = Rect::new(view.uv.x, view.uv.y, view.uv.w, view.uv.h * 0.5);
                         draw_lit_rect(
                             draw,
