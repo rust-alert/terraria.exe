@@ -188,14 +188,7 @@ impl TerrariaState {
                 if wall == WallId::NONE || tr_world::wall_occluded(world, tx, ty) {
                     continue;
                 }
-                let corners = lmap.corners(tx, ty);
-                let peak = corners
-                    .iter()
-                    .map(|c| c.intensity())
-                    .fold(0.0f32, f32::max);
-                if peak <= 0.004 {
-                    continue;
-                }
+                // 灯全黑也必须画墙：原版未照亮的背景墙会挡住后面远景，不能把近景森林图层漏出来。
                 if let Some(view) = self.render.tile_atlas.wall_framed(world, tx, ty) {
                     let sx = screen_of(tx as f32 * TILE, self.camera.x);
                     let sy = screen_of(ty as f32 * TILE, self.camera.y);
