@@ -13,12 +13,21 @@ pub use components::{
 pub use hud_ui::{PlayingHudSnap, PlayingHudUi};
 pub use item_icon::ItemIconSnap;
 
-use spark_types::Vec2;
+use spark_types::{Color, Vec2};
 use spark_input::{Input, Key, MouseBtn};
 use spark_renderer::UiRenderBatch;
-use spark_widget::{Insets, UiCommand, UiFrame, UiRuntime};
+use spark_widget::{Insets, Style, UiCommand, UiFrame, UiRuntime, WidgetBuilder, image_widget};
 
 use crate::resources::{Screen, TerrariaState};
+
+/// 透明底图片控件。spark-widget 的 Image 种类未覆盖背景，ackground: None 会回退主题
+/// 	heme.colors.surface（不透明灰底），因此所有贴图节点都必须显式声明透明背景。
+pub(crate) fn transparent_image() -> WidgetBuilder {
+    image_widget().style(Style {
+        background: Some(Color::rgba(0.0, 0.0, 0.0, 0.0)),
+        ..Style::default()
+    })
+}
 
 use menus::build_menu_scene;
 use components::{

@@ -315,7 +315,7 @@ fn lerp_clamped(a: f32, b: f32, x: f32) -> f32 {
 }
 
 fn panel_leaf(key: &str, kind: FancyTex) -> WidgetBuilder {
-    image_widget()
+    crate::ui::transparent_image()
         .key(key)
         .image(UiImage::new(asset_fancy(kind)))
         .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 1.0, 1.0))

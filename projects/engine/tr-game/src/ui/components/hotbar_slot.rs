@@ -52,14 +52,14 @@ impl HotbarSlot {
                 ..LayoutSpec::default()
             })
             .child(
-                image_widget()
+                crate::ui::transparent_image()
                     .key("face")
                     .image(
                         UiImage::new(asset_fancy(FancyTex::InvBack))
                             .with_preferred_size(Vec2::new(SLOT_TEX, SLOT_TEX)),
                     )
                     .style(Style {
-                        background: None,
+                        background: Some(Color::rgba(0.0, 0.0, 0.0, 0.0)),
                         ..Style::default()
                     })
                     .layout(LayoutSpec::absolute_bounds(0.0, 0.0, SLOT_TEX, SLOT_TEX)),

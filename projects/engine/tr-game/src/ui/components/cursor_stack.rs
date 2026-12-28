@@ -26,7 +26,7 @@ impl CursorStackUi {
             .key(Self::KEY)
             .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 40.0, 40.0))
             .child(
-                image_widget()
+                crate::ui::transparent_image()
                     .key("icon")
                     .image(UiImage::new(asset_item(ItemId(0))))
                     .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 28.0, 28.0)),

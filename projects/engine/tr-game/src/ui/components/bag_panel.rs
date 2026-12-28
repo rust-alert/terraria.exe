@@ -150,11 +150,11 @@ impl BagPanel {
         // 原版 `Main.DrawLoadoutButtons`：装备列右侧 3 个配装按钮，贴图 `Extra[259]`（3×3 帧）。
         for i in 0..3 {
             root = root.child(
-                image_widget()
+                crate::ui::transparent_image()
                     .key(format!("loadout-btn-{i}"))
                     .image(UiImage::new(asset_fancy(FancyTex::InvLoadout)))
                     .style(Style {
-                        background: None,
+                        background: Some(Color::rgba(0.0, 0.0, 0.0, 0.0)),
                         ..Style::default()
                     })
                     .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 38.0, 34.0)),

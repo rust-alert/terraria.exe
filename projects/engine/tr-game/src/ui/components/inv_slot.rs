@@ -96,21 +96,21 @@ pub struct InvSlotChrome {
 impl InvSlotChrome {
     pub fn build(key: impl Into<String>) -> WidgetBuilder {
         let key = key.into();
-        image_widget()
+        crate::ui::transparent_image()
             .key(key)
             .image(UiImage::new(asset_fancy(FancyTex::InvBack)))
             .style(Style {
-                background: None,
+                background: Some(Color::rgba(0.0, 0.0, 0.0, 0.0)),
                 ..Style::default()
             })
             .layout(LayoutSpec::absolute_bounds(0.0, 0.0, SLOT_TEX, SLOT_TEX))
             // 空装备格占位图标先于物品图标绘制（ItemSlot.Draw 里占位先画、实际物品后盖）。
             .child(
-                image_widget()
+                crate::ui::transparent_image()
                     .key("hint")
                     .image(UiImage::new(asset_fancy(FancyTex::InvHint)))
                     .style(Style {
-                        background: None,
+                        background: Some(Color::rgba(0.0, 0.0, 0.0, 0.0)),
                         ..Style::default()
                     })
                     .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 32.0, 32.0)),

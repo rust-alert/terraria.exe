@@ -79,7 +79,7 @@ fn world_mode_color(game_mode: i32) -> Color {
 /// 原版 `UICharacter.DrawSelf`：`Images/UI/PlayerBackground`（59×58）底板 +
 /// 该角色 `.plr` 外观合成的真实站立帧（帧 0，40×56）居中叠放。
 fn portrait_background(index: usize) -> WidgetBuilder {
-    let back = image_widget()
+    let back = crate::ui::transparent_image()
         .image(UiImage::new(asset_player_background()).with_preferred_size(Vec2::new(59.0, 58.0)))
         .layout(LayoutSpec {
             kind: Layout::Absolute,
@@ -87,7 +87,7 @@ fn portrait_background(index: usize) -> WidgetBuilder {
             height: Size::Px(58.0),
             ..LayoutSpec::default()
         });
-    let avatar = image_widget()
+    let avatar = crate::ui::transparent_image()
         .image(
             UiImage::new(asset_player_avatar(index))
                 .with_uv(Rect::new(0.0, 0.0, 1.0 / 6.0, 1.0))
@@ -119,7 +119,7 @@ fn portrait_background(index: usize) -> WidgetBuilder {
 /// 原版 `AWorldListItem.GetIconElement` 直接显示 `IconCrimson` / `IconCorruption`
 /// 原生 60×58 贴图，不额外套自造白框。
 fn world_icon(crimson: bool) -> WidgetBuilder {
-    image_widget()
+    crate::ui::transparent_image()
         .image(
             UiImage::new(asset_world_icon(crimson)).with_preferred_size(Vec2::new(60.0, 58.0)),
         )
@@ -132,7 +132,7 @@ fn world_icon(crimson: bool) -> WidgetBuilder {
 }
 
 fn heart_icon() -> WidgetBuilder {
-    image_widget()
+    crate::ui::transparent_image()
         .image(
             UiImage::new(asset_heart()).with_preferred_size(Vec2::new(16.0, 16.0)),
         )
@@ -145,7 +145,7 @@ fn heart_icon() -> WidgetBuilder {
 }
 
 fn mana_icon() -> WidgetBuilder {
-    image_widget()
+    crate::ui::transparent_image()
         .image(UiImage::new(asset_mana()).with_preferred_size(Vec2::new(14.0, 14.0)))
         .layout(LayoutSpec {
             width: Size::Px(14.0),

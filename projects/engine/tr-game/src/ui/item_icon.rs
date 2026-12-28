@@ -145,7 +145,7 @@ pub fn place_item_count(
 
 /// 构建槽内图标叶。
 pub fn build_icon_leaf(key: &str) -> WidgetBuilder {
-    spark_widget::image_widget()
+    crate::ui::transparent_image()
         .key(key)
         .image(UiImage::new(asset_item(ItemId(0))))
         .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 28.0, 28.0))
