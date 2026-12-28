@@ -75,7 +75,9 @@ impl BagPanel {
         let mut root = panel()
             .key(Self::KEY)
             .style(Style {
-                background: None,
+                // `None` 在 spark-widget 中表示回退主题 surface（不透明灰底），
+                // 原版背包没有底板，必须显式全透明。
+                background: Some(Color::rgba(0.0, 0.0, 0.0, 0.0)),
                 ..Style::default()
             })
             .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 1280.0, 720.0))
@@ -151,7 +153,7 @@ impl BagPanel {
         set_visible(tree, self.root, true);
         if let Some(n) = tree.node_mut(self.root) {
             n.state.visible = true;
-            n.style.background = None;
+            n.style.background = Some(Color::rgba(0.0, 0.0, 0.0, 0.0));
             n.layout.kind = Layout::Absolute;
             n.layout.offset_x = 0.0;
             n.layout.offset_y = 0.0;

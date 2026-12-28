@@ -53,7 +53,8 @@ impl ShopPanel {
         let mut root = panel()
             .key(Self::KEY)
             .style(Style {
-                background: None,
+                // 显式全透明：`None` 会回退主题 surface 灰底并盖住世界。
+                background: Some(Color::rgba(0.0, 0.0, 0.0, 0.0)),
                 ..Style::default()
             })
             .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 1280.0, 720.0))
@@ -99,7 +100,7 @@ impl ShopPanel {
         set_visible(tree, self.root, true);
         if let Some(n) = tree.node_mut(self.root) {
             n.state.visible = true;
-            n.style.background = None;
+            n.style.background = Some(Color::rgba(0.0, 0.0, 0.0, 0.0));
             n.layout.kind = Layout::Absolute;
             n.layout.offset_x = 0.0;
             n.layout.offset_y = 0.0;

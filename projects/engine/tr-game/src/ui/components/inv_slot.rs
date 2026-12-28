@@ -164,8 +164,10 @@ impl InvSlotChrome {
             ),
         );
 
-        place_item_icon(tree, self.icon, item, px, py, s_px);
-        place_item_count(tree, self.count, item, px, py, s_px);
+        // 根节点 face 已由 `sync` 摆到屏幕绝对坐标 (px, py)，其子节点 icon/count/digit
+        // 用相对根节点的坐标：这里不能再传屏幕 px/py，否则会偏移两次（图标飞出槽外）。
+        place_item_icon(tree, self.icon, item, 0.0, 0.0, s_px);
+        place_item_count(tree, self.count, item, 0.0, 0.0, s_px);
 
         // 槽号：原版 context 0 slot < 10：position + (6, 4 + (选中 ? -2 : 0)) * scale，
         // 选中时字放大 1.4 倍、色为白色 α200，否则 inventoryBack。
@@ -183,7 +185,8 @@ impl InvSlotChrome {
                 };
                 set_foreground(tree, self.digit, Some(color));
                 let dy = if d.selected { 2.0 } else { 4.0 };
-                set_absolute_offset(tree, self.digit, px + 6.0 * s_px, py + dy * s_px);
+                // 相对 face 根节点定位（face 已在 px/py）。
+                set_absolute_offset(tree, self.digit, 6.0 * s_px, dy * s_px);
             }
             None => {
                 set_visible(tree, self.digit, false);
