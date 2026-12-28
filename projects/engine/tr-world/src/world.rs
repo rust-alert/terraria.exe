@@ -496,6 +496,18 @@ impl World {
         self.fluid[self.cell_idx(x, y)].clamp_valid()
     }
 
+    /// 水/岩浆统一读取液位（原版 `tile.liquid` 原始液量模型近似）。
+    pub fn liquid_level(&self, x: i32, y: i32) -> FluidLevel {
+        if !self.in_bounds(x, y) {
+            return FluidLevel::SOURCE;
+        }
+        let id = self.get(x, y);
+        if id != BlockId::WATER && id != BlockId::LAVA {
+            return FluidLevel::SOURCE;
+        }
+        self.fluid[self.cell_idx(x, y)].clamp_valid()
+    }
+
     pub fn set_water(&mut self, x: i32, y: i32, level: FluidLevel) {
         if !self.in_bounds(x, y) {
             return;

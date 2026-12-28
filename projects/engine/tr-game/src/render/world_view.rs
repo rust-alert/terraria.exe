@@ -4,11 +4,12 @@
 use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
 
 use spark_types::{Color, Rect};
-use spark_renderer::DrawList;
-use tr_types::{BlockId, ItemId};
+use spark_renderer::{DrawList, TextureId};
+use tr_types::{BlockId, ItemId, WallId};
 
+use crate::render::liquid::{LiquidTile, prepare_liquid_frames};
 use crate::resources::TerrariaState;
-use crate::tiles::{liquid_dest_row_offset, liquid_source_rows};
+use crate::tiles::liquid_frame_uv;
 use tr_world::{LightMap, LightSample};
 use tr_world::{
     TILE, World, screen_len, screen_of, view_extent, wrap_delta_x,
@@ -22,6 +23,88 @@ fn shade(c: Color, light: LightSample) -> Color {
         (c.b * light.b).clamp(0.0, 1.0),
         c.a,
     )
+}
+
+fn lerp_light(a: LightSample, b: LightSample, t: f32) -> LightSample {
+    LightSample {
+        r: a.r + (b.r - a.r) * t,
+        g: a.g + (b.g - a.g) * t,
+        b: a.b + (b.b - a.b) * t,
+    }
+}
+
+/// 在原版四角平均光照上做双线性插值，对应 GPU 对顶点色四边形的逐像素插值。
+fn sample_corner_light(corners: [LightSample; 4], u: f32, v: f32) -> LightSample {
+    let top = lerp_light(corners[0], corners[1], u);
+    let bottom = lerp_light(corners[2], corners[3], u);
+    lerp_light(top, bottom, v)
+}
+
+/// 绘制一块受四角光照影响的贴图子矩形。
+///
+/// Spark `DrawList` 的纹理四边形只有单顶点色；光照平坦时直接一图，跨明暗边界时
+/// 把该子矩形切成 `4×4` 小片，每片取原版双线性角点光照的平均值，逼近顶色渐变。
+/// `tile_u0/v0..tile_u1/v1` 是目标子矩形在所在格 `[0,1]²` 中的范围。
+#[allow(clippy::too_many_arguments)]
+fn draw_lit_rect(
+    draw: &mut DrawList,
+    lmap: &LightMap,
+    tx: i32,
+    ty: i32,
+    tex: TextureId,
+    dest: Rect,
+    uv: Rect,
+    base: Color,
+    tile_u0: f32,
+    tile_v0: f32,
+    tile_u1: f32,
+    tile_v1: f32,
+) {
+    const SUBDIV: usize = 4;
+    let corners = lmap.corners(tx, ty);
+    let min_r = corners.iter().map(|c| c.r).fold(f32::INFINITY, f32::min);
+    let max_r = corners.iter().map(|c| c.r).fold(f32::NEG_INFINITY, f32::max);
+    let min_g = corners.iter().map(|c| c.g).fold(f32::INFINITY, f32::min);
+    let max_g = corners.iter().map(|c| c.g).fold(f32::NEG_INFINITY, f32::max);
+    let min_b = corners.iter().map(|c| c.b).fold(f32::INFINITY, f32::min);
+    let max_b = corners.iter().map(|c| c.b).fold(f32::NEG_INFINITY, f32::max);
+    let spread = (max_r - min_r).max(max_g - min_g).max(max_b - min_b);
+    if spread <= 0.02 {
+        let light = sample_corner_light(
+            corners,
+            (tile_u0 + tile_u1) * 0.5,
+            (tile_v0 + tile_v1) * 0.5,
+        );
+        draw.tex_rect(tex, dest, uv, shade(base, light));
+        return;
+    }
+    let inv = 1.0 / SUBDIV as f32;
+    for gy in 0..SUBDIV {
+        for gx in 0..SUBDIV {
+            let fu0 = gx as f32 * inv;
+            let fu1 = (gx + 1) as f32 * inv;
+            let fv0 = gy as f32 * inv;
+            let fv1 = (gy + 1) as f32 * inv;
+            let sub_dest = Rect::new(
+                dest.x + dest.w * fu0,
+                dest.y + dest.h * fv0,
+                dest.w * inv,
+                dest.h * inv,
+            );
+            let sub_uv = Rect::new(
+                uv.x + uv.w * fu0,
+                uv.y + uv.h * fv0,
+                uv.w * inv,
+                uv.h * inv,
+            );
+            let uc = (fu0 + fu1) * 0.5;
+            let vc = (fv0 + fv1) * 0.5;
+            let tu = tile_u0 + (tile_u1 - tile_u0) * uc;
+            let tv = tile_v0 + (tile_v1 - tile_v0) * vc;
+            let light = sample_corner_light(corners, tu, tv);
+            draw.tex_rect(tex, sub_dest, sub_uv, shade(base, light));
+        }
+    }
 }
 
 fn entity_light(lmap: &LightMap, x: f32, y: f32) -> LightSample {
@@ -98,21 +181,29 @@ impl TerrariaState {
         let lmap = LightMap::build(world, x0, y0, x1, y1, sky_amb, dayness);
 
         // 背景墙整层先画。后面的实心块盖住同一格；平台、火把、家具不再挡住墙。
-        // 原版墙：32×32 源格居中盖在格子上（四边各伸出半格），实心满格遮挡或黑光格不画。
+        // 原版墙：32×32 源格居中盖在格子上（四边各伸出半格），实心满格遮挡或全黑格不画。
         for ty in y0..=y1 {
             for tx in x0..=x1 {
                 let wall = world.get_wall(tx, ty);
-                if wall == tr_types::WallId::NONE || tr_world::wall_occluded(world, tx, ty) {
+                if wall == WallId::NONE || tr_world::wall_occluded(world, tx, ty) {
                     continue;
                 }
-                let light = lmap.sample(tx, ty);
-                if light.r <= 0.02 && light.g <= 0.02 && light.b <= 0.02 {
+                let corners = lmap.corners(tx, ty);
+                let peak = corners
+                    .iter()
+                    .map(|c| c.intensity())
+                    .fold(0.0f32, f32::max);
+                if peak <= 0.004 {
                     continue;
                 }
                 if let Some(view) = self.render.tile_atlas.wall_framed(world, tx, ty) {
                     let sx = screen_of(tx as f32 * TILE, self.camera.x);
                     let sy = screen_of(ty as f32 * TILE, self.camera.y);
-                    draw.tex_rect(
+                    draw_lit_rect(
+                        draw,
+                        &lmap,
+                        tx,
+                        ty,
                         view.tex,
                         Rect::new(
                             sx - tile_px * 0.5,
@@ -121,7 +212,11 @@ impl TerrariaState {
                             tile_px * 2.0,
                         ),
                         view.uv,
-                        shade(Color::rgb(1.0, 1.0, 1.0), light),
+                        Color::rgb(1.0, 1.0, 1.0),
+                        0.0,
+                        0.0,
+                        1.0,
+                        1.0,
                     );
                 }
             }
@@ -142,21 +237,69 @@ impl TerrariaState {
             |tx, ty| shade(Color::rgb(1.0, 1.0, 1.0), lmap.sample(tx, ty)),
         );
 
-        // 液体后层：墙和树之后、实心物块之前。
-        for ty in y0..=y1 {
-            for tx in x0..=x1 {
-                if world.get(tx, ty) != BlockId::WATER && world.get(tx, ty) != BlockId::LAVA {
-                    continue;
-                }
-                let light = lmap.sample(tx, ty);
-                let sx = screen_of(tx as f32 * TILE, self.camera.x);
-                let sy = screen_of(ty as f32 * TILE, self.camera.y);
-                if world.get(tx, ty) == BlockId::LAVA {
-                    self.draw_lava_body(draw, world, tx, ty, sx, sy, light);
-                } else {
-                    self.draw_water_body(draw, world, tx, ty, sx, sy, light);
-                }
-            }
+        // 液体后层：墙和树之后、实心物块之前。按原版 LiquidRenderer 的 3×5 单元布局
+        // 准备可见液面，而不是每格只截 48px 图集的最左 16px。
+        let anim = self.liquid_anim_frame();
+        let waterfall_anim = ((self.play.day_t * 4.0).floor() as i64).rem_euclid(16) as u32;
+        let liquid_frames = prepare_liquid_frames(
+            x0,
+            y0,
+            x1 - x0 + 1,
+            y1 - y0 + 1,
+            world.surface_level,
+            |tx, ty| liquid_tile_at(world, tx, ty),
+        );
+        let px_per_src = tile_px / 16.0;
+        for frame in &liquid_frames {
+            let lava = frame.liquid_type == 1;
+            let Some((tex, sheet_w, sheet_h)) = self.render.tile_atlas.liquid_sheet(lava)
+            else {
+                continue;
+            };
+            let Some(uv) = liquid_frame_uv(
+                frame.src_x,
+                frame.src_y,
+                frame.src_w,
+                frame.src_h,
+                frame.is_surface,
+                anim,
+                waterfall_anim,
+                sheet_w,
+                sheet_h,
+            ) else {
+                continue;
+            };
+            // 原版 LiquidRenderer.DEFAULT_OPACITY：水 0.6，岩浆 0.95。
+            let base_alpha = if lava { 0.95 } else { 0.6 };
+            let alpha = (frame.opacity * base_alpha).clamp(0.0, 1.0);
+            let sx = screen_of(frame.tx as f32 * TILE, self.camera.x)
+                + frame.offset_x as f32 * px_per_src;
+            let sy = screen_of(frame.ty as f32 * TILE, self.camera.y)
+                + frame.offset_y as f32 * px_per_src;
+            let dest = Rect::new(
+                sx,
+                sy,
+                frame.src_w as f32 * px_per_src,
+                frame.src_h as f32 * px_per_src,
+            );
+            let u0 = frame.offset_x as f32 / 16.0;
+            let v0 = frame.offset_y as f32 / 16.0;
+            let u1 = u0 + frame.src_w as f32 / 16.0;
+            let v1 = v0 + frame.src_h as f32 / 16.0;
+            draw_lit_rect(
+                draw,
+                &lmap,
+                frame.tx,
+                frame.ty,
+                tex,
+                dest,
+                uv,
+                Color::rgba(1.0, 1.0, 1.0, alpha),
+                u0,
+                v0,
+                u1,
+                v1,
+            );
         }
 
         for ty in y0..=y1 {
@@ -178,23 +321,38 @@ impl TerrariaState {
                 let sy = screen_of(ty as f32 * TILE, self.camera.y);
 
                 if let Some(view) = self.render.tile_atlas.block_framed(world, tx, ty) {
-                    let tint = shade(Color::rgb(1.0, 1.0, 1.0), light);
                     let (_slope, half) = world.shape(tx, ty);
                     if half {
-                        // 原版半砖：取帧上半 8px 画在格子下半 8px。
+                        // 原版半砖：取帧上半 8px 画在格子下半 8px，光照覆盖目标下半格。
                         let quv = Rect::new(view.uv.x, view.uv.y, view.uv.w, view.uv.h * 0.5);
-                        draw.tex_rect(
+                        draw_lit_rect(
+                            draw,
+                            &lmap,
+                            tx,
+                            ty,
                             view.tex,
                             Rect::new(sx, sy + tile_px * 0.5, tile_px, tile_px * 0.5),
                             quv,
-                            tint,
+                            Color::rgb(1.0, 1.0, 1.0),
+                            0.0,
+                            0.5,
+                            1.0,
+                            1.0,
                         );
                     } else {
-                        draw.tex_rect(
+                        draw_lit_rect(
+                            draw,
+                            &lmap,
+                            tx,
+                            ty,
                             view.tex,
                             Rect::new(sx, sy, tile_px, tile_px),
                             view.uv,
-                            tint,
+                            Color::rgb(1.0, 1.0, 1.0),
+                            0.0,
+                            0.0,
+                            1.0,
+                            1.0,
                         );
                     }
                 }
@@ -202,11 +360,19 @@ impl TerrariaState {
                 if let Some(view) =
                     self.render.tile_atlas.crack_frame(world.damage_ratio(tx, ty), tx, ty)
                 {
-                    draw.tex_rect(
+                    draw_lit_rect(
+                        draw,
+                        &lmap,
+                        tx,
+                        ty,
                         view.tex,
                         Rect::new(sx, sy, tile_px, tile_px),
                         view.uv,
-                        shade(Color::rgb(1.0, 1.0, 1.0), light),
+                        Color::rgb(1.0, 1.0, 1.0),
+                        0.0,
+                        0.0,
+                        1.0,
+                        1.0,
                     );
                 }
             }
@@ -304,16 +470,22 @@ impl TerrariaState {
         let sw = self.view.screen_w;
         let sh = self.view.screen_h;
         let tile_px = screen_len(TILE);
+        let view_w = view_extent(sw);
+        let view_h = view_extent(sh);
         let world_px = world.width() as f32 * TILE;
-        let span = (world_px - sw).max(TILE);
+        // `cam_*` 是世界物理像素，`sw/sh` 是逻辑屏幕像素；必须先除以 DISPLAY_SCALE。
+        let span = (world_px - view_w).max(TILE);
         // 世界较窄时在 [0, span] 内往返，避免长时间停在屏幕外；等价于原版无限右移的稳态。
         let step = (self.ui.title_t * 240.0).rem_euclid(span * 2.0);
         let cam_x = if step <= span { step } else { span * 2.0 - step };
-        let ground_y = world.surface_at(world.width() / 2) as f32 * TILE;
+        // 按画面中心所在列地表定位，而不是固定取整个世界中心；否则镜头横向漂移时
+        // 遇到山坡会把整块地下剖面抬到屏幕中央（前景地表随机高低）。
+        let center_tile = ((cam_x + view_w * 0.5) / TILE)
+            .floor()
+            .clamp(0.0, (world.width() - 1) as f32) as i32;
+        let ground_y = world.surface_at(center_tile) as f32 * TILE;
         // 地表顶边抬到屏幕底部上方 2 格，露出草皮与树根。
-        let cam_y = ground_y - sh + 2.0 * TILE;
-        let view_w = view_extent(sw);
-        let view_h = view_extent(sh);
+        let cam_y = ground_y - view_h + 2.0 * TILE;
         let x0 = (cam_x / TILE).floor() as i32 - 1;
         let y0 = (cam_y / TILE).floor() as i32 - 1;
         let x1 = ((cam_x + view_w) / TILE).ceil() as i32 + 1;
@@ -350,26 +522,40 @@ impl TerrariaState {
                 {
                     continue;
                 }
-                let light = lmap.sample(tx, ty);
                 let sx = screen_of(tx as f32 * TILE, cam_x);
                 let sy = screen_of(ty as f32 * TILE, cam_y);
                 if let Some(view) = self.render.tile_atlas.block_framed(world, tx, ty) {
-                    let tint = shade(Color::rgb(1.0, 1.0, 1.0), light);
                     let (_slope, half) = world.shape(tx, ty);
                     if half {
                         let quv = Rect::new(view.uv.x, view.uv.y, view.uv.w, view.uv.h * 0.5);
-                        draw.tex_rect(
+                        draw_lit_rect(
+                            draw,
+                            &lmap,
+                            tx,
+                            ty,
                             view.tex,
                             Rect::new(sx, sy + tile_px * 0.5, tile_px, tile_px * 0.5),
                             quv,
-                            tint,
+                            Color::rgb(1.0, 1.0, 1.0),
+                            0.0,
+                            0.5,
+                            1.0,
+                            1.0,
                         );
                     } else {
-                        draw.tex_rect(
+                        draw_lit_rect(
+                            draw,
+                            &lmap,
+                            tx,
+                            ty,
                             view.tex,
                             Rect::new(sx, sy, tile_px, tile_px),
                             view.uv,
-                            tint,
+                            Color::rgb(1.0, 1.0, 1.0),
+                            0.0,
+                            0.0,
+                            1.0,
+                            1.0,
                         );
                     }
                 }
@@ -381,86 +567,28 @@ impl TerrariaState {
     fn liquid_anim_frame(&self) -> u32 {
         ((self.play.day_t * 6.0).floor() as i64).rem_euclid(16) as u32
     }
-
-    /// 液体后层：原版 `Misc/water_0.xnb` / `water_1.xnb` 16×16 真贴图格。
-    fn draw_water_body(
-        &self,
-        draw: &mut DrawList,
-        world: &World,
-        tx: i32,
-        ty: i32,
-        sx: f32,
-        sy: f32,
-        light: LightSample,
-    ) {
-        let lv = world.fluid_level(tx, ty);
-        let fill = lv.fill_ratio().clamp(0.0, 1.0);
-        if fill <= 0.0 {
-            return;
-        }
-        let tile_px = screen_len(TILE);
-        let px = tile_px / 16.0;
-        let (src_row, src_h) = liquid_source_rows(fill);
-        let offset = liquid_dest_row_offset(fill);
-        let top = sy + offset as f32 * px;
-        let surface = fill < 0.999 || world.get(tx, ty - 1) != BlockId::WATER;
-        let Some(view) = self.render.tile_atlas.liquid_frame(
-            false,
-            surface,
-            self.liquid_anim_frame(),
-            src_row,
-            src_h,
-        ) else {
-            return;
-        };
-        // 原版 LiquidRenderer.DEFAULT_OPACITY[0] = 0.6f
-        let body = shade(Color::rgba(1.0, 1.0, 1.0, 0.6), light);
-        draw.tex_rect(
-            view.tex,
-            Rect::new(sx, top, tile_px, src_h as f32 * px),
-            view.uv,
-            body,
-        );
-    }
-
-    fn draw_lava_body(
-        &self,
-        draw: &mut DrawList,
-        world: &World,
-        tx: i32,
-        ty: i32,
-        sx: f32,
-        sy: f32,
-        _light: LightSample,
-    ) {
-        // 原版 LiquidRenderer.DEFAULT_OPACITY[1] = 0.95f，岩浆自发光不乘环境暗光。
-        let lv = world.fluid_level(tx, ty);
-        let fill = lv.fill_ratio().clamp(0.0, 1.0);
-        if fill <= 0.0 {
-            return;
-        }
-        let tile_px = screen_len(TILE);
-        let px = tile_px / 16.0;
-        let (src_row, src_h) = liquid_source_rows(fill);
-        let offset = liquid_dest_row_offset(fill);
-        let top = sy + offset as f32 * px;
-        let surface = fill < 0.999 || world.get(tx, ty - 1) != BlockId::LAVA;
-        let Some(view) = self.render.tile_atlas.liquid_frame(
-            true,
-            surface,
-            self.liquid_anim_frame(),
-            src_row,
-            src_h,
-        ) else {
-            return;
-        };
-        draw.tex_rect(
-            view.tex,
-            Rect::new(sx, top, tile_px, src_h as f32 * px),
-            view.uv,
-            Color::rgba(1.0, 1.0, 1.0, 0.95),
-        );
-    }
-
 }
 
+/// 把世界一格转成原版 `LiquidRenderer` 需要的输入快照。
+fn liquid_tile_at(world: &World, tx: i32, ty: i32) -> LiquidTile {
+    let id = world.get(tx, ty);
+    let (liquid, liquid_type) = if id == BlockId::WATER {
+        let fill = world.liquid_level(tx, ty).fill_ratio().clamp(0.0, 1.0);
+        ((fill * 255.0).round().clamp(0.0, 255.0) as u8, 0u8)
+    } else if id == BlockId::LAVA {
+        (255u8, 1u8)
+    } else {
+        (0u8, 0u8)
+    };
+    let (_slope, half) = world.shape(tx, ty);
+    let is_solid = id.blocks_motion() && !id.is_platform() && id != BlockId::WATER && id != BlockId::LAVA;
+    LiquidTile {
+        liquid,
+        liquid_type,
+        is_solid,
+        is_half_brick: is_solid && half,
+        has_wall: world.get_wall(tx, ty) != WallId::NONE,
+    }
+}
+
+    

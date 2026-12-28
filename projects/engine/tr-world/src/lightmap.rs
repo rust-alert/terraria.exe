@@ -41,6 +41,10 @@ pub struct LightMap {
 }
 
 impl LightMap {
+    /// 原版 `Lighting.GetColor` 返回 `_activeEngine.GetColor(...) * GlobalBrightness`，
+    /// 白昼 `GlobalBrightness = 1.2`。这里在采样出口统一乘上，角点平均也自然一致。
+    pub const GLOBAL_BRIGHTNESS: f32 = 1.2;
+
     pub fn sample(&self, tx: i32, ty: i32) -> LightSample {
         if ty < self.y0 || ty >= self.y0 + self.h {
             return LightSample {
@@ -59,11 +63,49 @@ impl LightMap {
             };
         }
         let i = self.idx(lx, ty - self.y0);
+        let k = Self::GLOBAL_BRIGHTNESS;
         LightSample {
-            r: self.r[i].clamp(0.0, 1.35),
-            g: self.g[i].clamp(0.0, 1.35),
-            b: self.b[i].clamp(0.0, 1.35),
+            r: (self.r[i] * k).clamp(0.0, 1.35),
+            g: (self.g[i] * k).clamp(0.0, 1.35),
+            b: (self.b[i] * k).clamp(0.0, 1.35),
         }
+    }
+
+    /// 原版 `Lighting.GetCornerColors` 的四角光照：每个角取周围 2×2 四格光照的平均。
+    /// 返回顺序为 `[左上, 右上, 左下, 右下]`，与 `LightingEngine.GetColor` 四采样一致。
+    pub fn corners(&self, tx: i32, ty: i32) -> [LightSample; 4] {
+        let sample = |x: i32, y: i32| self.sample(x, y);
+        let avg4 = |a: LightSample, b: LightSample, c: LightSample, d: LightSample| LightSample {
+            r: (a.r + b.r + c.r + d.r) * 0.25,
+            g: (a.g + b.g + c.g + d.g) * 0.25,
+            b: (a.b + b.b + c.b + d.b) * 0.25,
+        };
+        [
+            avg4(
+                sample(tx - 1, ty - 1),
+                sample(tx, ty - 1),
+                sample(tx - 1, ty),
+                sample(tx, ty),
+            ),
+            avg4(
+                sample(tx, ty - 1),
+                sample(tx + 1, ty - 1),
+                sample(tx, ty),
+                sample(tx + 1, ty),
+            ),
+            avg4(
+                sample(tx - 1, ty),
+                sample(tx, ty),
+                sample(tx - 1, ty + 1),
+                sample(tx, ty + 1),
+            ),
+            avg4(
+                sample(tx, ty),
+                sample(tx + 1, ty),
+                sample(tx, ty + 1),
+                sample(tx + 1, ty + 1),
+            ),
+        ]
     }
 
     fn idx(&self, lx: i32, ly: i32) -> usize {

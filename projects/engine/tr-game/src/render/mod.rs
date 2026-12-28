@@ -10,6 +10,8 @@ pub(crate) mod projectile;
 pub(crate) mod grapple;
 /// 游戏内 HUD。
 pub(crate) mod hud;
+/// 原版液体帧布局。
+pub(crate) mod liquid;
 /// 标题与选单屏幕。
 pub(crate) mod screens;
 /// 天空背景。
