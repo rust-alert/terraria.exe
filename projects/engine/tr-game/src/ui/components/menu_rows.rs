@@ -155,6 +155,51 @@ fn mana_icon() -> WidgetBuilder {
         })
 }
 
+fn chip_style() -> Style {
+    Style {
+        background: Some(Color::rgba(0.0, 0.0, 0.0, 0.0)),
+        border_color: Some(Color::rgba(0.0, 0.0, 0.0, 0.0)),
+        border_width: Some(0.0),
+        ..Style::default()
+    }
+}
+
+/// 原版列表行信息条容器：背景由 `vanilla_panels` 用 `InnerPanelBackground` 三段拉伸绘制。
+fn inner_chip(key: String, width: Size, justify: Justify, inner: WidgetBuilder) -> WidgetBuilder {
+    let fill = matches!(width, Size::Fill);
+    row()
+        .key(key)
+        .style(chip_style())
+        .layout(LayoutSpec {
+            width,
+            height: Size::Px(27.0),
+            padding: spark_widget::Insets {
+                left: 8.0,
+                right: 8.0,
+                ..spark_widget::Insets::default()
+            },
+            align: Align::Center,
+            justify,
+            gap: 4.0,
+            flex_grow: if fill { 1.0 } else { 0.0 },
+            flex_shrink: 1.0,
+            ..LayoutSpec::horizontal()
+        })
+        .child(inner)
+}
+
+fn divider_line(key: String) -> WidgetBuilder {
+    panel()
+        .key(key)
+        .style(chip_style())
+        .layout(LayoutSpec {
+            width: Size::Fill,
+            height: Size::Px(4.0),
+            flex_shrink: 0.0,
+            ..LayoutSpec::vertical()
+        })
+}
+
 fn stat_chip(icon: WidgetBuilder, text: String, fg: Color) -> WidgetBuilder {
     row()
         .layout(LayoutSpec {
@@ -217,9 +262,8 @@ pub fn character_row(
         .layout(LayoutSpec {
             width: Size::Fill,
             height: Size::Fill,
-            gap: 6.0,
+            gap: 4.0,
             flex_grow: 1.0,
-            justify: Justify::Center,
             ..LayoutSpec::vertical()
         })
         .child(
@@ -234,7 +278,10 @@ pub fn character_row(
                     font_size: Some(22.0),
                     ..Style::default()
                 }),
-        );
+        )
+        // 原版 `UICharacterListItem.DrawSelf`：名字下方 `Divider`，
+        // 随后四条 `InnerPanelBackground`（生命 200 / 魔力 140 / 难度 140 / 游玩时长余宽）。
+        .child(divider_line(format!("char-divider-{index}")));
 
     if let Some(sum) = ch.summary.as_ref() {
         let diff = match sum.difficulty_locale_key() {
@@ -247,20 +294,33 @@ pub fn character_row(
                     width: Size::Fill,
                     align: Align::Center,
                     justify: Justify::Start,
-                    gap: 18.0,
+                    gap: 5.0,
                     ..LayoutSpec::horizontal()
                 })
-                .child(stat_chip(
-                    heart_icon(),
-                    format!("{}", sum.max_life),
-                    Color::rgb(0.95, 0.45, 0.45),
+                .child(inner_chip(
+                    format!("char-chip-{index}-0"),
+                    Size::Px(200.0),
+                    Justify::Start,
+                    stat_chip(
+                        heart_icon(),
+                        format!("{}", sum.max_life),
+                        Color::rgb(0.95, 0.45, 0.45),
+                    ),
                 ))
-                .child(stat_chip(
-                    mana_icon(),
-                    format!("{}", sum.max_mana),
-                    Color::rgb(0.45, 0.72, 1.0),
+                .child(inner_chip(
+                    format!("char-chip-{index}-1"),
+                    Size::Px(140.0),
+                    Justify::Start,
+                    stat_chip(
+                        mana_icon(),
+                        format!("{}", sum.max_mana),
+                        Color::rgb(0.45, 0.72, 1.0),
+                    ),
                 ))
-                .child(
+                .child(inner_chip(
+                    format!("char-chip-{index}-2"),
+                    Size::Px(140.0),
+                    Justify::Center,
                     label_widget()
                         .text(diff)
                         .style(Style {
@@ -268,8 +328,11 @@ pub fn character_row(
                             font_size: Some(14.0),
                             ..Style::default()
                         }),
-                )
-                .child(
+                ))
+                .child(inner_chip(
+                    format!("char-chip-{index}-3"),
+                    Size::Fill,
+                    Justify::Center,
                     label_widget()
                         .text(sum.playtime_hms())
                         .style(Style {
@@ -277,7 +340,7 @@ pub fn character_row(
                             font_size: Some(14.0),
                             ..Style::default()
                         }),
-                ),
+                )),
         );
     } else {
         mid = mid.child(
@@ -344,9 +407,49 @@ pub fn world_row(
     let crimson = w.summary.as_ref().is_some_and(|s| s.crimson);
     let favorite = w.summary.as_ref().is_some_and(|s| s.favorite);
 
+    let portrait_col = column()
+        .layout(LayoutSpec {
+            gap: 4.0,
+            align: Align::Center,
+            flex_shrink: 0.0,
+            ..LayoutSpec::vertical()
+        })
+        .child(world_icon(crimson))
+        .child(
+            row()
+                .layout(LayoutSpec {
+                    gap: 2.0,
+                    align: Align::Center,
+                    justify: Justify::Center,
+                    ..LayoutSpec::horizontal()
+                })
+                .child(tex_icon_btn(asset_btn_play(), play))
+                .child(tex_icon_btn(
+                    if favorite {
+                        asset_btn_fav_on()
+                    } else {
+                        asset_btn_fav_off()
+                    },
+                    UiCommand::action(ACT_WORLD_FAV),
+                ))
+                .child(tex_icon_btn(
+                    asset_btn_cloud_off(),
+                    UiCommand::action(ACT_WORLD_CLOUD),
+                ))
+                .child(tex_icon_btn(
+                    asset_btn_rename(),
+                    UiCommand::action(ACT_WORLD_RENAME),
+                ))
+                .child(tex_icon_btn(
+                    asset_btn_delete(),
+                    UiCommand::action(ACT_WORLD_DELETE),
+                )),
+        );
+
     let mut info = column()
         .layout(LayoutSpec {
             width: Size::Fill,
+            height: Size::Fill,
             gap: 4.0,
             flex_grow: 1.0,
             ..LayoutSpec::vertical()
@@ -372,17 +475,11 @@ pub fn world_row(
                             font_size: Some(20.0),
                             ..Style::default()
                         }),
-                )
-                .child(
-                    label_widget()
-                        .text(if favorite { "⚑" } else { "" })
-                        .style(Style {
-                            foreground: Some(Color::rgb(0.35, 0.95, 0.40)),
-                            font_size: Some(16.0),
-                            ..Style::default()
-                        }),
                 ),
-        );
+        )
+        // 原版 `UIWorldListItem.DrawSelf`：名字下方 `Divider`，
+        // 随后三条 `InnerPanelBackground`（难度 100 / 大小 150+中文40 / 创建日期余宽）。
+        .child(divider_line(format!("world-divider-{index}")));
 
     if let Some(sum) = w.summary.as_ref() {
         let mode = match sum.game_mode_locale_key() {
@@ -405,13 +502,50 @@ pub fn world_row(
             ),
         };
         info = info.child(
-            label_widget()
-                .text(format!("{mode}  ·  {size}  ·  {created}"))
-                .style(Style {
-                    foreground: Some(world_mode_color(sum.game_mode)),
-                    font_size: Some(14.0),
-                    ..Style::default()
-                }),
+            row()
+                .layout(LayoutSpec {
+                    width: Size::Fill,
+                    align: Align::Center,
+                    justify: Justify::Start,
+                    gap: 5.0,
+                    ..LayoutSpec::horizontal()
+                })
+                .child(inner_chip(
+                    format!("world-chip-{index}-0"),
+                    Size::Px(100.0),
+                    Justify::Center,
+                    label_widget()
+                        .text(mode)
+                        .style(Style {
+                            foreground: Some(world_mode_color(sum.game_mode)),
+                            font_size: Some(14.0),
+                            ..Style::default()
+                        }),
+                ))
+                .child(inner_chip(
+                    format!("world-chip-{index}-1"),
+                    Size::Px(190.0),
+                    Justify::Center,
+                    label_widget()
+                        .text(size)
+                        .style(Style {
+                            foreground: Some(MENU_TEXT),
+                            font_size: Some(14.0),
+                            ..Style::default()
+                        }),
+                ))
+                .child(inner_chip(
+                    format!("world-chip-{index}-2"),
+                    Size::Fill,
+                    Justify::Center,
+                    label_widget()
+                        .text(created)
+                        .style(Style {
+                            foreground: Some(MENU_TEXT),
+                            font_size: Some(14.0),
+                            ..Style::default()
+                        }),
+                )),
         );
     } else {
         info = info.child(
@@ -429,49 +563,6 @@ pub fn world_row(
         );
     }
 
-    info = info.child(
-        row()
-            .layout(LayoutSpec {
-                width: Size::Fill,
-                align: Align::Center,
-                justify: Justify::SpaceBetween,
-                margin: spark_widget::Insets {
-                    top: 2.0,
-                    ..spark_widget::Insets::default()
-                },
-                ..LayoutSpec::horizontal()
-            })
-            .child(
-                row()
-                    .layout(LayoutSpec {
-                        gap: 4.0,
-                        align: Align::Center,
-                        ..LayoutSpec::horizontal()
-                    })
-                    .child(tex_icon_btn(asset_btn_play(), play))
-                    .child(tex_icon_btn(
-                        if favorite {
-                            asset_btn_fav_on()
-                        } else {
-                            asset_btn_fav_off()
-                        },
-                        UiCommand::action(ACT_WORLD_FAV),
-                    ))
-                    .child(tex_icon_btn(
-                        asset_btn_cloud_off(),
-                        UiCommand::action(ACT_WORLD_CLOUD),
-                    ))
-                    .child(tex_icon_btn(
-                        asset_btn_rename(),
-                        UiCommand::action(ACT_WORLD_RENAME),
-                    ))
-                    .child(tex_icon_btn(
-                        asset_btn_delete(),
-                        UiCommand::action(ACT_WORLD_DELETE),
-                    )),
-            ),
-    );
-
     let body = row()
         .on_click(select)
         .layout(LayoutSpec {
@@ -480,7 +571,7 @@ pub fn world_row(
             align: Align::Start,
             ..LayoutSpec::horizontal()
         })
-        .child(world_icon(crimson))
+        .child(portrait_col)
         .child(info);
 
     column()

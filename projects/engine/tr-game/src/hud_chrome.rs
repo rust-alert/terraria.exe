@@ -132,6 +132,8 @@ pub struct HudChrome {
     player_background: Option<Tex>,
     panel_background: Option<Tex>,
     panel_border: Option<Tex>,
+    inner_panel_background: Option<Tex>,
+    divider: Option<Tex>,
     heart: Option<TextureId>,
     mana: Option<TextureId>,
     inv_back: Option<TextureId>,
@@ -181,6 +183,16 @@ impl HudChrome {
             draw,
             images_ui.as_ref().map(|p| p.join("PanelBorder.xnb")).as_deref(),
         );
+        // 原版列表行内部信息条与分隔线：`Images/UI/InnerPanelBackground`（24×27，三段横向拉伸）、
+        // `Images/UI/Divider`（8×4，横向拉伸）。
+        self.inner_panel_background = upload_named(
+            draw,
+            images_ui.as_ref().map(|p| p.join("InnerPanelBackground.xnb")).as_deref(),
+        );
+        self.divider = upload_named(
+            draw,
+            images_ui.as_ref().map(|p| p.join("Divider.xnb")).as_deref(),
+        );
         self.heart = upload_named(draw, assets.hud_heart.as_deref()).map(|t| t.id);
         self.mana = upload_named(draw, assets.hud_mana.as_deref()).map(|t| t.id);
         for (i, kind) in FancyTex::ALL.iter().copied().enumerate() {
@@ -208,6 +220,8 @@ impl HudChrome {
             btn_delete = self.btn_delete.is_some(),
             panel_bg = self.panel_background.is_some(),
             panel_border = self.panel_border.is_some(),
+            inner_bg = self.inner_panel_background.is_some(),
+            divider = self.divider.is_some(),
             "HUD 铬件已上传"
         );
     }
@@ -240,6 +254,16 @@ impl HudChrome {
     /// 原版 `UIPanel` 9-slice 边框（白 alpha 蒙版，按边框色 tint）。
     pub fn panel_border_tex(&self) -> Option<(TextureId, f32, f32)> {
         self.panel_border.map(|t| (t.id, t.w as f32, t.h as f32))
+    }
+
+    /// 原版列表行信息条底板 `Images/UI/InnerPanelBackground`（24×27，已带字色）。
+    pub fn inner_panel_background_tex(&self) -> Option<(TextureId, f32, f32)> {
+        self.inner_panel_background.map(|t| (t.id, t.w as f32, t.h as f32))
+    }
+
+    /// 原版列表行分隔线 `Images/UI/Divider`（8×4，横向拉伸）。
+    pub fn divider_tex(&self) -> Option<(TextureId, f32, f32)> {
+        self.divider.map(|t| (t.id, t.w as f32, t.h as f32))
     }
 
     /// 生命心纹理（选角页卡片用）。

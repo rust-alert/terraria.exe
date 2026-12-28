@@ -19,6 +19,13 @@ use crate::ui::components::chrome::{
 
 const CORNER: f32 = 12.0;
 const BAR: f32 = 4.0;
+type Tex = (TextureId, f32, f32);
+
+/// 列表行信息条/分隔线贴图（`InnerPanelBackground` 24×27、`Divider` 8×4）。
+struct ListRowTex {
+    inner: Option<Tex>,
+    divider: Option<Tex>,
+}
 
 /// 遍历 retained 树并在 `batch` 中先画所有原版 9-slice 面板。
 pub fn paint_panels(tree: &WidgetTree, chrome: &HudChrome, batch: &mut UiRenderBatch) {
@@ -28,14 +35,19 @@ pub fn paint_panels(tree: &WidgetTree, chrome: &HudChrome, batch: &mut UiRenderB
     let Some(border) = chrome.panel_border_tex() else {
         return;
     };
-    paint_node(tree, tree.root(), bg, border, batch);
+    let row_tex = ListRowTex {
+        inner: chrome.inner_panel_background_tex(),
+        divider: chrome.divider_tex(),
+    };
+    paint_node(tree, tree.root(), bg, border, &row_tex, batch);
 }
 
 fn paint_node(
     tree: &WidgetTree,
     id: WidgetId,
-    bg: (TextureId, f32, f32),
-    border: (TextureId, f32, f32),
+    bg: Tex,
+    border: Tex,
+    row_tex: &ListRowTex,
     batch: &mut UiRenderBatch,
 ) {
     let Some(node) = tree.node(id) else {
@@ -69,13 +81,42 @@ fn paint_node(
                     };
                     draw_panel(batch, rect, bg, border, fill, edge);
                 }
+                _ if key.starts_with("char-chip-") || key.starts_with("world-chip-") => {
+                    if let Some(tex) = row_tex.inner {
+                        three_slice_h(batch, tex, rect, 8.0);
+                    }
+                }
+                _ if key.contains("-divider-") => {
+                    if let Some(tex) = row_tex.divider {
+                        batch.tex_rect(
+                            tex.0,
+                            Rect::new(rect.x, rect.y, rect.w, rect.h),
+                            Rect::new(0.0, 0.0, 1.0, 1.0),
+                            Color::rgb(1.0, 1.0, 1.0),
+                        );
+                    }
+                }
                 _ => {}
             }
         }
     }
     for &child in &node.children {
-        paint_node(tree, child, bg, border, batch);
+        paint_node(tree, child, bg, border, row_tex, batch);
     }
+}
+
+/// 原版 `UICharacterListItem.DrawPanel` / `UIWorldListItem.DrawPanel`：
+/// 24×27 贴图横向三段（左 8、中 8 拉伸、右 8），高度保持 27。
+fn three_slice_h(batch: &mut UiRenderBatch, (tex, tex_w, _tex_h): Tex, rect: Rect, cap: f32) {
+    if rect.w <= 0.0 || rect.h <= 0.0 || tex_w <= 0.0 {
+        return;
+    }
+    let c = cap.min(rect.w * 0.5);
+    let u = cap / tex_w;
+    let white = Color::rgb(1.0, 1.0, 1.0);
+    batch.tex_rect(tex, Rect::new(rect.x, rect.y, c, rect.h), Rect::new(0.0, 0.0, u, 1.0), white);
+    batch.tex_rect(tex, Rect::new(rect.x + c, rect.y, rect.w - c * 2.0, rect.h), Rect::new(u, 0.0, u, 1.0), white);
+    batch.tex_rect(tex, Rect::new(rect.x + rect.w - c, rect.y, c, rect.h), Rect::new(u * 2.0, 0.0, u, 1.0), white);
 }
 
 fn subtree_hovered(tree: &WidgetTree, id: WidgetId) -> bool {
