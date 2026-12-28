@@ -21,6 +21,8 @@ pub mod tree_frame;
 pub mod wld;
 /// `.wld` 领域转换。
 pub mod wld_load;
+/// `.wld` 写回。
+pub mod wld_write;
 /// 世界格子存储与查询。
 pub mod world;
 /// 世界生成。
@@ -31,8 +33,9 @@ pub use fluid::FluidLevel;
 pub use housing::{HouseFail, HouseReport, HouseSlot, query_near, scan_from, try_register};
 pub use lightmap::{LightMap, LightSample};
 pub use plr::{
-    PlrColors, PlrError, PlrItemSlot, PlrLoadout, PlrSummary, decrypt_plr, load_plr_loadout, load_plr_summary,
-    read_plr_loadout, read_plr_summary,
+    OptionalFavorite, PlrColors, PlrError, PlrItemSlot, PlrLoadout, PlrSummary, create_plr_file,
+    decrypt_plr, encrypt_plr, load_plr_loadout, load_plr_summary, new_plr_plain, read_plr_loadout,
+    read_plr_summary, save_plr_favorite, save_plr_loadout, write_plr_loadout_plain,
 };
 pub use tile_frame::{
     CELL, STRIDE, WALL_CELL, WALL_STRIDE, frame_to_uv, stamp_region, stamp_terrain_all,
@@ -47,6 +50,7 @@ pub use wld::{
     read_world_properties,
 };
 pub use wld_load::{LoadedWld, load_world_from_wld};
+pub use wld_write::{create_world_file, save_world_favorite, save_world_to_wld};
 pub use world::{
     SPAWN_TX, TILE, WORLD_H, WORLD_W, World, screen_len, screen_of, tile_x_near, view_extent,
     world_of_screen, world_pixel_h, world_pixel_w, wrap_delta_x, wrap_tx,

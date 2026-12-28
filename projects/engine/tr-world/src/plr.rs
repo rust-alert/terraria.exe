@@ -4,9 +4,12 @@
 //! 物品槽布局（1.4+）：`netID(i32) + stack(i32) + prefix(u8) + favorited(u8)` = 10 字节。
 
 use aes::Aes128;
-use cbc::cipher::{BlockDecryptMut, KeyIvInit, block_padding::NoPadding};
+use crate::wld::WORLD_VERSION_1_4_5_8;
+
+use cbc::cipher::{BlockDecryptMut, BlockEncryptMut, KeyIvInit, block_padding::NoPadding};
 
 type Aes128CbcDec = cbc::Decryptor<Aes128>;
+type Aes128CbcEnc = cbc::Encryptor<Aes128>;
 
 /// `.plr` 读取失败。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,6 +22,8 @@ pub enum PlrError {
     UnsupportedVersion(i32),
     /// 字符串非法。
     BadString,
+    /// 磁盘读写失败。
+    Io(String),
 }
 
 impl std::fmt::Display for PlrError {
@@ -28,6 +33,7 @@ impl std::fmt::Display for PlrError {
             Self::Decrypt => write!(f, "角色存档解密失败"),
             Self::UnsupportedVersion(v) => write!(f, "不支持的角色存档版本 {v}"),
             Self::BadString => write!(f, "角色名不是合法字符串"),
+            Self::Io(e) => write!(f, "角色存档读写失败：{e}"),
         }
     }
 }
@@ -51,6 +57,8 @@ pub struct PlrSummary {
     pub mana: i32,
     /// 魔力上限。
     pub max_mana: i32,
+    /// 是否收藏（明文偏移 16 的 u64 bit0）。
+    pub favorite: bool,
 }
 
 impl PlrSummary {
@@ -242,7 +250,7 @@ pub fn read_plr_loadout(plain: &[u8]) -> Result<PlrLoadout, PlrError> {
     let _magic = r.take(7)?;
     let _file_type = r.u8()?;
     let _revision = r.u32()?;
-    let _favorite = r.u64()?;
+    let favorite = r.u64()? & 1 != 0;
     let name = r.net_string()?;
     let difficulty = r.u8()?;
     let playtime_ticks = r.i64()?;
@@ -345,6 +353,7 @@ pub fn read_plr_loadout(plain: &[u8]) -> Result<PlrLoadout, PlrError> {
         max_life: max_life.max(1),
         mana: mana.max(0),
         max_mana: max_mana.max(0),
+        favorite,
     };
     Ok(PlrLoadout {
         summary,
@@ -366,6 +375,493 @@ pub fn load_plr_loadout(path: &std::path::Path) -> Result<PlrLoadout, PlrError> 
     let cipher = std::fs::read(path).map_err(|_| PlrError::Truncated)?;
     let plain = decrypt_plr(&cipher)?;
     read_plr_loadout(&plain)
+}
+
+struct PlrOffsets {
+    favorite: Option<(usize, usize)>,
+    name: (usize, usize),
+    playtime: (usize, usize),
+    stats: (usize, usize),
+    colors: (usize, usize),
+    inventory_start: usize,
+    tail: usize,
+}
+
+fn scan_plr_offsets(plain: &[u8]) -> Result<PlrOffsets, PlrError> {
+    let mut r = Rd::new(plain);
+    let version = r.i32()?;
+    if version < 230 {
+        return Err(PlrError::UnsupportedVersion(version));
+    }
+    let favorite = if version >= 135 {
+        let start = r.i;
+        r.take(7)?;
+        r.u8()?;
+        r.u32()?;
+        let fstart = r.i;
+        r.u64()?;
+        fstart == r.i.saturating_sub(8) && fstart == 16;
+        Some((16usize, 24usize))
+    } else {
+        None
+    };
+    let _ = favorite;
+    let name_start = r.i;
+    r.net_string()?;
+    let name = (name_start, r.i);
+    r.u8()?;
+    let play_start = r.i;
+    r.i64()?;
+    let playtime = (play_start, r.i);
+    r.i32()?;
+    r.u8()?;
+    if version >= 283 {
+        r.u8()?;
+    }
+    if version >= 124 {
+        r.u8()?;
+        r.u8()?;
+    }
+    if version >= 119 {
+        r.u8()?;
+    }
+    if version >= 107 {
+        r.u8()?;
+    } else {
+        r.u8()?;
+    }
+    let stats_start = r.i;
+    r.i32()?;
+    r.i32()?;
+    r.i32()?;
+    r.i32()?;
+    let stats = (stats_start, r.i);
+    if version >= 125 {
+        r.u8()?;
+    }
+    if version >= 229 {
+        r.u8()?;
+        r.u8()?;
+    }
+    if version >= 256 {
+        r.u8()?;
+    }
+    if version >= 324 {
+        r.u8()?;
+    }
+    if version >= 260 {
+        for _ in 0..6 {
+            r.u8()?;
+        }
+    }
+    if version >= 182 {
+        r.u8()?;
+    }
+    if version >= 128 {
+        r.i32()?;
+    }
+    if version >= 254 {
+        r.i32()?;
+        r.i32()?;
+    }
+    let colors_start = r.i;
+    r.take(21)?;
+    let colors = (colors_start, r.i);
+    for _ in 0..20 {
+        r.i32()?;
+        r.u8()?;
+        if version >= 322 {
+            r.u8()?;
+        }
+    }
+    for _ in 0..10 {
+        r.i32()?;
+        r.u8()?;
+        if version >= 124 {
+            r.u8()?;
+        }
+    }
+    let inventory_start = r.i;
+    for _ in 0..58 {
+        r.i32()?;
+        r.i32()?;
+        r.u8()?;
+        if version >= 322 {
+            r.u8()?;
+        }
+    }
+    Ok(PlrOffsets {
+        favorite: if version >= 135 { Some((16, 24)) } else { None },
+        name,
+        playtime,
+        stats,
+        colors,
+        inventory_start,
+        tail: r.i,
+    })
+}
+
+fn net_string_bytes(s: &str, out: &mut Vec<u8>) {
+    let bytes = s.as_bytes();
+    let mut n = bytes.len();
+    loop {
+        let mut b = (n & 0x7f) as u8;
+        n >>= 7;
+        if n != 0 {
+            b |= 0x80;
+        }
+        out.push(b);
+        if n == 0 {
+            break;
+        }
+    }
+    out.extend_from_slice(bytes);
+}
+
+fn apply_range(out: &mut Vec<u8>, start: usize, end: usize, bytes: &[u8]) -> Result<(), PlrError> {
+    if end > out.len() || start > end {
+        return Err(PlrError::Truncated);
+    }
+    out.splice(start..end, bytes.iter().copied());
+    Ok(())
+}
+
+/// 在保留未知前缀/尾段的前提下，按已解析字段重编码 `.plr` 明文。
+pub fn write_plr_loadout_plain(
+    plain: &[u8],
+    loadout: &PlrLoadout,
+    favorite: OptionalFavorite,
+) -> Result<Vec<u8>, PlrError> {
+    let ver = i32::from_le_bytes(
+        plain
+            .get(0..4)
+            .ok_or(PlrError::Truncated)?
+            .try_into()
+            .unwrap(),
+    );
+    let off = scan_plr_offsets(plain)?;
+    let mut out = plain.to_vec();
+    let mut edits: Vec<(usize, usize, Vec<u8>)> = Vec::new();
+    if let (Some((s, e)), OptionalFavorite::Set(fav)) = (off.favorite, favorite) {
+        edits.push((s, e, (u64::from(fav)).to_le_bytes().to_vec()));
+    }
+    let mut nb = Vec::new();
+    net_string_bytes(&loadout.summary.name, &mut nb);
+    edits.push((off.name.0, off.name.1, nb));
+    edits.push((
+        off.playtime.0,
+        off.playtime.1,
+        loadout.summary.playtime_ticks.to_le_bytes().to_vec(),
+    ));
+    let mut stats = Vec::with_capacity(16);
+    stats.extend_from_slice(&loadout.summary.life.max(0).to_le_bytes());
+    stats.extend_from_slice(&loadout.summary.max_life.max(1).to_le_bytes());
+    stats.extend_from_slice(&loadout.summary.mana.max(0).to_le_bytes());
+    stats.extend_from_slice(&loadout.summary.max_mana.max(0).to_le_bytes());
+    edits.push((off.stats.0, off.stats.1, stats));
+    let mut colors = Vec::with_capacity(21);
+    for c in [
+        loadout.colors.hair,
+        loadout.colors.skin,
+        loadout.colors.eye,
+        loadout.colors.shirt,
+        loadout.colors.undershirt,
+        loadout.colors.pants,
+        loadout.colors.shoe,
+    ] {
+        colors.extend_from_slice(&c);
+    }
+    edits.push((off.colors.0, off.colors.1, colors));
+    let stride = if ver >= 322 { 10 } else { 9 };
+    let mut inv = Vec::with_capacity(58 * stride);
+    for i in 0..58 {
+        let slot = loadout.inventory.get(i).copied().unwrap_or(PlrItemSlot {
+            net_id: 0,
+            stack: 0,
+            prefix: 0,
+        });
+        let fav = if ver >= 322 {
+            plain
+                .get(off.inventory_start + i * stride + 9)
+                .copied()
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        inv.extend_from_slice(&slot.net_id.to_le_bytes());
+        let stack = if slot.net_id > 0 { slot.stack.max(1) } else { 0 };
+        inv.extend_from_slice(&stack.to_le_bytes());
+        inv.push(slot.prefix);
+        if ver >= 322 {
+            inv.push(fav);
+        }
+    }
+    edits.push((
+        off.inventory_start,
+        off.inventory_start + 58 * stride,
+        inv,
+    ));
+    edits.sort_by(|a, b| b.0.cmp(&a.0));
+    for (start, end, bytes) in edits {
+        let _ = apply_range(&mut out, start, end, &bytes)?;
+    }
+    Ok(out)
+}
+
+/// 收藏位修改策略。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OptionalFavorite {
+    /// 保留原值。
+    Keep,
+    /// 写入指定值。
+    Set(bool),
+}
+
+impl From<Option<bool>> for OptionalFavorite {
+    fn from(v: Option<bool>) -> Self {
+        match v {
+            Some(b) => Self::Set(b),
+            None => Self::Keep,
+        }
+    }
+}
+
+/// 用同密钥/IV 重新加密 `.plr` 明文（CBC + 零填充到 16 字节块）。
+pub fn encrypt_plr(plain: &[u8]) -> Result<Vec<u8>, PlrError> {
+    if plain.is_empty() {
+        return Err(PlrError::Truncated);
+    }
+    let key = plr_key_iv();
+    let mut buf = plain.to_vec();
+    let rem = buf.len() % 16;
+    if rem != 0 {
+        buf.resize(buf.len() + (16 - rem), 0);
+    }
+    let len = buf.len();
+    let enc = Aes128CbcEnc::new_from_slices(&key, &key).map_err(|_| PlrError::Decrypt)?;
+    let out = enc
+        .encrypt_padded_mut::<NoPadding>(&mut buf, len)
+        .map_err(|_| PlrError::Decrypt)?;
+    Ok(out.to_vec())
+}
+
+fn atomic_write(path: &std::path::Path, bytes: &[u8]) -> Result<(), PlrError> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .ok_or_else(|| PlrError::Io("存档路径缺少父目录".into()))?;
+    std::fs::create_dir_all(parent).map_err(|e| PlrError::Io(e.to_string()))?;
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("player.plr");
+    let tmp = parent.join(format!(".{name}.{}.tmp", std::process::id()));
+    std::fs::write(&tmp, bytes).map_err(|e| PlrError::Io(e.to_string()))?;
+    if path.exists() {
+        let bak = path.with_extension("plr.bak");
+        let _ = std::fs::copy(path, bak);
+    }
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(path);
+        std::fs::rename(&tmp, path).map_err(|e2| {
+            let _ = std::fs::remove_file(&tmp);
+            PlrError::Io(format!("{e2} ({e})"))
+        })?;
+    }
+    Ok(())
+}
+
+/// 读磁盘 `.plr`，改已支持字段后原子写回；未知尾段原样保留。
+pub fn save_plr_loadout(
+    path: &std::path::Path,
+    loadout: &PlrLoadout,
+    favorite: OptionalFavorite,
+) -> Result<(), PlrError> {
+    let cipher = std::fs::read(path).map_err(|e| PlrError::Io(e.to_string()))?;
+    let plain = decrypt_plr(&cipher)?;
+    let updated = write_plr_loadout_plain(&plain, loadout, favorite)?;
+    let enc = encrypt_plr(&updated)?;
+    atomic_write(path, &enc)
+}
+
+/// 只改收藏位，保留其他字段。
+pub fn save_plr_favorite(path: &std::path::Path, favorite: bool) -> Result<(), PlrError> {
+    let loadout = load_plr_loadout(path)?;
+    save_plr_loadout(path, &loadout, OptionalFavorite::Set(favorite))
+}
+
+/// 新建角色的完整 v326 明文（全部字段使用原版创建的默认值，未知项写零）。
+pub fn new_plr_plain(loadout: &PlrLoadout, favorite: bool) -> Result<Vec<u8>, PlrError> {
+    const VERSION: i32 = WORLD_VERSION_1_4_5_8 as i32;
+    let mut b = Vec::with_capacity(4096);
+    let mut w_i32 = |v: i32, b: &mut Vec<u8>| b.extend_from_slice(&v.to_le_bytes());
+    let mut w_i16 = |v: i16, b: &mut Vec<u8>| b.extend_from_slice(&v.to_le_bytes());
+    let mut w_i64 = |v: i64, b: &mut Vec<u8>| b.extend_from_slice(&v.to_le_bytes());
+    let mut w_u8 = |v: u8, b: &mut Vec<u8>| b.push(v);
+    let mut w_f32 = |v: f32, b: &mut Vec<u8>| b.extend_from_slice(&v.to_le_bytes());
+    let mut w_bool = |v: bool, b: &mut Vec<u8>| b.push(u8::from(v));
+    let w_item_slot = |b: &mut Vec<u8>| {
+        w_i32(0, b);
+        w_u8(0, b);
+    };
+    let w_inv_slot = |net_id: i32, stack: i32, prefix: u8, fav: bool, b: &mut Vec<u8>| {
+        w_i32(net_id, b);
+        w_i32(stack, b);
+        w_u8(prefix, b);
+        w_bool(fav, b);
+    };
+
+    w_i32(VERSION, &mut b);
+    b.extend_from_slice(b"relogic");
+    w_u8(3, &mut b); // Player
+    w_i32(0, &mut b);
+    w_i64(i64::from(favorite), &mut b);
+    net_string_bytes(&loadout.summary.name, &mut b);
+    w_u8(loadout.summary.difficulty.min(3), &mut b);
+    w_i64(loadout.summary.playtime_ticks.max(0), &mut b);
+    w_i32(loadout.hair_style.max(0).min(228), &mut b);
+    w_u8(0, &mut b); // hair dye
+    w_u8(0, &mut b); // team
+    w_i16(0, &mut b); // hide visible accessory
+    w_u8(0, &mut b); // hide misc
+    w_u8(loadout.skin_variant.min(11), &mut b);
+    w_i32(loadout.summary.life.max(0), &mut b);
+    w_i32(loadout.summary.max_life.max(1), &mut b);
+    w_i32(loadout.summary.mana.max(0), &mut b);
+    w_i32(loadout.summary.max_mana.max(0), &mut b);
+    w_bool(false, &mut b); // extra accessory
+    w_bool(false, &mut b); // unlocked biome torches
+    w_bool(false, &mut b); // using biome torches
+    w_bool(false, &mut b); // artisan bread
+    w_u8(0, &mut b); // v324
+    for _ in 0..6 {
+        w_bool(false, &mut b);
+    }
+    w_bool(false, &mut b); // downed DD2
+    w_i32(0, &mut b); // tax
+    w_i32(0, &mut b);
+    w_i32(0, &mut b);
+    for c in [
+        loadout.colors.hair,
+        loadout.colors.skin,
+        loadout.colors.eye,
+        loadout.colors.shirt,
+        loadout.colors.undershirt,
+        loadout.colors.pants,
+        loadout.colors.shoe,
+    ] {
+        b.extend_from_slice(&c);
+    }
+    for i in 0..20 {
+        let net = loadout.armor_net_ids.get(i).copied().unwrap_or(0);
+        w_i32(net, &mut b);
+        w_u8(0, &mut b);
+        w_bool(false, &mut b);
+    }
+    for _ in 0..10 {
+        w_i32(0, &mut b);
+        w_u8(0, &mut b);
+        w_bool(false, &mut b);
+    }
+    for i in 0..58 {
+        let s = loadout.inventory.get(i).copied();
+        match s {
+            Some(s) if s.net_id > 0 => {
+                w_inv_slot(s.net_id, s.stack.max(1), s.prefix, false, &mut b)
+            }
+            _ => w_inv_slot(0, 0, 0, false, &mut b),
+        }
+    }
+    // 10 misc equipment slots (pet/light pet/minecart/mount/hook × item + dye)
+    for _ in 0..10 {
+        w_item_slot(&mut b);
+    }
+    // piggy bank / safe / defenders forge: 40 item slots each
+    for _ in 0..120 {
+        w_i32(0, &mut b);
+        w_i32(0, &mut b);
+        w_u8(0, &mut b);
+    }
+    // void vault: 40 inventory slots + has vault flag
+    for _ in 0..40 {
+        w_inv_slot(0, 0, 0, false, &mut b);
+    }
+    w_bool(false, &mut b);
+    // 44 buffs
+    for _ in 0..44 {
+        w_i32(0, &mut b);
+        w_i32(0, &mut b);
+    }
+    w_i32(-1, &mut b); // no spawn points
+    w_bool(false, &mut b); // hotbar locked
+    for _ in 0..13 {
+        w_bool(false, &mut b);
+    }
+    w_i32(0, &mut b); // angler quests
+    for v in [-1, -1, -1, -1, 1, 1, 1, 1, 0, 0, 0, 0] {
+        w_i32(v, &mut b);
+    }
+    w_i32(1, &mut b); // always show wires
+    w_i32(0, &mut b); // actuators visibility
+    w_i32(1, &mut b); // tile replacement
+    w_i32(1, &mut b); // biome torches
+    w_i32(0, &mut b); // bartender
+    w_bool(false, &mut b); // time to respawn
+    let unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as i128)
+        .unwrap_or(0);
+    let ticks = 621_355_968_000_000_000i128 + unix / 100;
+    w_i64(ticks.min(i64::MAX as i128) as i64, &mut b);
+    w_i32(0, &mut b); // golfer score
+    w_bool(false, &mut b); // v282
+    w_i32(0, &mut b); // researched count
+    w_u8(0, &mut b); // temp items
+    // v220 builder/journey settings
+    w_bool(true, &mut b);
+    w_i16(5, &mut b);
+    w_bool(false, &mut b);
+    w_bool(true, &mut b);
+    w_i16(11, &mut b);
+    w_bool(true, &mut b);
+    w_bool(true, &mut b);
+    w_i16(14, &mut b);
+    w_f32(0.5, &mut b);
+    w_bool(false, &mut b);
+    w_u8(0, &mut b); // super cart
+    w_i32(0, &mut b); // selected loadout
+    for _ in 0..3 {
+        for _ in 0..30 {
+            w_item_slot(&mut b);
+        }
+        for _ in 0..10 {
+            w_bool(false, &mut b);
+        }
+    }
+    w_u8(0, &mut b); // voice
+    w_f32(0.0, &mut b);
+    w_i32(0, &mut b); // refunds
+    w_i32(0, &mut b); // one time dialogues
+    Ok(b)
+}
+
+/// 新建角色并写入 `.plr`（加密 + 原子替换）；目标已存在时拒绝覆盖。
+pub fn create_plr_file(
+    path: &std::path::Path,
+    loadout: &PlrLoadout,
+    favorite: bool,
+) -> Result<(), PlrError> {
+    if path.exists() {
+        return Err(PlrError::Io("角色文件已存在".into()));
+    }
+    let plain = new_plr_plain(loadout, favorite)?;
+    // 自校验：新文件必须能被同一个解析器读回。
+    let parsed = read_plr_loadout(&plain)?;
+    if parsed.summary.name != loadout.summary.name {
+        return Err(PlrError::BadString);
+    }
+    let enc = encrypt_plr(&plain)?;
+    atomic_write(path, &enc)
 }
 
 #[cfg(test)]
@@ -417,5 +913,98 @@ mod tests {
         for (i, s) in filled.iter().take(8).enumerate() {
             eprintln!("  [{i}] id={} x{}", s.net_id, s.stack);
         }
+    }
+}
+
+#[cfg(test)]
+mod write_tests {
+    use super::*;
+
+    fn sample() -> PlrLoadout {
+        let mut inv = vec![PlrItemSlot { net_id: 0, stack: 0, prefix: 0 }; 58];
+        inv[0] = PlrItemSlot { net_id: 12, stack: 1, prefix: 0 };
+        inv[1] = PlrItemSlot { net_id: 14, stack: 25, prefix: 0 };
+        PlrLoadout {
+            summary: PlrSummary {
+                name: "Tester".into(), difficulty: 1, playtime_ticks: 123456789,
+                life: 120, max_life: 200, mana: 40, max_mana: 60, favorite: false,
+            },
+            inventory: inv,
+            hair_style: 7,
+            skin_variant: 2,
+            colors: PlrColors::default(),
+            armor_net_ids: vec![0; 20],
+        }
+    }
+
+    #[test]
+    fn create_encrypt_save_reload_and_preserve_tail() {
+        let plain = new_plr_plain(&sample(), true).unwrap();
+        assert_eq!(&plain[4..11], b"relogic");
+        let parsed = read_plr_loadout(&plain).unwrap();
+        assert_eq!(parsed.summary.name, "Tester");
+        assert_eq!(parsed.inventory[1].net_id, 14);
+        assert_eq!(parsed.summary.max_life, 200);
+
+        // 修改已支持字段并写回，未知尾部逐字节保留。
+        let mut tail_probe = plain.clone();
+        tail_probe.extend_from_slice(b"UNKNOWN_TAIL_BYTES");
+        let mut modl = sample();
+        modl.summary.name = "Renamed".into();
+        modl.summary.life = 150;
+        modl.inventory[0] = PlrItemSlot { net_id: 22, stack: 1, prefix: 3 };
+        let out = write_plr_loadout_plain(&tail_probe, &modl, OptionalFavorite::Set(false)).unwrap();
+        let p2 = read_plr_loadout(&out).unwrap();
+        assert_eq!(p2.summary.name, "Renamed");
+        assert_eq!(p2.summary.life, 150);
+        assert_eq!(p2.inventory[0].net_id, 22);
+        assert_eq!(&out[out.len() - 18..], b"UNKNOWN_TAIL_BYTES");
+
+        let dir = std::env::temp_dir().join(format!("tr-plr-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Tester.plr");
+        let _ = std::fs::remove_file(&path);
+        create_plr_file(&path, &sample(), false).unwrap();
+        let cipher = std::fs::read(&path).unwrap();
+        assert_ne!(&cipher[..4], b"\x1a\0\0\0");
+        let loaded = load_plr_loadout(&path).unwrap();
+        assert_eq!(loaded.summary.name, "Tester");
+        save_plr_favorite(&path, true).unwrap();
+        let c2 = std::fs::read(&path).unwrap();
+        let plain2 = decrypt_plr(&c2).unwrap();
+        assert_eq!(u64::from_le_bytes(plain2[16..24].try_into().unwrap()), 1);
+        assert_eq!(load_plr_loadout(&path).unwrap().summary.name, "Tester");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn real_plr_roundtrip_when_present() {
+        let Some(home) = std::env::var_os("USERPROFILE") else { return };
+        let dir = std::path::PathBuf::from(home).join("Documents").join("My Games").join("Terraria").join("Players");
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        let Some(src) = rd.filter_map(|e| e.ok()).map(|e| e.path()).find(|p| p.extension().and_then(|s| s.to_str()) == Some("plr")) else { return };
+        let tmpdir = std::env::temp_dir().join(format!("tr-plr-test-real-{}", std::process::id()));
+        std::fs::create_dir_all(&tmpdir).unwrap();
+        let path = tmpdir.join("real.plr");
+        let _ = std::fs::remove_file(&path);
+        std::fs::copy(&src, &path).unwrap();
+        let before_cipher = std::fs::read(&path).unwrap();
+        let before_plain = decrypt_plr(&before_cipher).unwrap();
+        let mut loaded = load_plr_loadout(&path).unwrap();
+        let orig_name = loaded.summary.name.clone();
+        save_plr_loadout(&path, &loaded, OptionalFavorite::Set(true)).unwrap();
+        let c1 = std::fs::read(&path).unwrap();
+        let p1 = decrypt_plr(&c1).unwrap();
+        let r1 = read_plr_loadout(&p1).unwrap();
+        assert_eq!(r1.summary.name, orig_name);
+        assert_eq!(r1.summary.max_life, loaded.summary.max_life);
+        assert_eq!(u64::from_le_bytes(p1[16..24].try_into().unwrap()), 1);
+        loaded.summary.playtime_ticks += 1;
+        save_plr_loadout(&path, &loaded, OptionalFavorite::Keep).unwrap();
+        let p2 = decrypt_plr(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(read_plr_loadout(&p2).unwrap().summary.playtime_ticks, loaded.summary.playtime_ticks);
+        assert_eq!(u64::from_le_bytes(p2[16..24].try_into().unwrap()), 1);
+        assert_eq!(p2.len(), before_plain.len());
+        let _ = std::fs::remove_file(&path);
     }
 }

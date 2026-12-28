@@ -211,12 +211,19 @@ impl World {
     }
 
     pub fn generate(seed: u64) -> Self {
+        Self::generate_sized(seed, format!("World-{seed:08x}"), WORLD_W, WORLD_H)
+    }
+
+    /// 按原版尺寸生成世界：小 4200×1200 / 中 6400×1800 / 大 8400×2400。
+    pub fn generate_sized(seed: u64, title: impl Into<String>, width: i32, height: i32) -> Self {
         tr_content::register_play_content();
-        let n = (WORLD_W * WORLD_H) as usize;
+        let width = width.max(64);
+        let height = height.max(64);
+        let n = (width * height) as usize;
         let mut w = Self {
             seed,
-            width: WORLD_W,
-            height: WORLD_H,
+            width,
+            height,
             blocks: vec![BlockId::AIR; n],
             walls: vec![WallId::NONE; n],
             fluid: vec![FluidLevel::SOURCE; n],
@@ -229,14 +236,14 @@ impl World {
             frames: HashMap::new(),
             wall_frames: HashMap::new(),
             shapes: HashMap::new(),
-            surface_level: WORLD_H / 4,
-            rock_level: WORLD_H / 2,
-            lava_line: (WORLD_H as f32 * 0.8) as i32,
-            surface_y: vec![WORLD_H / 4; WORLD_W as usize],
-            rock_y: vec![WORLD_H / 2; WORLD_W as usize],
-            spawn_tx: SPAWN_TX,
-            spawn_ty: WORLD_H / 4,
-            title: format!("World-{seed:08x}"),
+            surface_level: height / 4,
+            rock_level: height / 2,
+            lava_line: (height as f32 * 0.8) as i32,
+            surface_y: vec![height / 4; width as usize],
+            rock_y: vec![height / 2; width as usize],
+            spawn_tx: width / 2,
+            spawn_ty: height / 4,
+            title: title.into(),
             frame_important_by_type: Vec::new(),
         };
 
@@ -249,7 +256,7 @@ impl World {
         w.spawn_ty = w.surface_at(w.spawn_tx);
 
         // 出生点旁火把与补给箱
-        let stx = w.wrap_tx(SPAWN_TX + 2);
+        let stx = w.wrap_tx(w.spawn_tx + 2);
         let sty = w.surface_at(stx) - 2;
         if w.get(stx, sty) == BlockId::AIR {
             w.set(stx, sty, BlockId::TORCH);
