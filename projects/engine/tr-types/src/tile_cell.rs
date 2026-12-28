@@ -16,7 +16,11 @@ pub enum LiquidKind {
     Shimmer = 4,
 }
 
-/// 斜坡朝向（与 slope 枚举对齐的占位；具体数值以 `.wld` 样本为准）。
+/// 斜坡朝向。名字表示**被切掉的角**：`TopRight` = 切掉右上角（左上高、向右下斜），
+/// `TopLeft` = 切掉左上角，`BottomRight` = 切掉右下角，`BottomLeft` = 切掉左下角。
+///
+/// 判别值只是内部紧凑编码（`.wld` 的 blockType = 判别值 + 1）；
+/// 原版 `Tile.slope()` 的编号顺序不同，绘制前必须经 [`SlopeKind::vanilla_slope`] 换算。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[repr(u8)]
 pub enum SlopeKind {
@@ -26,6 +30,23 @@ pub enum SlopeKind {
     BottomLeft = 2,
     TopRight = 3,
     TopLeft = 4,
+}
+
+impl SlopeKind {
+    /// 原版 `Tile.slope()` 编号（`TileDrawing.DrawBasicTile` 的切片分支按此编号）。
+    ///
+    /// `.wld` 存档里 `blockType` 2..5 即原版 slope 1..4：
+    /// 1 = 切右上（`TopRight`）、2 = 切左上（`TopLeft`）、
+    /// 3 = 切右下（`BottomRight`）、4 = 切左下（`BottomLeft`）。
+    pub const fn vanilla_slope(self) -> u8 {
+        match self {
+            SlopeKind::None => 0,
+            SlopeKind::TopRight => 1,
+            SlopeKind::TopLeft => 2,
+            SlopeKind::BottomRight => 3,
+            SlopeKind::BottomLeft => 4,
+        }
+    }
 }
 
 /// 单格权威状态。紧凑布局，供分区世界与修改事务使用。
@@ -280,5 +301,20 @@ mod tests {
         let mut bad = bytes;
         bad[6] = 9;
         assert!(TileCell::from_wire(&bad).is_err());
+    }
+
+    #[test]
+    fn slope_kind_maps_to_vanilla_slope_values() {
+        // 原版 slope 1..4 = 切角：右上、左上、右下、左下；与内部判别值顺序不同。
+        assert_eq!(SlopeKind::None.vanilla_slope(), 0);
+        assert_eq!(SlopeKind::TopRight.vanilla_slope(), 1);
+        assert_eq!(SlopeKind::TopLeft.vanilla_slope(), 2);
+        assert_eq!(SlopeKind::BottomRight.vanilla_slope(), 3);
+        assert_eq!(SlopeKind::BottomLeft.vanilla_slope(), 4);
+        // `.wld` blockType 2..5 = slope+1。
+        assert_eq!(SlopeKind::TopRight.vanilla_slope() + 1, 2);
+        assert_eq!(SlopeKind::TopLeft.vanilla_slope() + 1, 3);
+        assert_eq!(SlopeKind::BottomRight.vanilla_slope() + 1, 4);
+        assert_eq!(SlopeKind::BottomLeft.vanilla_slope() + 1, 5);
     }
 }

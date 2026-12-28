@@ -976,6 +976,23 @@ mod tests {
     }
 
     #[test]
+    fn brick_slope_styles_match_vanilla_slope_order() {
+        // 原版 WorldFile 读档：blockType 2..5 → Tile.slope() 1..4。
+        let cases = [
+            (2u8, SlopeKind::TopRight, 1u8),
+            (3, SlopeKind::TopLeft, 2),
+            (4, SlopeKind::BottomRight, 3),
+            (5, SlopeKind::BottomLeft, 4),
+        ];
+        for (style, kind, vanilla) in cases {
+            assert_eq!(slope_from_brick(style).unwrap(), (kind, false));
+            assert_eq!(kind.vanilla_slope(), vanilla);
+        }
+        assert_eq!(slope_from_brick(0).unwrap(), (SlopeKind::None, false));
+        assert_eq!(slope_from_brick(1).unwrap(), (SlopeKind::None, true));
+    }
+
+    #[test]
     fn reads_desktop_file_header() {
         let mut buf = Vec::new();
         push_u32(&mut buf, WORLD_VERSION_1_4_5_8);

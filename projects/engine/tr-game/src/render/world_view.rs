@@ -111,6 +111,8 @@ fn draw_lit_rect(
 ///
 /// 斜坡按 2px 源宽切成 8 条竖片并逐片缩短，再加一条 16×2 的底边/顶边；
 /// 这等价原版对 `Tiles_*` 图集做的 8 次 `TileBatch.Draw`，不改贴图内容。
+/// `slope` 必须是原版 `Tile.slope()` 编号（1..4，见 `SlopeKind::vanilla_slope`），
+/// 不能直接传内部紧凑枚举判别值。
 #[allow(clippy::too_many_arguments)]
 fn draw_slope_block(
     draw: &mut DrawList,
@@ -251,7 +253,18 @@ fn draw_block_tile(
 ) {
     let (slope, half) = world.shape(tx, ty);
     if slope != tr_types::SlopeKind::None && !matches!(id.0, 421 | 422) {
-        draw_slope_block(draw, lmap, tx, ty, view.tex, view.uv, sx, sy, tile_px, slope as u8);
+        draw_slope_block(
+            draw,
+            lmap,
+            tx,
+            ty,
+            view.tex,
+            view.uv,
+            sx,
+            sy,
+            tile_px,
+            slope.vanilla_slope(),
+        );
         return;
     }
     if half {
