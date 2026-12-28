@@ -183,6 +183,14 @@ impl TerrariaState {
             let wind_t = ((wind_abs - 0.08) / (1.2 - 0.08)).clamp(0.0, 1.0);
             self.play.tree_wind_counter +=
                 (frame.dt * 60.0) * (1.0 / 240.0 + (1.0 / 240.0) * wind_t * 2.0);
+            // 原版 `LiquidRenderer.Update`：_frameState += (wind*25 ± 6) * dt，
+            // _waterfallFrameState += 0.5 * dt，两者均在 0..16 循环。
+            crate::render::liquid::advance_liquid_animation(
+                &mut self.play.liquid_frame_state,
+                &mut self.play.liquid_waterfall_state,
+                wind,
+                frame.dt,
+            );
             let night = night_factor(self.play.day_t);
             if night > 0.55 && !self.play.night_warned {
                 self.play.night_warned = true;

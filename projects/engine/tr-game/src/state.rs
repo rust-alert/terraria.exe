@@ -111,6 +111,8 @@ impl TerrariaState {
         self.camera.x = sx - view_extent(1280.0) * 0.5;
         self.camera.y = sy - view_extent(720.0) * 0.5;
         self.play.day_t = tr_world::day_t_from_wld(props.time, props.day_time);
+        self.play.liquid_frame_state = 0.0;
+        self.play.liquid_waterfall_state = 0.0;
         self.play.loot_rng = crate::loot::LootRng::new(world.seed);
         self.play.world = Some(world);
         self.play.enemies = enemies;

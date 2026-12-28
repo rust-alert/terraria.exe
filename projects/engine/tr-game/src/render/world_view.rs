@@ -7,7 +7,7 @@ use spark_types::{Color, Rect};
 use spark_renderer::{DrawList, TextureId};
 use tr_types::{BlockId, ItemId, WallId};
 
-use crate::render::liquid::{LiquidTile, prepare_liquid_frames};
+use crate::render::liquid::{LiquidDraw, LiquidTile, prepare_liquid_frames};
 use crate::resources::TerrariaState;
 use crate::tiles::liquid_frame_uv;
 use tr_world::{LightMap, LightSample};
@@ -567,6 +567,21 @@ impl TerrariaState {
             sh,
         );
 
+        // 原版 `Main.DoDraw` 背景液体层（`DrawLiquid(bg: true)`，Main.cs:58126）：
+        // 在缓存背景（此处为天空/洞穴远景）之后、背景墙与瓦片之前，以 `Opacity * 1f`
+        // 不透明绘制（`LiquidRenderer.DrawNormalLiquids`，bg:true 不乘 DEFAULT_OPACITY）。
+        // 前景遍在实体之后以水 0.6 / 岩浆 0.95 再叠一次（Main.cs:58255 `bg: false`）。
+        let anim = self.liquid_anim_frame();
+        let waterfall_anim = self.liquid_waterfall_frame();
+        let liquid_frames = prepare_liquid_frames(
+            x0,
+            y0,
+            x1 - x0 + 1,
+            y1 - y0 + 1,
+            world.surface_level,
+            |tx, ty| liquid_tile_at(world, tx, ty),
+        );
+        self.paint_liquid_pass(draw, &lmap, &liquid_frames, anim, waterfall_anim, true);
         // 背景墙整层先画。后面的实心块盖住同一格；平台、火把、家具不再挡住墙。
         // 原版墙：32×32 源格居中盖在格子上（四边各伸出半格），实心满格遮挡或全黑格不画。
         for ty in y0..=y1 {
@@ -770,21 +785,26 @@ impl TerrariaState {
         );
 
         // 原版 `Main.DoDraw` 前景液体层：在墙、实心物块、玩家/NPC/物品之后绘制
-        // （Main.cs:58251–58265 `DrawLiquid(bg: false)`），以 0.6 透明度盖在场景上，
-        // 水中的玩家、藤蔓与非实心物块因此会被水色覆盖。帧准备仍由
-        // `render::liquid::prepare_liquid_frames` 按 LiquidRenderer.InternalPrepareDraw 计算。
-        let anim = self.liquid_anim_frame();
-        let waterfall_anim = ((self.play.day_t * 4.0).floor() as i64).rem_euclid(16) as u32;
-        let liquid_frames = prepare_liquid_frames(
-            x0,
-            y0,
-            x1 - x0 + 1,
-            y1 - y0 + 1,
-            world.surface_level,
-            |tx, ty| liquid_tile_at(world, tx, ty),
-        );
+        // （Main.cs:58251–58265 `DrawLiquid(bg: false)`），乘 DEFAULT_OPACITY（水 0.6 / 岩浆 0.95），
+        // 水中的玩家、藤蔓与非实心物块因此会被水色覆盖。帧列表已在上方背景遍之前准备。
+        self.paint_liquid_pass(draw, &lmap, &liquid_frames, anim, waterfall_anim, false);
+    }
+
+    /// 绘制一遍液体：`background=true` 为原版 `bg: true` 的不透明背景遍，
+    /// `false` 为乘 `DEFAULT_OPACITY` 的前景遍。
+    #[allow(clippy::too_many_arguments)]
+    fn paint_liquid_pass(
+        &self,
+        draw: &mut DrawList,
+        lmap: &LightMap,
+        liquid_frames: &[LiquidDraw],
+        anim: u32,
+        waterfall_anim: u32,
+        background: bool,
+    ) {
+        let tile_px = screen_len(TILE);
         let px_per_src = tile_px / 16.0;
-        for frame in &liquid_frames {
+        for frame in liquid_frames {
             let lava = frame.liquid_type == 1;
             let Some((tex, sheet_w, sheet_h)) = self.render.tile_atlas.liquid_sheet(lava)
             else {
@@ -803,8 +823,15 @@ impl TerrariaState {
             ) else {
                 continue;
             };
-            // 原版 LiquidRenderer.DEFAULT_OPACITY：水 0.6，岩浆 0.95。
-            let base_alpha = if lava { 0.95 } else { 0.6 };
+            // 原版 LiquidRenderer.DrawNormalLiquids：背景遍 `Opacity * 1f`；
+            // 前景遍乘 DEFAULT_OPACITY（水 0.6、岩浆 0.95）。
+            let base_alpha = if background {
+                1.0
+            } else if lava {
+                0.95
+            } else {
+                0.6
+            };
             let alpha = (frame.opacity * base_alpha).clamp(0.0, 1.0);
             let sx = screen_of(frame.tx as f32 * TILE, self.camera.x)
                 + frame.offset_x as f32 * px_per_src;
@@ -822,7 +849,7 @@ impl TerrariaState {
             let v1 = v0 + frame.src_h as f32 / 16.0;
             draw_lit_rect(
                 draw,
-                &lmap,
+                lmap,
                 frame.tx,
                 frame.ty,
                 tex,
@@ -836,7 +863,6 @@ impl TerrariaState {
             );
         }
     }
-
     /// 标题屏前景世界：按原版 `Main.DrawMenu` 的 `screenPosition.X += MenuXMovement` 横向滚动，
     /// 地表对齐屏幕底部并绘制真实瓦片与前景树（不使用任何程序化色块或假树）。
     pub(crate) fn draw_title_world(&self, draw: &mut DrawList) {
@@ -919,11 +945,15 @@ impl TerrariaState {
         }
     }
 
-    /// 液体帧推进：对应原版 `LiquidRenderer.Update`，16 帧循环。
+    /// 动态液体帧：读取原版 `LiquidRenderer._animationFrame`（由 `play.rs` 按风速推进）。
     fn liquid_anim_frame(&self) -> u32 {
-        ((self.play.day_t * 6.0).floor() as i64).rem_euclid(16) as u32
+        (self.play.liquid_frame_state.floor() as i64).rem_euclid(16) as u32
     }
-}
+
+    /// 瀑布帧：读取原版 `LiquidRenderer._waterfallAnimationFrame`（0.5 帧/秒）。
+    fn liquid_waterfall_frame(&self) -> u32 {
+        (self.play.liquid_waterfall_state.floor() as i64).rem_euclid(16) as u32
+    }}
 
 /// 把世界一格转成原版 `LiquidRenderer` 需要的输入快照。
 fn liquid_tile_at(world: &World, tx: i32, ty: i32) -> LiquidTile {

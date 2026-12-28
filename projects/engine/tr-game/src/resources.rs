@@ -161,6 +161,10 @@ pub struct PlayBoard {
     pub day_t: f32,
     /// 原版 `TileDrawing._treeWindCounter`：按风速推进的树冠相位。
     pub tree_wind_counter: f32,
+    /// 原版 `LiquidRenderer._frameState`（0..16，按风速推进动态水帧）。
+    pub liquid_frame_state: f32,
+    /// 原版 `LiquidRenderer._waterfallFrameState`（0..16，0.5 帧/秒）。
+    pub liquid_waterfall_state: f32,
     pub survived_night: bool,
     pub night_warned: bool,
     pub craft_open: bool,
@@ -189,6 +193,8 @@ impl Default for PlayBoard {
             houses: Vec::new(),
             day_t: 40.0,
             tree_wind_counter: 0.0,
+            liquid_frame_state: 0.0,
+            liquid_waterfall_state: 0.0,
             survived_night: false,
             night_warned: false,
             craft_open: false,

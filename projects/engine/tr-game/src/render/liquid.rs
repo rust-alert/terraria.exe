@@ -455,8 +455,54 @@ where
     out
 }
 
+
+/// 原版 `LiquidRenderer.Update`：按 `Main.windSpeedCurrent` 推进动态水帧与瀑布帧。
+///
+/// `rate = wind*25 ± 6`（非负加 6、负减 6），`frame_state` 负值补 16 后对 16 取模；
+/// `waterfall_state` 以每秒 0.5 帧推进。返回 `(_animationFrame, _waterfallAnimationFrame)`。
+pub fn advance_liquid_animation(
+    frame_state: &mut f32,
+    waterfall_state: &mut f32,
+    wind_current: f32,
+    dt: f32,
+) -> (u32, u32) {
+    let mut rate = wind_current * 25.0;
+    rate = if rate < 0.0 { rate - 6.0 } else { rate + 6.0 };
+    *frame_state += rate * dt;
+    *waterfall_state += 0.5 * dt;
+    if *frame_state < 0.0 {
+        *frame_state += 16.0;
+    }
+    *frame_state %= 16.0;
+    *waterfall_state %= 16.0;
+    (
+        (*frame_state).floor() as u32 % 16,
+        (*waterfall_state).floor() as u32 % 16,
+    )
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn liquid_animation_follows_vanilla_wind_rates_and_wrap() {
+        let (mut f, mut w) = (0.0f32, 0.0f32);
+        let (a, wa) = advance_liquid_animation(&mut f, &mut w, 0.0, 0.5);
+        assert_eq!((a, wa), (3, 0));
+        assert!((f - 3.0).abs() < 1e-4 && (w - 0.25).abs() < 1e-4);
+        // 负风：rate = -0.4*25 - 6 = -16，0.1s 后 -1.6 补 16 → 14.4 → 帧 14。
+        let (mut f2, mut w2) = (0.0f32, 0.0f32);
+        let (a2, _) = advance_liquid_animation(&mut f2, &mut w2, -0.4, 0.1);
+        assert_eq!(a2, 14);
+        // 瀑布 0.5 帧/秒：2s 后恰好 1 帧。
+        let (mut f3, mut w3) = (0.0f32, 0.0f32);
+        let (_, wa3) = advance_liquid_animation(&mut f3, &mut w3, 0.0, 2.0);
+        assert_eq!(wa3, 1);
+        // 循环回到 16 以内。
+        let (mut f4, mut w4) = (15.0f32, 15.0f32);
+        let (a4, wa4) = advance_liquid_animation(&mut f4, &mut w4, 0.0, 0.5);
+        assert_eq!((a4, wa4), (2, 15));
+    }
+
     use super::*;
 
     fn water_cell() -> LiquidTile {
