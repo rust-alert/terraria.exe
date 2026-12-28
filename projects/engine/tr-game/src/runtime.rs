@@ -75,11 +75,15 @@ fn terraria_update(world: &mut World) {
                 .hud_ui
                 .take()
                 .unwrap_or_else(crate::ui::PlayingHudUi::new);
+            let dpi = crate::render::hud::hud_ui_k(
+                sh,
+                state.view.dpi_scale.max(0.01),
+            );
             let bag_snap = bag_owned.as_ref().map(|b| crate::ui::BagPanelSnap {
                 open: true,
                 screen_w: sw,
                 screen_h: sh,
-                dpi_scale: state.view.dpi_scale.max(0.01),
+                dpi_scale: dpi,
                 bag_n: b.bag_n,
                 chest_open: b.chest_open,
                 chest_filled: b.chest_filled,
@@ -100,11 +104,10 @@ fn terraria_update(world: &mut World) {
                 open: true,
                 screen_w: sw,
                 screen_h: sh,
-                dpi_scale: state.view.dpi_scale.max(0.01),
+                dpi_scale: dpi,
                 subtitle: s.subtitle.as_str(),
                 rows: &s.rows,
             });
-            let dpi = state.view.dpi_scale.max(0.01);
             hud_ui.sync(&crate::ui::PlayingHudSnap {
                 screen_w: sw,
                 screen_h: sh,

@@ -25,6 +25,8 @@ impl TerrariaState {
     /// 清掉进行中的世界，保留会话角色/世界列表。
     pub(crate) fn clear_play_session(&mut self) {
         self.play.world = None;
+        self.minimap = Default::default();
+        self.render.minimap_key = None;
         self.play.player = None;
         self.play.enemies.clear();
         self.play.town_npcs.clear();
@@ -114,6 +116,8 @@ impl TerrariaState {
         self.play.liquid_frame_state = 0.0;
         self.play.liquid_waterfall_state = 0.0;
         self.play.loot_rng = crate::loot::LootRng::new(world.seed);
+        self.minimap = Default::default();
+        self.render.minimap_key = None;
         self.play.world = Some(world);
         self.play.enemies = enemies;
         let mut town = Vec::new();

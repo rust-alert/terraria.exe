@@ -386,8 +386,8 @@ impl TerrariaState {
                     player.grapple = None;
                     toast = Some("收回钩爪".into());
                 } else if player.selected_item().is_grapple() && player.can_swing() {
-                    let aim_x = mx + self.camera.x;
-                    let aim_y = my + self.camera.y;
+                    let aim_x = world_of_screen(mx, self.camera.x);
+                    let aim_y = world_of_screen(my, self.camera.y);
                     if let Some(msg) = crate::grapple::try_use(player, aim_x, aim_y) {
                         if msg.contains("抛出") {
                             sfx::place(&self.audio.sfx, &self.audio.audio);
@@ -409,8 +409,8 @@ impl TerrariaState {
                 let pressed = frame.input.mouse_pressed(MouseBtn::Left);
                 let held = frame.input.mouse_down(MouseBtn::Left);
                 if pressed || held {
-                    let aim_x = mx + self.camera.x;
-                    let aim_y = my + self.camera.y;
+                    let aim_x = world_of_screen(mx, self.camera.x);
+                    let aim_y = world_of_screen(my, self.camera.y);
                     if let Some(out) = crate::use_item::primary_use(
                         player,
                         world,
@@ -450,6 +450,8 @@ impl TerrariaState {
             let max_y = world.height() as f32 * TILE - view_h;
             self.camera.y = self.camera.y.clamp(0.0, max_y.max(0.0));
         }
+        // 探索属于固定模拟步，不随绘制频率/是否绘制变化。
+        self.update_exploration(frame.screen_w, frame.screen_h);
 
         if let Some(msg) = toast {
             self.set_toast(msg);

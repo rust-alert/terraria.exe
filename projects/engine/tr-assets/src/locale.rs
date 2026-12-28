@@ -51,42 +51,62 @@ pub fn load_install_locale(install: &Path, preferred: &str) -> InstallLocale {
     InstallLocale::default()
 }
 
-fn locale_candidates(preferred: &str) -> Vec<String> {
-    let p = preferred.trim();
-    let mut out = Vec::new();
-    let push = |v: &mut Vec<String>, s: &str| {
-        if !s.is_empty() && !v.iter().any(|x| x == s) {
-            v.push(s.to_string());
-        }
-    };
-    push(&mut out, p);
-    let lower = p.to_ascii_lowercase();
-    if lower.starts_with("zh") {
-        push(&mut out, "zh-Hans");
-        push(&mut out, "zh-Hant");
-    } else if lower.starts_with("en") {
-        push(&mut out, "en-US");
-    } else if lower.starts_with("de") {
-        push(&mut out, "de-DE");
-    } else if lower.starts_with("es") {
-        push(&mut out, "es-ES");
-    } else if lower.starts_with("fr") {
-        push(&mut out, "fr-FR");
-    } else if lower.starts_with("it") {
-        push(&mut out, "it-IT");
-    } else if lower.starts_with("pl") {
-        push(&mut out, "pl-PL");
-    } else if lower.starts_with("pt") {
-        push(&mut out, "pt-BR");
-    } else if lower.starts_with("ru") {
-        push(&mut out, "ru-RU");
-    } else if lower.starts_with("ja") {
-        push(&mut out, "ja-JP");
-    } else if lower.starts_with("ko") {
-        push(&mut out, "ko-KR");
+/// 受支持的 12 种原版语言（规范标签，顺序与原版一致）。
+pub const SUPPORTED_LANGUAGES: [&str; 12] = [
+    "de-DE", "en-US", "es-ES", "fr-FR", "it-IT", "pl-PL", "pt-BR", "ru-RU", "zh-Hans",
+    "ja-JP", "ko-KR", "zh-Hant",
+];
+
+/// 把 BCP47 / POSIX locale 标签规范到受支持语言；`C`/`POSIX`/空值/不支持返回 `None`。
+pub fn normalize_ui_language(tag: &str) -> Option<&'static str> {
+    let raw = tag.trim();
+    if raw.is_empty() {
+        return None;
     }
-    push(&mut out, "en-US");
-    out
+    // 去掉 `.UTF-8` 等编码和 `@modifier` 后缀；`C.UTF-8` 仍按 `C` 拒绝。
+    let base = raw.split(['.', '@']).next().unwrap_or("").trim();
+    if base.is_empty() || base.eq_ignore_ascii_case("C") || base.eq_ignore_ascii_case("POSIX") {
+        return None;
+    }
+    let norm = base.replace('_', "-").to_ascii_lowercase();
+    let mut parts = norm.split('-');
+    let lang = parts.next().unwrap_or("");
+    let rest: Vec<&str> = parts.collect();
+    let has = |needle: &str| rest.iter().any(|p| *p == needle);
+    match lang {
+        "zh" => {
+            if has("hant") || has("tw") || has("hk") || has("mo") {
+                Some("zh-Hant")
+            } else {
+                Some("zh-Hans")
+            }
+        }
+        "en" => Some("en-US"),
+        "de" => Some("de-DE"),
+        "es" => Some("es-ES"),
+        "fr" => Some("fr-FR"),
+        "it" => Some("it-IT"),
+        "pl" => Some("pl-PL"),
+        "pt" => Some("pt-BR"),
+        "ru" => Some("ru-RU"),
+        "ja" => Some("ja-JP"),
+        "ko" => Some("ko-KR"),
+        _ => None,
+    }
+}
+
+fn locale_candidates(preferred: &str) -> Vec<String> {
+    match normalize_ui_language(preferred) {
+        Some(norm) => {
+            if norm == "en-US" {
+                vec![norm.to_string()]
+            } else {
+                vec![norm.to_string(), "en-US".to_string()]
+            }
+        }
+        // 非法标签不得作为候选；只回退到受支持的 en-US。
+        None => vec!["en-US".to_string()],
+    }
 }
 
 fn try_extract_locale(bytes: &[u8], lang: &str) -> Option<InstallLocale> {
@@ -100,10 +120,8 @@ fn try_extract_locale(bytes: &[u8], lang: &str) -> Option<InstallLocale> {
         for (k, v) in pair {
             entries.insert(k, v);
         }
-    } else if let Some((credits, workshop)) = find_credits_workshop_pair(bytes) {
-        entries.insert("UI.Credits".into(), credits);
-        entries.insert("UI.Workshop".into(), workshop);
     }
+    // 不再接受任意语言的第一组 Credits/Workshop 兜底：资源块没有语言身份时宁可缺项。
 
     if entries.len() < 4 {
         return None;
@@ -152,48 +170,23 @@ fn score_legacy_for_lang(s: &str, lang: &str) -> i32 {
     if !s.contains("\"12\"") {
         return 0;
     }
-    let lower = lang.to_ascii_lowercase();
-    if lower.starts_with("zh") {
-        if s.contains("单人模式") {
-            return 100;
-        }
-        return 0;
-    }
-    if lower.starts_with("en") {
-        if s.contains("Single Player") {
-            return 100;
-        }
-        return 0;
-    }
-    if lower.starts_with("de") && s.contains("Einzelspieler") {
-        return 100;
-    }
-    if lower.starts_with("es") && s.contains("Un jugador") {
-        return 100;
-    }
-    if lower.starts_with("fr") && s.contains("Un joueur") {
-        return 100;
-    }
-    if lower.starts_with("it") && s.contains("Giocatore singolo") {
-        return 100;
-    }
-    if lower.starts_with("pl") && s.contains("Jeden gracz") {
-        return 100;
-    }
-    if lower.starts_with("pt") && s.contains("Um Jogador") {
-        return 100;
-    }
-    if lower.starts_with("ru") && s.contains("Одиночная") {
-        return 100;
-    }
-    if lower.starts_with("ja") && s.contains("シングル") {
-        return 100;
-    }
-    if lower.starts_with("ko") && s.contains("싱글") {
-        return 100;
-    }
-    // 未知语言：接受任意含 12 的块，分较低。
-    1
+    // 只按该语言在原版资源中的确定特征接受；未知/不支持语言不得拿任意一块凑数。
+    let marker = match lang {
+        "zh-Hans" => "单人模式",
+        "zh-Hant" => "單人",
+        "en-US" => "Single Player",
+        "de-DE" => "Einzelspieler",
+        "es-ES" => "Un jugador",
+        "fr-FR" => "Un joueur",
+        "it-IT" => "Giocatore singolo",
+        "pl-PL" => "Jeden gracz",
+        "pt-BR" => "Um Jogador",
+        "ru-RU" => "Одиночная",
+        "ja-JP" => "シングル",
+        "ko-KR" => "싱글",
+        _ => return 0,
+    };
+    if s.contains(marker) { 100 } else { 0 }
 }
 
 /// 按语言特征挑选完整 `UI` 对象（选角 / 选世界等键）。
@@ -234,19 +227,22 @@ fn score_ui_for_lang(s: &str, lang: &str) -> i32 {
     if !s.contains("\"SelectPlayer\"") {
         return 0;
     }
-    let lower = lang.to_ascii_lowercase();
-    if lower.starts_with("zh") {
-        return if s.contains("选择玩家") { 100 } else { 0 };
-    }
-    if lower.starts_with("en") {
-        return if s.contains("Select Player") { 100 } else { 0 };
-    }
-    // 其它语言：有 SelectPlayer 即接受，分较低。
-    if s.contains("\"SelectWorld\"") && s.contains("\"Back\"") {
-        40
-    } else {
-        1
-    }
+    let marker = match lang {
+        "zh-Hans" => "选择玩家",
+        "zh-Hant" => "選擇玩家",
+        "en-US" => "Select Player",
+        "de-DE" => "Spieler auswählen",
+        "es-ES" => "Seleccionar jugador",
+        "fr-FR" => "Sélectionnez un joueur",
+        "it-IT" => "Seleziona giocatore",
+        "pl-PL" => "Wybierz gracza",
+        "pt-BR" => "Selecionar Personagem",
+        "ru-RU" => "Выберите игрока",
+        "ja-JP" => "プレイヤー選択",
+        "ko-KR" => "플레이어 선택",
+        _ => return 0,
+    };
+    if s.contains(marker) { 100 } else { 0 }
 }
 
 /// 从 `"LegacyMenu": { ... }` 切出对象正文（含花括号）。保留供测试。
@@ -289,6 +285,7 @@ fn extract_ui_menu_pair(bytes: &[u8], lang: &str) -> Option<Vec<(String, String)
     ])
 }
 
+#[allow(dead_code)]
 fn find_credits_workshop_pair(bytes: &[u8]) -> Option<(String, String)> {
     let i = find_slice(bytes, b"\"Credits\":", 0)?;
     let window = &bytes[i..(i + 500).min(bytes.len())];
@@ -371,26 +368,40 @@ fn match_brace(bytes: &[u8], open: usize) -> Option<usize> {
     None
 }
 
-/// 猜测用户界面语言：环境变量 → Windows UI 语言 → `zh-Hans` 回退。
+/// 猜测用户界面语言：显式 `TERRARIA_LANG` → Windows 用户 UI 语言 → POSIX `LANG` → `en-US`。
+/// 空值/`C`/`POSIX`/`C.UTF-8`/不支持语言都不作为候选；显式设置了不支持的语言时回退 `en-US`。
 pub fn detect_ui_language() -> String {
-    if let Ok(v) = std::env::var("TERRARIA_LANG") {
-        if !v.trim().is_empty() {
-            return v;
-        }
-    }
-    if let Ok(v) = std::env::var("LANG") {
-        if v.to_ascii_lowercase().starts_with("zh") {
-            return "zh-Hans".into();
-        }
-        if let Some(short) = v.split('.').next() {
-            return short.replace('_', "-");
-        }
-    }
-    // Windows：优先用户 UI 语言。
+    let explicit = std::env::var("TERRARIA_LANG").ok();
     #[cfg(windows)]
-    {
-        if let Some(l) = windows_ui_lang() {
-            return l;
+    let os_ui = windows_ui_lang();
+    #[cfg(not(windows))]
+    let os_ui: Option<String> = None;
+    let posix = std::env::var("LC_ALL")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+        .or_else(|| std::env::var("LC_MESSAGES").ok())
+        .or_else(|| std::env::var("LANG").ok());
+    detect_language_from(explicit.as_deref(), os_ui.as_deref(), posix.as_deref())
+}
+
+fn detect_language_from(
+    explicit: Option<&str>,
+    os_ui: Option<&str>,
+    posix: Option<&str>,
+) -> String {
+    if let Some(v) = explicit {
+        if !v.trim().is_empty() {
+            return normalize_ui_language(v).unwrap_or("en-US").to_string();
+        }
+    }
+    if let Some(v) = os_ui {
+        if let Some(n) = normalize_ui_language(v) {
+            return n.to_string();
+        }
+    }
+    if let Some(v) = posix {
+        if let Some(n) = normalize_ui_language(v) {
+            return n.to_string();
         }
     }
     "en-US".into()
@@ -427,5 +438,51 @@ mod tests {
         let t = r#" "Credits": "制作人员", "Workshop": "创意工坊" "#;
         assert_eq!(capture_json_string(t, "Credits").as_deref(), Some("制作人员"));
         assert_eq!(capture_json_string(t, "Workshop").as_deref(), Some("创意工坊"));
+    }
+
+    #[test]
+    fn locale_normalization_rejects_placeholder_locales() {
+        assert_eq!(normalize_ui_language("C"), None);
+        assert_eq!(normalize_ui_language("C.UTF-8"), None);
+        assert_eq!(normalize_ui_language("POSIX"), None);
+        assert_eq!(normalize_ui_language(""), None);
+        assert_eq!(normalize_ui_language("zh-CN"), Some("zh-Hans"));
+        assert_eq!(normalize_ui_language("zh_TW.UTF-8"), Some("zh-Hant"));
+        assert_eq!(normalize_ui_language("de_DE.UTF-8"), Some("de-DE"));
+        assert_eq!(normalize_ui_language("ja"), Some("ja-JP"));
+        assert_eq!(normalize_ui_language("xx-YY"), None);
+    }
+
+    #[test]
+    fn detection_priority_and_fallbacks_are_deterministic() {
+        assert_eq!(detect_language_from(Some("zh-Hans"), Some("de-DE"), Some("C.UTF-8")), "zh-Hans");
+        assert_eq!(detect_language_from(Some("C.UTF-8"), Some("zh-CN"), Some("en_US.UTF-8")), "en-US");
+        assert_eq!(detect_language_from(None, Some("zh-CN"), Some("C.UTF-8")), "zh-Hans");
+        assert_eq!(detect_language_from(None, Some("en-US"), Some("de_DE.UTF-8")), "en-US");
+        assert_eq!(detect_language_from(None, None, Some("C.UTF-8")), "en-US");
+        assert_eq!(detect_language_from(None, None, Some("de_DE.UTF-8")), "de-DE");
+        assert_eq!(detect_language_from(None, None, Some("POSIX")), "en-US");
+        assert_eq!(detect_language_from(None, None, None), "en-US");
+        assert_eq!(locale_candidates("C"), vec!["en-US".to_string()]);
+        assert_eq!(locale_candidates("zh-CN"), vec!["zh-Hans".to_string(), "en-US".to_string()]);
+    }
+
+    #[test]
+    fn language_blocks_are_selected_by_identity_not_first_match() {
+        let bytes = concat!(
+            r#"{"LegacyMenu":{"12":"Einzelspieler"},"UI":{"SelectPlayer":"Spieler auswählen","SelectWorld":"Welt auswählen","Back":"Zurück"}}"#,
+            r#"{"LegacyMenu":{"12":"Single Player"},"UI":{"SelectPlayer":"Select Player","SelectWorld":"Select World","Back":"Back"}}"#,
+            r#"{"LegacyMenu":{"12":"单人模式"},"UI":{"SelectPlayer":"选择玩家","SelectWorld":"选择世界","Back":"返回"}}"#
+        )
+        .as_bytes();
+        let zh = try_extract_locale(bytes, "zh-Hans").expect("zh block");
+        assert_eq!(zh.language, "zh-Hans");
+        assert_eq!(zh.get("LegacyMenu.12"), Some("单人模式"));
+        assert_eq!(zh.get("UI.SelectPlayer"), Some("选择玩家"));
+        let en = try_extract_locale(bytes, "en-US").expect("en block");
+        assert_eq!(en.get("UI.SelectPlayer"), Some("Select Player"));
+        // 非法标签与没有匹配块的语言都不能拿第一个块凑数。
+        assert!(try_extract_locale(bytes, "C").is_none());
+        assert!(try_extract_locale(bytes, "fr-FR").is_none());
     }
 }

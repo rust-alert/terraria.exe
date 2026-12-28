@@ -133,3 +133,8 @@ pub fn run_emulate(opts: EmulateOptions) -> Result<(), String> {
     )
     .map_err(|e| e.to_string())
 }
+
+#[cfg(test)]
+mod runtime_qa;
+#[cfg(test)]
+mod input_qa;

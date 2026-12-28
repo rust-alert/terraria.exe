@@ -229,6 +229,8 @@ pub struct RenderKit {
     pub proof_gpu: ProofGpu,
     /// 小地图动态贴图（物理像素尺寸）。
     pub minimap_tex: Option<(TextureId, u32, u32)>,
+    /// 上次上传小地图贴图的输入签名：尺寸、视口中心、玩家位置、地图版本。
+    pub minimap_key: Option<(u32, u32, u32, u32, u32, u64)>,
 }
 
 impl Default for RenderKit {
@@ -248,6 +250,7 @@ impl Default for RenderKit {
             grapple_atlas: crate::render::grapple::GrappleAtlas::default(),
             proof_gpu: ProofGpu::new(),
             minimap_tex: None,
+            minimap_key: None,
         }
     }
 }

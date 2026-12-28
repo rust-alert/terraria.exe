@@ -151,11 +151,13 @@ impl LightMap {
         sky_amb: f32,
         dayness: f32,
     ) -> Self {
-        let pad = 14;
-        let bx0 = x0 - pad;
-        let by0 = (y0 - pad).max(0);
-        let bx1 = x1 + pad;
-        let by1 = (y1 + pad).min(world.height() - 1);
+        // 世界固定为 420×180，直接求全图，使同一格读数与调用方传入的视口无关。
+        // （旧的 14 格 padding 视区解会让水下同一格随 y0 变化，且顶边界从 y=0 只检查
+        // 实心块、把水柱上方的空气源丢在视区外。）
+        let bx0 = 0;
+        let by0 = 0;
+        let bx1 = world.width() - 1;
+        let by1 = world.height() - 1;
         let w = bx1 - bx0 + 1;
         let h = by1 - by0 + 1;
         let n = (w * h) as usize;
@@ -172,41 +174,40 @@ impl LightMap {
         let (sky_r, sky_g, sky_b) = sky_tint(dayness);
         let mut queue: VecDeque<(i32, i32)> = VecDeque::with_capacity(n / 2);
 
-        // 1) 天空柱：从世界 y=0 判断到视口顶是否直通天空。
-        // 直通列空气满亮度入队，首个挡光表土同样受光并把天光向侧下方传播；
-        // 地下只由 BFS 传光，不再按视口局部 y0 截断。
+        // 1) 天空柱：从世界 y=0 逐列向下。
+        // - 空气满亮度注入；
+        // - 液体按各自衰减逐档减弱后再注入，不能跳过注光让下方实心块拿到未经水衰减的直射天光；
+        // - 实心块拿到的是已经过上方水柱衰减的天光，且只点亮自己，不再反向把水柱照得更亮；
+        // - 遮顶/天光=0 时无源，整列为零。
+        let _ = (x0, y0, x1, y1);
         for lx in 0..w {
             let tx = world.wrap_tx(bx0 + lx);
-            let mut unbroken = true;
-            for y in 0..by0 {
-                if world.get(world.wrap_tx(tx), y).blocks_light() {
-                    unbroken = false;
-                    break;
-                }
-            }
-            if !unbroken {
-                continue;
-            }
+            let mut sr = sky_r * sky_amb;
+            let mut sg = sky_g * sky_amb;
+            let mut sb = sky_b * sky_amb;
             for ly in 0..h {
                 let ty = by0 + ly;
                 let id = world.get(tx, ty);
                 let i = map.idx(lx, ly);
                 if id.blocks_light() {
-                    let s = sky_amb * 0.95;
-                    let _ = map.bump_rgb(i, sky_r * s, sky_g * s, sky_b * s);
+                    let s = 0.95;
+                    let _ = map.bump_rgb(i, sr * s, sg * s, sb * s);
                     queue.push_back((lx, ly));
                     break;
                 }
-                // 原版 TileLightScanner.ApplySurfaceLight：满液格（liquid >= 200）不再直接注入
-                // 天光，只能由空气邻居按 LightDecayThroughWater 逐格衰减传入；否则水下亮度
-                // 恒定不变，水体与水下墙都会保持白天全亮。
-                if matches!(id, BlockId::WATER | BlockId::LAVA)
-                    && world.liquid_level(tx, ty).fill_ratio() * 255.0 >= 200.0
-                {
-                    continue;
+                if id == BlockId::WATER {
+                    let (dr, dg, db) = decay_through(id);
+                    sr *= dr;
+                    sg *= dg;
+                    sb *= db;
+                } else if id == BlockId::LAVA {
+                    sr *= LIGHT_DECAY_THROUGH_SOLID;
+                    sg *= LIGHT_DECAY_THROUGH_SOLID;
+                    sb *= LIGHT_DECAY_THROUGH_SOLID;
                 }
-                let _ = map.bump_rgb(i, sky_r * sky_amb, sky_g * sky_amb, sky_b * sky_amb);
-                queue.push_back((lx, ly));
+                if map.bump_rgb(i, sr, sg, sb) {
+                    queue.push_back((lx, ly));
+                }
             }
         }
 

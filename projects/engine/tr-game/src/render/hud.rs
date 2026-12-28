@@ -33,6 +33,27 @@ pub(crate) enum HudPointer {
     AccessorySlot,
 }
 
+/// 布局允许的最小 UI 像素高度（原版 1080p@150% 对应 720；720p@150% 仅 480，
+/// 装备列会越界）。低于该高度时统一收缩 `k`，绘制与命中必须使用同一个值。
+pub(crate) const MIN_UI_H: f32 = 600.0;
+
+/// 由物理高度与 DPI 得到本帧实际使用的 UI 像素换算系数。
+pub(crate) fn hud_ui_k(screen_h: f32, dpi_scale: f32) -> f32 {
+    let k = dpi_scale.max(0.01);
+    if screen_h <= 0.0 {
+        return k;
+    }
+    k.min((screen_h / MIN_UI_H).max(0.01))
+}
+
+/// 小地图（黑底 244×244）物理矩形；背包/商店打开时小地图隐藏，不再参与命中。
+pub(crate) fn minimap_screen_rect(screen_w: f32, k: f32) -> Rect {
+    let ui_w = screen_w / k.max(0.01);
+    let map_x = ui_w - (52.0 + crate::minimap::MINIMAP_SIZE * crate::minimap::MAP_SCALE);
+    let map_y = 90.0;
+    Rect::new((map_x - 6.0) * k, (map_y - 6.0) * k, 244.0 * k, 244.0 * k)
+}
+
 const PANEL: Color = crate::palette::HUD_PANEL;
 const PANEL_EDGE: Color = crate::palette::HUD_PANEL_EDGE;
 const TEXT_MAIN: Color = crate::palette::HUD_TEXT_MAIN;
@@ -100,11 +121,22 @@ pub(crate) fn equip_row_y_ui(row: usize) -> f32 {
 
 /// 护甲格（原版 `Main.cs:42302` 起 `EquipPage==0`：`x = screenWidth-64-28`，
 /// `y = (int)(174 + row*56*0.85) + (row > 2 ? 4 : 0)`，主装备列第 0..2 行）。
+/// 背包打开时装备列/配装按钮整体左移，让出右上角小地图（约 292 UI 宽）避免遮挡；
+/// 绘制与命中都使用同一偏移。
+pub(crate) const EQUIP_MAP_AVOID: f32 = 300.0;
+
 pub(crate) fn equip_armor_rect(screen_w: f32, k: f32, slot: usize) -> Rect {
     let ui_w = screen_w / k.max(0.01);
     let s = INV_TEX * INV_SCALE * k;
     let y = equip_row_y_ui(slot);
     Rect::new((ui_w - 92.0) * k, y * k, s, s)
+}
+
+pub(crate) fn equip_armor_rect_bag(screen_w: f32, k: f32, slot: usize) -> Rect {
+    let ui_w = screen_w / k.max(0.01);
+    let s = INV_TEX * INV_SCALE * k;
+    let y = equip_row_y_ui(slot);
+    Rect::new((ui_w - 92.0 - EQUIP_MAP_AVOID) * k, y * k, s, s)
 }
 
 /// 饰品格（主装备列第 3 行起，`y = (int)(174 + 3*56*0.85) + 4 = 320`）。
@@ -113,6 +145,13 @@ pub(crate) fn equip_acc_rect(screen_w: f32, k: f32) -> Rect {
     let s = INV_TEX * INV_SCALE * k;
     let y = equip_row_y_ui(3);
     Rect::new((ui_w - 92.0) * k, y * k, s, s)
+}
+
+pub(crate) fn equip_acc_rect_bag(screen_w: f32, k: f32) -> Rect {
+    let ui_w = screen_w / k.max(0.01);
+    let s = INV_TEX * INV_SCALE * k;
+    let y = equip_row_y_ui(3);
+    Rect::new((ui_w - 92.0 - EQUIP_MAP_AVOID) * k, y * k, s, s)
 }
 
 
@@ -160,7 +199,7 @@ pub(crate) fn craft_row_layout(i: usize, focus: usize, ui_h: f32) -> Option<Craf
 
 /// 制作配方格的物理像素矩形；不在 `middleY` 范围内时返回 `None`。
 pub(crate) fn craft_row_rect(i: usize, focus: usize, screen_h: f32, k: f32) -> Option<Rect> {
-    let kk = k.max(0.01);
+    let kk = hud_ui_k(screen_h, k);
     let l = craft_row_layout(i, focus, screen_h / kk)?;
     let s = INV_TEX * l.scale * kk;
     Some(Rect::new(l.x * kk, l.y * kk, s, s))
@@ -245,12 +284,12 @@ impl TerrariaState {
         }
     }
 
-    /// 指针落在哪块 HUD 上（含仅遮挡的信息面板）。
+    /// 指针落在哪块 HUD 上（含仅遮挡的信息面板）。按可见层逆序：上层先裁。
     pub(crate) fn hud_pointer_at(&self, mx: f32, my: f32) -> HudPointer {
         let p = Vec2::new(mx, my);
+        let k = hud_ui_k(self.view.screen_h, self.view.dpi_scale);
 
         if self.play.shop_open {
-            let k = self.view.dpi_scale.max(0.01);
             for i in 0..crate::shop::MERCHANT_OFFERS.len().min(40) {
                 if container_slot_rect(i, k).contains(p) {
                     return HudPointer::ShopRow(i);
@@ -264,48 +303,44 @@ impl TerrariaState {
             }
         }
         if self.play.bag_open {
-            let k = self.view.dpi_scale.max(0.01);
             let bag_n = self.bag_n().min(40);
             let chest = self.play.chest_open.is_some();
-            let box_r = inv_bounds_rect(self.view.screen_w, self.view.screen_h, k);
-            if box_r.contains(p) {
-                // 原版背包界面第 0 行 = 热栏 10 格（带槽号），其余行是背包口袋。
-                for i in 0..HOTBAR_SLOTS {
-                    if inv_slot_rect(i, k).contains(p) {
-                        return HudPointer::Hotbar(i);
+            // 先判所有真实可交互元素；不再用包住空白/容器的整块矩形提前吞成 Chrome，
+            // 否则 720p 等低 UI 高度下制作格会先被 Chrome 截走。
+            for i in 0..HOTBAR_SLOTS {
+                if inv_slot_rect(i, k).contains(p) {
+                    return HudPointer::Hotbar(i);
+                }
+            }
+            for i in 0..bag_n {
+                if inv_slot_rect(HOTBAR_SLOTS + i, k).contains(p) {
+                    return HudPointer::BagSlot(i);
+                }
+            }
+            for i in 0..3 {
+                if equip_armor_rect_bag(self.view.screen_w, k, i).contains(p) {
+                    return HudPointer::ArmorSlot(i);
+                }
+            }
+            if equip_acc_rect_bag(self.view.screen_w, k).contains(p) {
+                return HudPointer::AccessorySlot;
+            }
+            if chest {
+                let entries_n = self.play.world
+                    .as_ref()
+                    .and_then(|w| {
+                        let (cx, cy) = self.play.chest_open?;
+                        w.chests
+                            .get(&(cx, cy))
+                            .map(|m| m.values().filter(|n| **n > 0).count())
+                    })
+                    .unwrap_or(0);
+                let slots = (entries_n + 1).min(40);
+                for i in 0..slots {
+                    if container_slot_rect(i, k).contains(p) {
+                        return HudPointer::ChestSlot(i);
                     }
                 }
-                for i in 0..bag_n {
-                    if inv_slot_rect(HOTBAR_SLOTS + i, k).contains(p) {
-                        return HudPointer::BagSlot(i);
-                    }
-                }
-                for i in 0..3 {
-                    if equip_armor_rect(self.view.screen_w, k, i).contains(p) {
-                        return HudPointer::ArmorSlot(i);
-                    }
-                }
-                if equip_acc_rect(self.view.screen_w, k).contains(p) {
-                    return HudPointer::AccessorySlot;
-                }
-                if chest {
-                    let entries_n = self.play.world
-                        .as_ref()
-                        .and_then(|w| {
-                            let (cx, cy) = self.play.chest_open?;
-                            w.chests
-                                .get(&(cx, cy))
-                                .map(|m| m.values().filter(|n| **n > 0).count())
-                        })
-                        .unwrap_or(0);
-                    let slots = (entries_n + 1).min(40);
-                    for i in 0..slots {
-                        if container_slot_rect(i, k).contains(p) {
-                            return HudPointer::ChestSlot(i);
-                        }
-                    }
-                }
-                return HudPointer::Chrome;
             }
             let vis = crate::craft::visible_indices_near(&self.stations_now());
             let focus = self.play.craft_focus.min(vis.len().saturating_sub(1));
@@ -314,8 +349,13 @@ impl TerrariaState {
                     return HudPointer::BagCraft(ri);
                 }
             }
+            // 小地图保持在最上层：点在它覆盖范围内只算 Chrome，不穿透到背包/装备/世界。
+            if minimap_screen_rect(self.view.screen_w, k).contains(p) {
+                return HudPointer::Chrome;
+            }
+            // 空白处返回 None；世界交互另由 play.rs 的 bag_open 条件挡住。
+            return HudPointer::None;
         }
-        let k = self.view.dpi_scale.max(0.01);
         let sel = self
             .play
             .player
@@ -330,6 +370,10 @@ impl TerrariaState {
         }
 
         if vitals_rect(self.view.screen_w, k).contains(p) {
+            return HudPointer::Chrome;
+        }
+        // 小地图固定显示并遮挡其矩形内的世界点击。
+        if minimap_screen_rect(self.view.screen_w, k).contains(p) {
             return HudPointer::Chrome;
         }
 
@@ -535,7 +579,7 @@ impl TerrariaState {
         // 图标中心 = mouse + 52*cursorScale/2（cursorScale ≈ 1.0），数量在 mouse+(10,26)*scale、0.8 字号。
         if let Some(stack) = &self.play.cursor_stack {
             let (mx, my) = self.view.mouse;
-            let k = self.view.dpi_scale.max(0.01);
+            let k = hud_ui_k(self.view.screen_h, self.view.dpi_scale);
             if let Some(view) = self.render.icon_atlas.view(stack.id) {
                 let (dw, dh) = crate::ui::item_icon::icon_draw_size(view.w, view.h, k);
                 let center = INV_TEX * 0.5 * k;
@@ -562,7 +606,7 @@ impl TerrariaState {
     pub(crate) fn paint_shop(&self, canvas: &mut impl HudCanvas) {
         // 原版商店格（10×4，`(73, 258)`，scale 0.755，`Inventory_Back6`）由 retained 槽位绘制；
         // 这里只叠商品图标（原版 `ItemSlot.Draw`：中心 slot+26*scale，尺寸按 `sizeLimit=32`）。
-        let k = self.view.dpi_scale.max(0.01);
+        let k = hud_ui_k(self.view.screen_h, self.view.dpi_scale);
         let s = CONTAINER_TEX_SCALE * k;
         for (i, offer) in crate::shop::MERCHANT_OFFERS.iter().enumerate().take(40) {
             let (x_ui, y_ui) = container_slot_pos_ui(i);

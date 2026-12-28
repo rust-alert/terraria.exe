@@ -33,6 +33,8 @@ pub struct MapCell {
 #[derive(Debug, Default)]
 pub struct MinimapMap {
     tiles: HashMap<(i32, i32), MapCell>,
+    /// 已揭示内容每次真实变化递增；绘制缓存/纹理更新按它判断是否失效。
+    revision: u64,
 }
 
 fn block_map_color(id: BlockId) -> Option<[u8; 3]> {
@@ -126,11 +128,30 @@ impl MinimapMap {
                 let new_light = old.map_or(light, |o| o.light.max(light));
                 let (base, out_light) = map_cell(world, tx, ty, new_light);
                 if out_light > 0 {
-                    self.tiles
-                        .insert(key, MapCell { base, light: out_light });
+                    let cell = MapCell { base, light: out_light };
+                    if old != Some(cell) {
+                        self.tiles.insert(key, cell);
+                        self.revision = self.revision.wrapping_add(1);
+                    }
                 }
             }
         }
+    }
+
+    /// 当前已揭示数据的版本号（只增不减）。
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// 规范化内容摘要，供跨绘制频率的状态一致性比较。
+    pub fn canonical_tiles(&self) -> Vec<((i32, i32), [u8; 4])> {
+        let mut v: Vec<_> = self
+            .tiles
+            .iter()
+            .map(|(k, c)| (*k, [c.base[0], c.base[1], c.base[2], c.light]))
+            .collect();
+        v.sort_unstable_by_key(|(k, _)| *k);
+        v
     }
 
     /// 把地图按 `center`（世界格浮点中心）与 `scale`（每格像素）栅格化为 RGBA。
@@ -242,6 +263,23 @@ impl TerrariaState {
         let view_h = view_extent(self.view.screen_h);
         let center_tx = (self.camera.x + view_w * 0.5) / TILE;
         let center_ty = (self.camera.y + view_h * 0.5) / TILE;
+        let ppos = self
+            .play
+            .player
+            .as_ref()
+            .map(|p| (p.x.to_bits(), p.y.to_bits()))
+            .unwrap_or((0, 0));
+        let key = (
+            size,
+            center_tx.to_bits(),
+            center_ty.to_bits(),
+            ppos.0,
+            ppos.1,
+            self.minimap.revision(),
+        );
+        if self.render.minimap_key == Some(key) && self.render.minimap_tex.is_some() {
+            return;
+        }
         let mut rgba = self.minimap.rasterize(
             size as usize,
             size as usize,
@@ -292,6 +330,9 @@ impl TerrariaState {
             },
         };
         self.render.hud_chrome.set_minimap_map(tex);
+        if tex.is_some() {
+            self.render.minimap_key = Some(key);
+        }
     }
 }
 

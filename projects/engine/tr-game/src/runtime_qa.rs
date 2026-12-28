@@ -1,0 +1,49 @@
+// In-crate test only, no window, GPU, user data, CLI or install. No alternative loop.
+use super::*;
+use crate::resources::{AudioKit, Screen};
+use spark_input::{Input, Key, ButtonState};
+use spark_renderer::{WindowPump2d, DrawList, UiRenderBatch, FrameCtx};
+use spark_types::Color;
+fn fixture()->TerrariaState {
+    let w=tr_world::World::generate(7);
+    let x=tr_world::SPAWN_TX;
+    let mut p=player::Player::new(x as f32*16.0,w.surface_at(x) as f32*16.0-player::HIT_H);
+    p.on_ground=true; p.inv.give_starter_kit();
+    let mut s=TerrariaState { ui:Default::default(),view:Default::default(),camera:Default::default(),play:Default::default(),title_world:None,render:Default::default(),audio:AudioKit{audio:spark_audio::AudioBus::silent(),sfx:sfx::SfxBank::new()},session:Default::default(),content_assets:tr_assets::content_boot::ContentAssets::empty(),game_ui:None,hud_ui:None,minimap:Default::default() };
+    s.camera.x=p.x-480.0;s.camera.y=p.y-270.0;
+    s.play.world=Some(w);s.play.player=Some(p);s.play.day_t=90.0;s
+}
+#[test]
+fn schedule_compare(){
+    let mut outcomes=vec![];
+    for mode in [0,1,2] {
+        let mut r=SparkRuntime::new(); r.insert_resource(fixture()); register_terraria_scenes(&mut r); r.register_native(&TerrariaNativePlugin); r.load_scene(scenes::id::PLAYING);
+        let mut host=r.into_host(); let mut input=Input::default(); let mut uploads=0; let mut renders=0;
+        for i in 0..120 {
+            input.begin_frame();
+            match i { 4=>input.on_key(Key::D, ButtonState::Pressed), 76=>input.on_key(Key::D,ButtonState::Released), 82|89|108=>input.on_key(Key::Escape,ButtonState::Pressed),83|90|109=>input.on_key(Key::Escape,ButtonState::Released),85|95=>input.on_key(Key::Digit3,ButtonState::Pressed),86|96=>input.on_key(Key::Digit3,ButtonState::Released),_=>{} }
+            let (sw,sh)=if (108..=111).contains(&i) {(1280.,720.)} else {(1920.,1080.)};
+            host.simulate(&FrameCtx{input:&input,dt:1./60.,screen_w:sw,screen_h:sh,dpi_scale:1.5,timing:Default::default()});
+            if (mode==1 && i==119) || (mode==2 && (i%10==0 || i>=118)) {
+                let mut d=DrawList::new(Color::rgb(0.,0.,0.)); host.present_world(&mut d);
+                let mut u=UiRenderBatch::new();host.present_ui(&mut u);
+                uploads+=d.texture_uploads.len(); renders+=1;
+                if i>=118 {println!("DRAW mode={mode} i={i} uploads={} ui_texts={}",d.texture_uploads.len(),u.texts.len());}
+            }
+            let s=host.runtime.world().resources.get::<TerrariaState>().unwrap();let p=s.play.player.as_ref().unwrap();
+            assert_eq!(s.ui.screen,Screen::Playing);assert_eq!(host.runtime.world().resources.get::<scenes::ActiveSceneId>().unwrap().0,"playing");
+            if [0,81,85,91,96,110,119].contains(&i) {
+                println!("FRAME mode={mode} i={i} x={} y={} bag={} slot={} w={sw} map_center={:?} under_map={:?} craft={:?}",p.x,p.y,s.play.bag_open,p.inv.hotbar_sel,s.hud_pointer_at(sw-260.,320.),s.hud_pointer_at(sw-105.,294.),s.hud_pointer_at(68.,if sh<800.{585.}else{698.}));
+            }
+            if i==85 {assert!(s.play.bag_open);assert_eq!(p.inv.hotbar_sel,0);}
+            if i==96 {assert!(!s.play.bag_open);assert_eq!(p.inv.hotbar_sel,2);}
+        }
+        let s=host.runtime.world().resources.get::<TerrariaState>().unwrap();let p=s.play.player.as_ref().unwrap();
+        let buf=s.minimap.rasterize(420,180,210.,90.,1.);
+        let visible=buf.chunks_exact(4).filter(|v|v[3]>0).count();
+        println!("RESULT mode={mode} renders={renders} upload_commands={uploads} revealed={visible} x={} y={} slot={} hp={}",p.x,p.y,p.inv.hotbar_sel,p.hp);
+        outcomes.push((p.x,p.y,p.inv.hotbar_sel,p.hp,s.play.bag_open,visible));
+    }
+    assert!(outcomes.windows(2).all(|a|a[0].0==a[1].0 && a[0].1==a[1].1 && a[0].2==a[1].2 && a[0].3==a[1].3 && a[0].4==a[1].4));
+    assert!(outcomes.windows(2).all(|a|a[0].5==a[1].5),"render cadence changed exploration");
+}

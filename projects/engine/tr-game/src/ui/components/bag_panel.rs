@@ -14,7 +14,7 @@ use crate::hud_chrome::FancyTex;
 use crate::palette::HUD_TEXT_MAIN;
 use crate::ui::hud_textures::asset_fancy;
 use crate::render::hud::{
-    CONTAINER_SCALE, CRAFT_X, CRAFT_Y, INV_SCALE, LAYOUT_INV_ROWS, container_slot_pos_ui,
+    CONTAINER_SCALE, CRAFT_X, CRAFT_Y, EQUIP_MAP_AVOID, INV_SCALE, LAYOUT_INV_ROWS, container_slot_pos_ui,
     craft_adj_middle, craft_row_layout, inv_slot_pos_ui,
 };
 use crate::ui::item_icon::{ITEMSTACK_FONT, ItemIconSnap};
@@ -398,7 +398,7 @@ impl BagPanel {
         // 装备页三列 × 8 行：主装备 / 社交时装 / 染料，均为 `Inventory_Back13` + loadout 0 色。
         // 当前数据模型只建模了主装备列的 3 护甲 + 1 饰品；未建模的槽位仍绘制真实空槽底。
         for col in 0..EQUIP_COLS {
-            let x = ui_w - EQUIP_X_INSETS[col];
+            let x = ui_w - EQUIP_X_INSETS[col] - EQUIP_MAP_AVOID;
             for row in 0..EQUIP_ROWS {
                 let item = if col == 0 {
                     match row {
@@ -445,7 +445,7 @@ impl BagPanel {
         // 配装切换按钮（原版 `Main.DrawLoadoutButtons`）：
         // 矩形 `(screenWidth-58+14, inventoryTop-2 + 36*i, 32, 32)`，贴图 `Extra[259]` 3×3 帧
         // 以矩形中心对齐绘制；`frameX = i == CurrentLoadoutIndex ? 1 : 0`。当前角色存档配装 0。
-        let btn_x = ui_w - 58.0 + 14.0;
+        let btn_x = ui_w - 58.0 + 14.0 - EQUIP_MAP_AVOID;
         for i in 0..3usize {
             let by = EQUIP_TOP_Y - 2.0 + (32.0 + 4.0) * i as f32;
             let cx = btn_x + 16.0;

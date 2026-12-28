@@ -556,6 +556,27 @@ fn dayness_from_phase(phase: f32) -> f32 {
 }
 
 impl TerrariaState {
+    /// 固定模拟步内的探索记录更新：只依赖游戏状态与模拟视口，不依赖是否/何时绘制。
+    pub(crate) fn update_exploration(&mut self, screen_w: f32, screen_h: f32) {
+        let Some(world) = self.play.world.as_ref() else {
+            return;
+        };
+        if self.play.player.is_none() {
+            return;
+        }
+        let phase = self.play.day_t / 180.0;
+        let dayness = dayness_for_phase(phase);
+        let sky_amb = sky_ambient(dayness);
+        let view_w = view_extent(screen_w);
+        let view_h = view_extent(screen_h);
+        let x0 = (self.camera.x / TILE).floor() as i32 - 1;
+        let y0 = (self.camera.y / TILE).floor() as i32 - 1;
+        let x1 = ((self.camera.x + view_w) / TILE).ceil() as i32 + 1;
+        let y1 = ((self.camera.y + view_h) / TILE).ceil() as i32 + 1;
+        let lmap = LightMap::build(world, x0, y0, x1, y1, sky_amb, dayness);
+        self.minimap.reveal(world, &lmap, x0, y0, x1, y1);
+    }
+
     pub(crate) fn draw_world(&mut self, draw: &mut DrawList) {
         let sw = self.view.screen_w;
         let sh = self.view.screen_h;
@@ -599,8 +620,7 @@ impl TerrariaState {
         let x1 = ((self.camera.x + view_w) / TILE).ceil() as i32 + 1;
         let y1 = ((self.camera.y + view_h) / TILE).ceil() as i32 + 1;
         let lmap = LightMap::build(world, x0, y0, x1, y1, sky_amb, dayness);
-        // 原版 LightingEngine.ExportToMiniMap：每帧把视口光照写入 Main.Map。
-        self.minimap.reveal(world, &lmap, x0, y0, x1, y1);
+        // 探索记录已归固定模拟步（update_exploration）；绘制只消费 minimap 数据。
 
         // 原版 `OldDrawBackground`（森林 undergroundBackground=0）：地表以下先铺真实地下背景
         // `Background_1`（地表唇边）+ `Background_2`（128×96 洞穴土壁，按 16px 格采样光照）。

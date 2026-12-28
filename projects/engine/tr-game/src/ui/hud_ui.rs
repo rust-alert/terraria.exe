@@ -11,7 +11,7 @@ use spark_widget::{
 
 use crate::hud_chrome::FancyTex;
 use crate::minimap::{MAP_SCALE, MINIMAP_SIZE};
-use crate::render::hud::HOTBAR_SLOTS;
+use crate::render::hud::{HOTBAR_SLOTS, hud_ui_k};
 use tr_content::queries::ItemQueries;
 
 use super::components::{
@@ -110,7 +110,14 @@ fn place_minimap(
     frame: WidgetId,
     screen_w: f32,
     k: f32,
+    visible: bool,
 ) {
+    if !visible {
+        set_visible(tree, bg, false);
+        set_visible(tree, map, false);
+        set_visible(tree, frame, false);
+        return;
+    }
     let ui_w = screen_w / k;
     let map_x = ui_w - (52.0 + MINIMAP_SIZE * MAP_SCALE);
     let map_y = 90.0;
@@ -221,7 +228,7 @@ impl PlayingHudUi {
     }
 
     pub fn sync(&mut self, snap: &PlayingHudSnap<'_>) {
-        let k = snap.dpi_scale.max(0.01);
+        let k = hud_ui_k(snap.screen_h, snap.dpi_scale);
         self.brand_toast.sync(
             &mut self.runtime.tree,
             snap.screen_w,
@@ -348,6 +355,8 @@ impl PlayingHudUi {
             self.minimap_frame,
             snap.screen_w,
             k,
+            // 小地图始终显示；背包打开时装备列与配装按钮左移避让（见 EQUIP_MAP_AVOID）。
+            true,
         );
         self.runtime.invalidate_layout();
     }
