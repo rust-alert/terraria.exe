@@ -134,6 +134,140 @@ pub(crate) fn dayness_for_phase(phase: f32) -> f32 {
     }
 }
 
+/// 画一段原版地下背景（`OldDrawBackground`）：整张 128 宽图集按 16px 源格拆成屏幕瓦片，
+/// 每格以对应世界格光照着色（未受光 → 纯黑，遮挡后方地表森林远景）。
+#[allow(clippy::too_many_arguments)]
+fn paint_cave_band(
+    draw: &mut DrawList,
+    layer: crate::render::sky::SkyLayer,
+    start_x: f32,
+    start_y: f32,
+    end_y: f32,
+    clip_top: f32,
+    sw: f32,
+    sh: f32,
+    tile_px: f32,
+    scale: f32,
+    cam_x: f32,
+    cam_y: f32,
+    lmap: &LightMap,
+    fixed_light_ty: Option<i32>,
+) {
+    if layer.w < 16 || layer.h < 16 {
+        return;
+    }
+    let cols = layer.w / 16;
+    let rows = layer.h / 16;
+    let block_w = layer.w as f32 * scale;
+    let block_h = layer.h as f32 * scale;
+    let mut y0 = start_y;
+    while y0 < end_y {
+        let mut x0 = start_x;
+        while x0 < sw {
+            for row in 0..rows {
+                for col in 0..cols {
+                    let dx = x0 + col as f32 * tile_px;
+                    let dy = y0 + row as f32 * tile_px;
+                    if dx + tile_px <= 0.0 || dx >= sw || dy >= sh || dy + tile_px <= clip_top {
+                        continue;
+                    }
+                    let tx = ((dx + cam_x * scale) / tile_px).floor() as i32;
+                    let ty = fixed_light_ty
+                        .unwrap_or_else(|| ((dy + cam_y * scale) / tile_px).floor() as i32);
+                    let tint = shade(Color::rgb(1.0, 1.0, 1.0), lmap.sample(tx, ty));
+                    let uv = Rect::new(
+                        col as f32 / cols as f32,
+                        row as f32 / rows as f32,
+                        1.0 / cols as f32,
+                        1.0 / rows as f32,
+                    );
+                    // 相邻瓦片多画 0.5px 防 2× 放大下的接缝漏底。
+                    draw.tex_rect(
+                        layer.tex,
+                        Rect::new(dx, dy, tile_px + 0.5, tile_px + 0.5),
+                        uv,
+                        tint,
+                    );
+                }
+            }
+            x0 += block_w;
+        }
+        y0 += block_h;
+    }
+}
+
+/// 原版森林地下背景（`OldDrawBackground` case 0，`OldUndergroundBackground` 的
+/// `Background_1` 唇边 + `Background_2` 洞穴土壁）。`caveParallax = 0.88`。
+#[allow(clippy::too_many_arguments)]
+fn paint_cave_backdrop(
+    draw: &mut DrawList,
+    lip: Option<crate::render::sky::SkyLayer>,
+    fill: Option<crate::render::sky::SkyLayer>,
+    world: &World,
+    lmap: &LightMap,
+    cam_x: f32,
+    cam_y: f32,
+    sw: f32,
+    sh: f32,
+) {
+    const CAVE_PARALLAX: f32 = 0.88;
+    let scale = screen_len(1.0);
+    let tile_px = screen_len(TILE);
+    let top_y = screen_of(world.surface_level as f32 * TILE, cam_y);
+    if top_y >= sh {
+        return;
+    }
+    let start_x_for = |tex_w: u32| {
+        let block_w = tex_w as f32 * scale;
+        let phase = (cam_x * scale * CAVE_PARALLAX).rem_euclid(block_w);
+        -phase - block_w * 0.5
+    };
+    if let Some(lip) = lip {
+        if top_y + tile_px > 0.0 {
+            paint_cave_band(
+                draw,
+                lip,
+                start_x_for(lip.w),
+                top_y,
+                top_y + tile_px,
+                f32::NEG_INFINITY,
+                sw,
+                sh,
+                tile_px,
+                scale,
+                cam_x,
+                cam_y,
+                lmap,
+                Some(world.surface_level),
+            );
+        }
+    }
+    if let Some(fill) = fill {
+        let fill_top = top_y + tile_px;
+        if fill_top < sh {
+            let block_h = fill.h as f32 * scale;
+            // 以地表以下一格为周期锚点，保证地下背景图案与世界中轴固定。
+            let start_y = fill_top.rem_euclid(block_h) - block_h;
+            paint_cave_band(
+                draw,
+                fill,
+                start_x_for(fill.w),
+                start_y,
+                sh,
+                fill_top,
+                sw,
+                sh,
+                tile_px,
+                scale,
+                cam_x,
+                cam_y,
+                lmap,
+                None,
+            );
+        }
+    }
+}
+
 fn dayness_from_phase(phase: f32) -> f32 {
     dayness_for_phase(phase)
 }
@@ -180,6 +314,23 @@ impl TerrariaState {
         let y1 = ((self.camera.y + view_h) / TILE).ceil() as i32 + 1;
         let lmap = LightMap::build(world, x0, y0, x1, y1, sky_amb, dayness);
 
+        // 原版 `OldDrawBackground`（森林 undergroundBackground=0）：地表以下先铺真实地下背景
+        // `Background_1`（地表唇边）+ `Background_2`（128×96 洞穴土壁，按 16px 格采样光照）。
+        // 它在地表森林远景之前、墙与实心块之后被覆盖；无墙无光的洞穴空格会在这里得到
+        // 全黑/受光土壁，不再漏出地表森林图层。
+        let (cave_lip, cave_fill) = self.render.sky_atlas.cave_layers();
+        paint_cave_backdrop(
+            draw,
+            cave_lip,
+            cave_fill,
+            world,
+            &lmap,
+            self.camera.x,
+            self.camera.y,
+            sw,
+            sh,
+        );
+
         // 背景墙整层先画。后面的实心块盖住同一格；平台、火把、家具不再挡住墙。
         // 原版墙：32×32 源格居中盖在格子上（四边各伸出半格），实心满格遮挡或全黑格不画。
         for ty in y0..=y1 {
@@ -188,10 +339,25 @@ impl TerrariaState {
                 if wall == WallId::NONE || tr_world::wall_occluded(world, tx, ty) {
                     continue;
                 }
+                // 原版 `WallDrawing.DrawOwnBlacks`：全黑墙格不画带透明边的贴图，
+                // 直接铺满一格纯黑（`DrawBlackHelper`），避免墙贴图透明边漏出远景。
+                let wall_light = lmap.sample(tx, ty);
+                let sx = screen_of(tx as f32 * TILE, self.camera.x);
+                let sy = screen_of(ty as f32 * TILE, self.camera.y);
+                if wall_light.r <= 0.0 && wall_light.g <= 0.0 && wall_light.b <= 0.0 {
+                    // 必须走纹理批：Spark 的纯色 quad 批先于纹理批绘制，不能用来盖住远景。
+                    if let Some(white) = self.render.tile_atlas.white() {
+                        draw.tex_rect(
+                            white.tex,
+                            Rect::new(sx, sy, tile_px, tile_px),
+                            white.uv,
+                            Color::rgba(0.0, 0.0, 0.0, 1.0),
+                        );
+                    }
+                    continue;
+                }
                 // 灯全黑也必须画墙：原版未照亮的背景墙会挡住后面远景，不能把近景森林图层漏出来。
                 if let Some(view) = self.render.tile_atlas.wall_framed(world, tx, ty) {
-                    let sx = screen_of(tx as f32 * TILE, self.camera.x);
-                    let sy = screen_of(ty as f32 * TILE, self.camera.y);
                     draw_lit_rect(
                         draw,
                         &lmap,

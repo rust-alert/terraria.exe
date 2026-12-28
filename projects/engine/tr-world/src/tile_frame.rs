@@ -120,6 +120,34 @@ pub fn wall_occluded(world: &World, tx: i32, ty: i32) -> bool {
         return false;
     }
     cell_block_type_at(world, tx - 1, ty) == 0 && cell_block_type_at(world, tx + 1, ty) == 0
+        && {
+            // 原版 `WallDrawing.FullTile` 还要求该格地形帧是“满格帧”。
+            // 边缘/拐角帧四角带透明像素，必须保留后面的墙，否则会漏出远景。
+            let (fx, fy) = match world.frame(tx, ty) {
+                Some((x, y)) if x >= 0 && y >= 0 => (x as u16, y as u16),
+                _ => terrain_frame_px(world, tx, ty, id),
+            };
+            is_full_tile_frame(fx, fy)
+        }
+}
+
+/// 原版 `TileID.Sets.HasSlopeFrames = Factory.CreateBoolSet(421, 422)`。
+fn has_slope_frames(id: BlockId) -> bool {
+    matches!(id.0, 421 | 422)
+}
+
+/// 原版 `WallDrawing.FullTile` 的 `tileLargeFrames == 0` 分支：判断地形帧是否为
+/// 四边填满、四角不透明的满格帧（`frameX/frameY` 为像素坐标）。
+fn is_full_tile_frame(fx: u16, fy: u16) -> bool {
+    let x_range = |a: u16, b: u16| fx >= a && fx <= b;
+    match fy {
+        0 => x_range(180, 198),
+        18 => x_range(18, 54) || x_range(108, 144) || x_range(180, 198),
+        36 => x_range(108, 144) || x_range(180, 198),
+        90..=180 => fx <= 54 || x_range(144, 216),
+        198 => x_range(108, 144),
+        _ => false,
+    }
 }
 
 /// 把像素帧换成归一化 UV。越界则没有可采样的格。
@@ -302,7 +330,11 @@ pub fn terrain_frame_px(world: &World, tx: i32, ty: i32, id: BlockId) -> (u16, u
     let bl = cbl && sd && sl && block_style_flat_edges(cell_block_type_at(world, tx - 1, ty + 1)).3;
     let br = cbr && sd && sr && block_style_flat_edges(cell_block_type_at(world, tx + 1, ty + 1)).2;
 
-    if bt >= 2 {
+    // 原版 `TileID.Sets.HasSlopeFrames = Factory.CreateBoolSet(421, 422)`：
+    // 只有这两类方块有斜坡专用图集帧；其余方块即使 `blockType()` 为斜坡，也走
+    // 通用 4+4 邻接表（Tiles_0 仅 16 列，324 等斜坡帧坐标越界会导致整格不画）。
+    // 普通方块的斜坡在绘制侧按几何裁边，不伪造越界 frameX。
+    if has_slope_frames(id) && bt >= 2 {
         // 原版 HasSlopeFrames 分支（`num12 = blockType >= 2`）。
         let (n1, n2, n3, mut nx, mut ny) = match bt {
             2 => (l, d, bl, 1i32, 0i32),
@@ -453,5 +485,24 @@ mod tests {
         assert_eq!(cell_block_type(SlopeKind::None, true), 1);
         assert_eq!(cell_block_type(SlopeKind::TopRight, false), 2);
         assert_eq!(cell_block_type(SlopeKind::BottomLeft, false), 5);
+    }
+
+    #[test]
+    fn only_slope_frame_tiles_use_slope_atlas_branch() {
+        assert!(!has_slope_frames(BlockId::DIRT));
+        assert!(!has_slope_frames(BlockId::STONE));
+        assert!(has_slope_frames(BlockId(421)));
+        assert!(has_slope_frames(BlockId(422)));
+    }
+
+    #[test]
+    fn wall_occlusion_requires_full_opaque_frame() {
+        // `WallDrawing.FullTile`：满格中心帧遮墙；边缘/拐角帧四角透明，必须保留墙。
+        assert!(is_full_tile_frame(18, 18));
+        assert!(is_full_tile_frame(36, 18));
+        assert!(!is_full_tile_frame(0, 18));
+        assert!(!is_full_tile_frame(72, 36));
+        assert!(!is_full_tile_frame(0, 0));
+        assert!(!is_full_tile_frame(234, 0));
     }
 }

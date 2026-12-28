@@ -364,12 +364,20 @@ pub struct SkyAtlas {
     bg_forest_far: Option<SkyLayer>,
     bg_forest_mid: Option<SkyLayer>,
     bg_forest_near: Option<SkyLayer>,
+    /// 原版森林地下背景组（`OldDrawBackground` case 0）：`Background_1` 地表唇边 + `Background_2` 洞穴土壁。
+    bg_cave_lip: Option<SkyLayer>,
+    bg_cave_fill: Option<SkyLayer>,
     ready: bool,
 }
 
 impl SkyAtlas {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// 原版森林地下背景贴图（`Background_1` 唇边、`Background_2` 洞穴土壁）。
+    pub(crate) fn cave_layers(&self) -> (Option<SkyLayer>, Option<SkyLayer>) {
+        (self.bg_cave_lip, self.bg_cave_fill)
     }
 
     /// 原版 `Main.WindForVisuals` / `Main.windSpeedCurrent`，供树冠等视觉摆动读取。
@@ -416,6 +424,9 @@ impl SkyAtlas {
             self.bg_forest_far = upload_path(draw, Some(images.join("Background_9.xnb").as_path()));
             self.bg_forest_mid = upload_path(draw, Some(images.join("Background_10.xnb").as_path()));
             self.bg_forest_near = upload_path(draw, Some(images.join("Background_11.xnb").as_path()));
+            // 原版 `OldDrawBackground` 森林 undergroundBackground=0：array3[0]=1, array3[1]=2。
+            self.bg_cave_lip = upload_path(draw, Some(images.join("Background_1.xnb").as_path()));
+            self.bg_cave_fill = upload_path(draw, Some(images.join("Background_2.xnb").as_path()));
         }
         tracing::info!(
             sky = self.sky.is_some(),
@@ -424,6 +435,7 @@ impl SkyAtlas {
             stars = self.stars.len(),
             clouds = self.cloud_layers.len(),
             mountains = self.bg_mount_far.is_some(),
+            cave_bg = self.bg_cave_fill.is_some(),
             "天空真实 XNB 图层已上传"
         );
     }
