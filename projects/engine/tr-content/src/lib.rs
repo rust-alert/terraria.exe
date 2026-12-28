@@ -25,6 +25,8 @@ pub mod recipes;
 pub mod registry;
 /// 内容 schema 到定义的转换。
 pub mod schema;
+/// 原版瓦片实心/可站立表（未登记类型的权威默认值）。
+pub mod vanilla_tile_sets;
 
 pub use boot::register_play_content;
 pub use compiled::{TileSets, install_tile_sets, try_tile_sets};

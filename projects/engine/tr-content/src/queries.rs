@@ -48,7 +48,7 @@ impl BlockQueries for BlockId {
         if let Some(d) = try_content().and_then(|c| c.block(self)) {
             return d.solid;
         }
-        true
+        crate::vanilla_tile_sets::vanilla_tile_solid(self.0)
     }
 
     fn blocks_motion(self) -> bool {
@@ -58,7 +58,7 @@ impl BlockQueries for BlockId {
         if let Some(d) = try_content().and_then(|c| c.block(self)) {
             return d.blocks_motion;
         }
-        true
+        crate::vanilla_tile_sets::vanilla_tile_solid(self.0)
     }
 
     fn is_fluid(self) -> bool {
@@ -82,9 +82,10 @@ impl BlockQueries for BlockId {
     }
 
     fn is_platform(self) -> bool {
-        try_content()
-            .and_then(|c| c.block(self))
-            .is_some_and(|d| d.is_platform)
+        if let Some(d) = try_content().and_then(|c| c.block(self)) {
+            return d.is_platform;
+        }
+        crate::vanilla_tile_sets::vanilla_tile_solid_top(self.0)
     }
 
     fn replaceable(self) -> bool {
