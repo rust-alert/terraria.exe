@@ -197,6 +197,14 @@ impl LightMap {
                     queue.push_back((lx, ly));
                     break;
                 }
+                // 原版 TileLightScanner.ApplySurfaceLight：满液格（liquid >= 200）不再直接注入
+                // 天光，只能由空气邻居按 LightDecayThroughWater 逐格衰减传入；否则水下亮度
+                // 恒定不变，水体与水下墙都会保持白天全亮。
+                if matches!(id, BlockId::WATER | BlockId::LAVA)
+                    && world.liquid_level(tx, ty).fill_ratio() * 255.0 >= 200.0
+                {
+                    continue;
+                }
                 let _ = map.bump_rgb(i, sky_r * sky_amb, sky_g * sky_amb, sky_b * sky_amb);
                 queue.push_back((lx, ly));
             }

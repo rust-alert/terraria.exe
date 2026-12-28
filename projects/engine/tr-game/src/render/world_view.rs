@@ -40,6 +40,33 @@ fn sample_corner_light(corners: [LightSample; 4], u: f32, v: f32) -> LightSample
     lerp_light(top, bottom, v)
 }
 
+fn srgb_to_linear(c: f32) -> f32 {
+    if c <= 0.04045 {
+        c / 12.92
+    } else {
+        ((c + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Spark 以 sRGB 贴图和 sRGB 目标渲染，顶点色在线性空间相乘；原版 SpriteBatch 在
+/// sRGB 字节空间做 `贴图色 * 光照色`。对主体为单一底色的水体，把目标 sRGB 光强反解成
+/// 线性顶点色，避免水下逐格衰减被 gamma 压平。
+fn srgb_space_light(light: LightSample, base_srgb: [f32; 3]) -> LightSample {
+    let fix = |c: f32, base: f32| -> f32 {
+        let b = srgb_to_linear(base);
+        if b <= 1e-4 {
+            c
+        } else {
+            srgb_to_linear((base * c).clamp(0.0, 1.0)) / b
+        }
+    };
+    LightSample {
+        r: fix(light.r, base_srgb[0]),
+        g: fix(light.g, base_srgb[1]),
+        b: fix(light.b, base_srgb[2]),
+    }
+}
+
 /// 绘制一块受四角光照影响的贴图子矩形。
 ///
 /// Spark `DrawList` 的纹理四边形只有单顶点色；光照平坦时直接一图，跨明暗边界时
@@ -60,8 +87,33 @@ fn draw_lit_rect(
     tile_u1: f32,
     tile_v1: f32,
 ) {
+    draw_lit_rect_inner(
+        draw, lmap, tx, ty, tex, dest, uv, base, tile_u0, tile_v0, tile_u1, tile_v1, None,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_lit_rect_inner(
+    draw: &mut DrawList,
+    lmap: &LightMap,
+    tx: i32,
+    ty: i32,
+    tex: TextureId,
+    dest: Rect,
+    uv: Rect,
+    base: Color,
+    tile_u0: f32,
+    tile_v0: f32,
+    tile_u1: f32,
+    tile_v1: f32,
+    base_srgb: Option<[f32; 3]>,
+) {
     const SUBDIV: usize = 4;
     let corners = lmap.corners(tx, ty);
+    let transform = |c: LightSample| match base_srgb {
+        Some(b) => srgb_space_light(c, b),
+        None => c,
+    };
     let min_r = corners.iter().map(|c| c.r).fold(f32::INFINITY, f32::min);
     let max_r = corners.iter().map(|c| c.r).fold(f32::NEG_INFINITY, f32::max);
     let min_g = corners.iter().map(|c| c.g).fold(f32::INFINITY, f32::min);
@@ -70,11 +122,11 @@ fn draw_lit_rect(
     let max_b = corners.iter().map(|c| c.b).fold(f32::NEG_INFINITY, f32::max);
     let spread = (max_r - min_r).max(max_g - min_g).max(max_b - min_b);
     if spread <= 0.02 {
-        let light = sample_corner_light(
+        let light = transform(sample_corner_light(
             corners,
             (tile_u0 + tile_u1) * 0.5,
             (tile_v0 + tile_v1) * 0.5,
-        );
+        ));
         draw.tex_rect(tex, dest, uv, shade(base, light));
         return;
     }
@@ -101,7 +153,7 @@ fn draw_lit_rect(
             let vc = (fv0 + fv1) * 0.5;
             let tu = tile_u0 + (tile_u1 - tile_u0) * uc;
             let tv = tile_v0 + (tile_v1 - tile_v0) * vc;
-            let light = sample_corner_light(corners, tu, tv);
+            let light = transform(sample_corner_light(corners, tu, tv));
             draw.tex_rect(tex, sub_dest, sub_uv, shade(base, light));
         }
     }
@@ -847,7 +899,14 @@ impl TerrariaState {
             let v0 = frame.offset_y as f32 / 16.0;
             let u1 = u0 + frame.src_w as f32 / 16.0;
             let v1 = v0 + frame.src_h as f32 / 16.0;
-            draw_lit_rect(
+            // 水样式 0 主体底色（water_0.png 内部格中心像素 9,61,191）；按原版 sRGB 空间
+            // 乘法反解线性顶点色，保证深水逐格变暗不被 gamma 压平。
+            let water_base_srgb = if lava {
+                None
+            } else {
+                Some([9.0 / 255.0, 61.0 / 255.0, 191.0 / 255.0])
+            };
+            draw_lit_rect_inner(
                 draw,
                 lmap,
                 frame.tx,
@@ -860,6 +919,7 @@ impl TerrariaState {
                 v0,
                 u1,
                 v1,
+                water_base_srgb,
             );
         }
     }
