@@ -1392,11 +1392,10 @@ dependencies = [
 [[package]]
 name = "oak-core"
 version = "0.0.12"
-source = "git+https://github.com/ygg-lang/oaks.git?branch=dev#b3b3984263a82ebb60b53b925ab20df22dc067f4"
+source = "git+https://github.com/ygg-lang/oaks.git?rev=bc772926d01962312b348d516bdfd227f399804d#bc772926d01962312b348d516bdfd227f399804d"
 dependencies = [
  "serde",
  "smallvec",
- "tracing",
  "triomphe",
  "twox-hash",
 ]
@@ -1404,7 +1403,7 @@ dependencies = [
 [[package]]
 name = "oak-dejavu"
 version = "0.0.12"
-source = "git+https://github.com/ygg-lang/oaks.git?branch=dev#b3b3984263a82ebb60b53b925ab20df22dc067f4"
+source = "git+https://github.com/ygg-lang/oaks.git?rev=bc772926d01962312b348d516bdfd227f399804d#bc772926d01962312b348d516bdfd227f399804d"
 dependencies = [
  "arcstr",
  "bigdecimal",
@@ -1414,14 +1413,13 @@ dependencies = [
  "oak-core",
  "oak-macros",
  "serde",
- "tracing",
  "unicode-ident",
 ]
 
 [[package]]
 name = "oak-lua"
 version = "0.0.12"
-source = "git+https://github.com/ygg-lang/oaks.git?branch=dev#b3b3984263a82ebb60b53b925ab20df22dc067f4"
+source = "git+https://github.com/ygg-lang/oaks.git?rev=bc772926d01962312b348d516bdfd227f399804d#bc772926d01962312b348d516bdfd227f399804d"
 dependencies = [
  "oak-core",
  "serde",
@@ -1431,7 +1429,7 @@ dependencies = [
 [[package]]
 name = "oak-macros"
 version = "0.0.12"
-source = "git+https://github.com/ygg-lang/oaks.git?branch=dev#b3b3984263a82ebb60b53b925ab20df22dc067f4"
+source = "git+https://github.com/ygg-lang/oaks.git?rev=bc772926d01962312b348d516bdfd227f399804d#bc772926d01962312b348d516bdfd227f399804d"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -1441,17 +1439,16 @@ dependencies = [
 [[package]]
 name = "oak-ruby"
 version = "0.0.12"
-source = "git+https://github.com/ygg-lang/oaks.git?branch=dev#b3b3984263a82ebb60b53b925ab20df22dc067f4"
+source = "git+https://github.com/ygg-lang/oaks.git?rev=bc772926d01962312b348d516bdfd227f399804d#bc772926d01962312b348d516bdfd227f399804d"
 dependencies = [
  "oak-core",
  "serde",
- "tracing",
 ]
 
 [[package]]
 name = "oak-valkyrie"
 version = "0.0.12"
-source = "git+https://github.com/ygg-lang/oaks.git?branch=dev#b3b3984263a82ebb60b53b925ab20df22dc067f4"
+source = "git+https://github.com/ygg-lang/oaks.git?rev=bc772926d01962312b348d516bdfd227f399804d#bc772926d01962312b348d516bdfd227f399804d"
 dependencies = [
  "oak-core",
  "oak-dejavu",
@@ -1462,7 +1459,7 @@ dependencies = [
 [[package]]
 name = "oak-von"
 version = "0.0.12"
-source = "git+https://github.com/ygg-lang/oaks.git?branch=dev#b3b3984263a82ebb60b53b925ab20df22dc067f4"
+source = "git+https://github.com/ygg-lang/oaks.git?rev=bc772926d01962312b348d516bdfd227f399804d#bc772926d01962312b348d516bdfd227f399804d"
 dependencies = [
  "oak-core",
  "serde",
@@ -2434,7 +2431,7 @@ dependencies = [
 [[package]]
 name = "spark-asset"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
  "oak-von",
  "serde",
@@ -2446,7 +2443,7 @@ dependencies = [
 [[package]]
 name = "spark-audio"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
  "rodio",
  "spark-media",
@@ -2457,12 +2454,12 @@ dependencies = [
 [[package]]
 name = "spark-diagnostics"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 
 [[package]]
 name = "spark-ecs"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
  "spark-types",
 ]
@@ -2470,8 +2467,10 @@ dependencies = [
 [[package]]
 name = "spark-engine"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
+ "serde",
+ "serde_json",
  "spark-diagnostics",
  "spark-ecs",
  "spark-event",
@@ -2492,7 +2491,7 @@ dependencies = [
 [[package]]
 name = "spark-event"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
  "spark-types",
 ]
@@ -2500,7 +2499,7 @@ dependencies = [
 [[package]]
 name = "spark-font"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
  "fontdue",
  "spark-types",
@@ -2510,7 +2509,7 @@ dependencies = [
 [[package]]
 name = "spark-gc"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
  "spark-types",
 ]
@@ -2518,7 +2517,7 @@ dependencies = [
 [[package]]
 name = "spark-geometry"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
  "spark-types",
 ]
@@ -2526,12 +2525,12 @@ dependencies = [
 [[package]]
 name = "spark-input"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 
 [[package]]
 name = "spark-ir"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
  "spark-diagnostics",
  "spark-gc",
@@ -2541,7 +2540,7 @@ dependencies = [
 [[package]]
 name = "spark-jit"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
  "spark-types",
  "spark-vm",
@@ -2550,7 +2549,7 @@ dependencies = [
 [[package]]
 name = "spark-localization"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
  "serde",
  "serde_json",
@@ -2561,7 +2560,7 @@ dependencies = [
 [[package]]
 name = "spark-media"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
  "spark-types",
  "symphonia 0.6.1",
@@ -2571,7 +2570,7 @@ dependencies = [
 [[package]]
 name = "spark-plugin"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
  "spark-diagnostics",
  "spark-gc",
@@ -2582,7 +2581,7 @@ dependencies = [
 [[package]]
 name = "spark-png"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
  "png",
  "spark-texture",
@@ -2592,7 +2591,7 @@ dependencies = [
 [[package]]
 name = "spark-renderer"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
  "spark-geometry",
  "spark-input",
@@ -2603,7 +2602,7 @@ dependencies = [
 [[package]]
 name = "spark-renderer-wgpu"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
  "bytemuck",
  "pollster",
@@ -2622,7 +2621,7 @@ dependencies = [
 [[package]]
 name = "spark-script"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
  "spark-diagnostics",
  "spark-gc",
@@ -2633,12 +2632,13 @@ dependencies = [
  "spark-script-valkyrie",
  "spark-types",
  "spark-vm",
+ "spark-widget",
 ]
 
 [[package]]
 name = "spark-script-lua"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
  "oak-core",
  "oak-lua",
@@ -2652,7 +2652,7 @@ dependencies = [
 [[package]]
 name = "spark-script-ruby"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
  "oak-core",
  "oak-ruby",
@@ -2666,7 +2666,7 @@ dependencies = [
 [[package]]
 name = "spark-script-valkyrie"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
  "oak-core",
  "oak-valkyrie",
@@ -2674,12 +2674,13 @@ dependencies = [
  "spark-gc",
  "spark-ir",
  "spark-vm",
+ "spark-widget",
 ]
 
 [[package]]
 name = "spark-shader"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
  "spark-types",
  "wgpu",
@@ -2688,7 +2689,7 @@ dependencies = [
 [[package]]
 name = "spark-texture"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
  "spark-types",
 ]
@@ -2696,7 +2697,7 @@ dependencies = [
 [[package]]
 name = "spark-time"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
  "spark-types",
 ]
@@ -2704,7 +2705,7 @@ dependencies = [
 [[package]]
 name = "spark-types"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
  "spark-diagnostics",
 ]
@@ -2712,7 +2713,7 @@ dependencies = [
 [[package]]
 name = "spark-vm"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
  "spark-diagnostics",
  "spark-gc",
@@ -2722,7 +2723,7 @@ dependencies = [
 [[package]]
 name = "spark-widget"
 version = "0.0.0"
-source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf#a61d3bdd0498b6cb3328c9e1f99b59818bb1f6cf"
+source = "git+https://github.com/game-gpt/SparkleEngine.git?rev=a412dae5ae046acd302fab37778aac3134a4d61f#a412dae5ae046acd302fab37778aac3134a4d61f"
 dependencies = [
  "spark-asset",
  "spark-font",
