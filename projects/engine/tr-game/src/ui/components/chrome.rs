@@ -3,7 +3,7 @@
 use spark_types::{Color, Vec2};
 use spark_widget::{
     Align, Insets, Justify, Layout, LayoutSpec, Size, Style, UiCommand, UiImage, WidgetBuilder,
-    button_widget, image_widget, label_widget, menu_button, panel, row, scroll_view,
+    button_widget, column, image_widget, label_widget, menu_button, panel, row, scroll_view,
 };
 
 use crate::ui::hud_textures::asset_white;
@@ -150,10 +150,19 @@ pub fn bordered_list(key: &str, width: f32, height: f32, children: Vec<WidgetBui
                 .layout(LayoutSpec {
                     width: Size::Fill,
                     height: Size::Fill,
-                    gap: 6.0,
                     ..LayoutSpec::vertical()
                 })
-                .children(children),
+                .child(
+                    // ScrollView 直接排列多个子节点时会按同一内容原点叠放；
+                    // 用单一 column 承载列表项，才能让行按 gap 纵向排布并正确撑高滚动内容。
+                    column()
+                        .layout(LayoutSpec {
+                            width: Size::Fill,
+                            gap: 6.0,
+                            ..LayoutSpec::vertical()
+                        })
+                        .children(children),
+                ),
         ),
     )
     .key(key)

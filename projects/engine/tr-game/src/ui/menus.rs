@@ -82,6 +82,14 @@ fn build_title(state: &TerrariaState) -> WidgetBuilder {
         let label = title_label(state, key, fallback);
         items.push(
             menu_button(label, font, TITLE_IDLE)
+                .style(Style {
+                    background: Some(Color::rgba(0.0, 0.0, 0.0, 0.0)),
+                    foreground: Some(TITLE_IDLE),
+                    font_size: Some(font),
+                    corner_radius: Some(0.0),
+                    border_width: Some(0.0),
+                    ..Style::default()
+                })
                 .on_click(cmd_of(*action))
                 .key(format!("title-{i}")),
         );

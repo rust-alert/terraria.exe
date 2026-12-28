@@ -165,19 +165,17 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
             if state.title_world.is_none() {
                 state.title_world = Some(tr_world::World::generate(7));
             }
-            let (world_surface, world_height) = state
-                .title_world
-                .as_ref()
-                .map(|w| (w.surface_at(w.width() / 2), w.height()))
-                .unwrap_or((150, 1200));
+            // 标题远景的视差公式按原版小世界量级标定（worldSurface≈150、height=1200）。
+            // title_world 只是 420×180 的缩样世界，直接喂真实地表（约 45 格）会让
+            // celestial_scene_bg_top 的分母落到 600px 附近，天空被推到屏幕中段露底色。
             crate::render::sky::paint_title_backdrop(
                 draw,
                 &state.render.sky_atlas,
                 state.view.screen_w,
                 state.view.screen_h,
                 state.ui.title_t,
-                world_surface,
-                world_height,
+                150,
+                1200,
             );
             state.draw_title_world(draw);
             state.render.avatar_cache.sync(
