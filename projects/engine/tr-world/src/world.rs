@@ -168,8 +168,8 @@ impl World {
         (y * self.width + x) as usize
     }
 
-    /// 指定尺寸的空白玩法网格（`.wld` 全图载入等）。
-    pub(crate) fn blank_sized(
+    /// 指定尺寸的空白玩法网格（`.wld` 全图载入、快照加载等）。
+    pub fn blank_sized(
         seed: u64,
         title: impl Into<String>,
         width: i32,

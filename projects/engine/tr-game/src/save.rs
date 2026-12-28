@@ -550,8 +550,12 @@ pub(crate) fn load_session_from(
     }
     let blocks = blocks_raw.ok_or("缺 blocks")?;
 
-    // 3. 在临时世界中完整解码，失败不会触碰当前世界。
-    let mut scratch_world = World::generate(seed);
+    // 3. 在当前世界尺寸的临时副本中完整解码，失败不会触碰当前世界。
+    //    不能固定用 `World::generate(seed)`：它只有 420×180，加载 `.wld` 全图（如 4200×1200）的
+    //    开发快照时会因方块表长度不匹配而整份拒绝。克隆当前世界可保留其尺寸与地表/出生点元数据，
+    //    快照中的方块、墙、宝箱和流体仍全部覆盖加载。
+    let mut scratch_world = world.clone();
+    scratch_world.seed = seed;
     if !scratch_world.decode_blocks(&blocks, fixture_tiles) {
         return Err("方块表长度不匹配".into());
     }
@@ -821,6 +825,28 @@ mod tests {
         assert!(err.contains("net_id"), "{err}");
         assert_eq!(keep.len(), 1);
         assert_eq!(keep[0].net_id(), -7);
+        cleanup_dir(&dir);
+    }
+
+    #[test]
+    fn snapshot_loads_into_non_default_world_preserving_dimensions() {
+        tr_content::register_play_content();
+        let dir = test_dir("non_default_dims");
+        let path = dir.join("session.sav");
+        let mut source = World::blank_sized(42, "large", 96, 48);
+        source.set(7, 9, BlockId::STONE);
+        let player = Player::new(10.0, 20.0);
+        save_session_to(&path, &source, &player, &[], SessionExtra::default()).unwrap();
+
+        // 旧实现固定用 420×180 的 World::generate 解码，96×48 快照会因方块表长度不匹配被拒。
+        let mut target = World::blank_sized(1, "target", 96, 48);
+        let mut target_player = Player::new(0.0, 0.0);
+        let mut enemies = Vec::new();
+        let mut extra = SessionExtra::default();
+        load_session_from(&path, &mut target, &mut target_player, &mut enemies, &mut extra).unwrap();
+        assert_eq!((target.width(), target.height()), (96, 48));
+        assert_eq!(target.get(7, 9), BlockId::STONE);
+        assert_eq!((target_player.x, target_player.y), (10.0, 20.0));
         cleanup_dir(&dir);
     }
 
