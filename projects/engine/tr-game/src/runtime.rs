@@ -255,6 +255,7 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
             state.prepare_viewport_tiles(draw);
             draw.begin_world();
             state.draw_world(draw);
+            state.sync_minimap_texture(draw);
             // retained chrome + 叠绘装饰全部进 UI 批次，不再写 DrawList::hud_*。
             let mut hud_ui = state
                 .hud_ui

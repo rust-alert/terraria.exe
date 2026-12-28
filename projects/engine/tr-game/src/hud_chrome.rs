@@ -52,10 +52,12 @@ pub enum FancyTex {
     InvHint,
     /// `Extra_259.xnb`：装备列右侧 3 个配装（loadout）切换按钮，3×3 帧（未选/选中/悬停）。
     InvLoadout,
+    /// `UI/Minimap/Default/MinimapFrame.xnb`：小地图默认边框 256×264（内嵌透明地图窗口）。
+    MinimapFrame,
 }
 
 impl FancyTex {
-    pub const ALL: [FancyTex; 23] = [
+    pub const ALL: [FancyTex; 24] = [
         FancyTex::HeartLeft,
         FancyTex::HeartMiddle,
         FancyTex::HeartRight,
@@ -79,6 +81,7 @@ impl FancyTex {
         FancyTex::InvBack14,
         FancyTex::InvHint,
         FancyTex::InvLoadout,
+        FancyTex::MinimapFrame,
     ];
 
     /// 原生贴图在 UI 空间里的像素尺寸（来自 XNB 实测，布局步进直接用它）。
@@ -108,6 +111,8 @@ impl FancyTex {
             FancyTex::InvHint => (34.0, 34.0),
             // `Extra_259.xnb` 实测 114×102，3 列 × 3 行，单帧 38×34。
             FancyTex::InvLoadout => (38.0, 34.0),
+            // `MinimapFrame.xnb` 实测 256×264。
+            FancyTex::MinimapFrame => (256.0, 264.0),
         }
     }
 
@@ -136,6 +141,7 @@ impl FancyTex {
             FancyTex::InvBack14 => "Inventory_Back14.xnb",
             FancyTex::InvHint => "Extra_54.xnb",
             FancyTex::InvLoadout => "Extra_259.xnb",
+            FancyTex::MinimapFrame => "UI/Minimap/Default/MinimapFrame.xnb",
         }
     }
 }
@@ -144,6 +150,8 @@ impl FancyTex {
 #[derive(Debug, Default)]
 pub struct HudChrome {
     white: Option<TextureId>,
+    /// 小地图动态贴图（`TerrariaState::sync_minimap_texture` 每帧写入）。
+    minimap_map: Option<TextureId>,
     world_crimson: Option<Tex>,
     world_corruption: Option<Tex>,
     player_background: Option<Tex>,
@@ -241,6 +249,16 @@ impl HudChrome {
             divider = self.divider.is_some(),
             "HUD 铬件已上传"
         );
+    }
+
+    /// 小地图动态贴图。
+    pub fn minimap_map_tex(&self) -> Option<TextureId> {
+        self.minimap_map
+    }
+
+    /// 更新小地图动态贴图句柄。
+    pub fn set_minimap_map(&mut self, tex: Option<TextureId>) {
+        self.minimap_map = tex;
     }
 
     /// 纯白纹理（配合 `UiImage` tint 画在 `tex_quads` 层的底板）。
@@ -391,6 +409,9 @@ mod tests {
                 }
                 InvLoadout => {
                     assert_eq!(rel, "Extra_259.xnb");
+                }
+                MinimapFrame => {
+                    assert_eq!(rel, "UI/Minimap/Default/MinimapFrame.xnb");
                 }
                 _ => assert!(
                     rel.starts_with("UI/PlayerResourceSets/FancyClassic/"),

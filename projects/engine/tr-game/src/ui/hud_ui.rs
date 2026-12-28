@@ -5,9 +5,12 @@ use spark_input::Input;
 use spark_renderer::UiRenderBatch;
 use spark_widget::{
     Insets, LayoutSpec, Size, Style, UiFrame, UiRuntime, WidgetBuilder, WidgetId, hud_root,
-    label_widget, set_absolute_offset, set_font_size, set_foreground, set_text, set_visible,
+    label_widget, set_absolute_bounds, set_absolute_offset, set_font_size, set_foreground, set_image,
+    set_text, set_visible, UiImage,
 };
 
+use crate::hud_chrome::FancyTex;
+use crate::minimap::{MAP_SCALE, MINIMAP_SIZE};
 use crate::render::hud::HOTBAR_SLOTS;
 use tr_content::queries::ItemQueries;
 
@@ -15,6 +18,7 @@ use super::components::{
     BagPanel, BagPanelSnap, BrandToast, HotbarSlot, ShopPanel, ShopPanelSnap, VitalsChrome,
     VitalsSnap,
 };
+use super::hud_textures::{asset_fancy, asset_minimap, asset_white};
 use super::item_icon::ItemIconSnap;
 
 /// 原版 `FontAssets.MouseText` 用于热栏选中物品名（UI 像素）。
@@ -34,6 +38,10 @@ pub struct PlayingHudUi {
     bag: BagPanel,
     shop: ShopPanel,
     vitals: VitalsChrome,
+    /// 小地图黑底 / 动态地图 / 原版边框（对应 Main.DrawMap + MinimapFrame）。
+    minimap_bg: WidgetId,
+    minimap_map: WidgetId,
+    minimap_frame: WidgetId,
 }
 
 /// `sync` 所需的一帧快照。
@@ -72,6 +80,85 @@ fn build_hotbar_name() -> WidgetBuilder {
         .layout(LayoutSpec::absolute_at(0.0, 0.0))
 }
 
+fn build_minimap_bg() -> WidgetBuilder {
+    crate::ui::transparent_image()
+        .key("minimap-bg")
+        .image(UiImage::new(asset_white()))
+        .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 1.0, 1.0))
+}
+
+fn build_minimap_map() -> WidgetBuilder {
+    crate::ui::transparent_image()
+        .key("minimap-map")
+        .image(UiImage::new(asset_minimap()))
+        .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 1.0, 1.0))
+}
+
+fn build_minimap_frame() -> WidgetBuilder {
+    crate::ui::transparent_image()
+        .key("minimap-frame")
+        .image(UiImage::new(asset_fancy(FancyTex::MinimapFrame)))
+        .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 1.0, 1.0))
+}
+
+/// 原版 `Main.DrawMap`（`mapStyle == 1 && !mapFullscreen`）小地图三件套：
+/// 黑底 244×244、地图 240×240、`MinimapFrame` 256×264 边框。
+fn place_minimap(
+    tree: &mut spark_widget::WidgetTree,
+    bg: WidgetId,
+    map: WidgetId,
+    frame: WidgetId,
+    screen_w: f32,
+    k: f32,
+) {
+    let ui_w = screen_w / k;
+    let map_x = ui_w - (52.0 + MINIMAP_SIZE * MAP_SCALE);
+    let map_y = 90.0;
+    let map_px = MINIMAP_SIZE * k;
+    set_visible(tree, bg, true);
+    set_absolute_bounds(
+        tree,
+        bg,
+        (map_x - 6.0) * k,
+        (map_y - 6.0) * k,
+        244.0 * k,
+        244.0 * k,
+    );
+    set_image(
+        tree,
+        bg,
+        Some(
+            UiImage::new(asset_white())
+                .with_tint(Color::rgba(0.0, 0.0, 0.0, 1.0))
+                .with_preferred_size(Vec2::new(244.0 * k, 244.0 * k)),
+        ),
+    );
+    set_visible(tree, map, true);
+    set_absolute_bounds(tree, map, map_x * k, map_y * k, map_px, map_px);
+    set_image(
+        tree,
+        map,
+        Some(
+            UiImage::new(asset_minimap())
+                .with_tint(Color::rgba(1.0, 1.0, 1.0, 1.0))
+                .with_preferred_size(Vec2::new(map_px, map_px)),
+        ),
+    );
+    let (fw, fh) = FancyTex::MinimapFrame.size();
+    let frame_x = map_x - 4.0;
+    let frame_y = map_y - 11.0;
+    set_visible(tree, frame, true);
+    set_absolute_bounds(tree, frame, frame_x * k, frame_y * k, fw * k, fh * k);
+    set_image(
+        tree,
+        frame,
+        Some(
+            UiImage::new(asset_fancy(FancyTex::MinimapFrame))
+                .with_tint(Color::rgba(1.0, 1.0, 1.0, 1.0))
+                .with_preferred_size(Vec2::new(fw * k, fh * k)),
+        ),
+    );
+}
 impl PlayingHudUi {
     pub fn new() -> Self {
         let mut runtime = UiRuntime::new();
@@ -88,6 +175,9 @@ impl PlayingHudUi {
             .child(build_hotbar_name())
             .child(BagPanel::build())
             .child(ShopPanel::build())
+            .child(build_minimap_bg())
+            .child(build_minimap_map())
+            .child(build_minimap_frame())
             .child(VitalsChrome::build());
 
         for i in 0..HOTBAR_SLOTS {
@@ -103,6 +193,9 @@ impl PlayingHudUi {
         let bag = BagPanel::bind(&runtime.tree, hud).expect("bind bag panel");
         let shop = ShopPanel::bind(&runtime.tree, hud).expect("bind shop panel");
         let vitals = VitalsChrome::bind(&runtime.tree, hud).expect("bind vitals");
+        let minimap_bg = runtime.tree.child_by_key(hud, "minimap-bg").expect("bind minimap-bg");
+        let minimap_map = runtime.tree.child_by_key(hud, "minimap-map").expect("bind minimap-map");
+        let minimap_frame = runtime.tree.child_by_key(hud, "minimap-frame").expect("bind minimap-frame");
         let hotbar = std::array::from_fn(|i| {
             let key = HotbarSlot::key_for(i);
             let slot_root = runtime
@@ -121,6 +214,9 @@ impl PlayingHudUi {
             bag,
             shop,
             vitals,
+            minimap_bg,
+            minimap_map,
+            minimap_frame,
         }
     }
 
@@ -244,6 +340,14 @@ impl PlayingHudUi {
             self.vitals.hide(&mut self.runtime.tree);
         }
 
+        place_minimap(
+            &mut self.runtime.tree,
+            self.minimap_bg,
+            self.minimap_map,
+            self.minimap_frame,
+            snap.screen_w,
+            k,
+        );
         self.runtime.invalidate_layout();
     }
 

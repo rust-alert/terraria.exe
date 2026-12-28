@@ -71,6 +71,17 @@ impl LightMap {
         }
     }
 
+    /// 原版 `LightingEngine.ExportToMiniMap` 写入 `Main.Map` 的 0..=255 亮度：
+    /// 取该格 RGB 三通道最大值（未乘 `GLOBAL_BRIGHTNESS`），不在视口内返回 0。
+    pub fn light_byte(&self, tx: i32, ty: i32) -> u8 {
+        if tx < self.x0 || tx >= self.x0 + self.w || ty < self.y0 || ty >= self.y0 + self.h {
+            return 0;
+        }
+        let i = self.idx(tx - self.x0, ty - self.y0);
+        let m = self.r[i].max(self.g[i]).max(self.b[i]);
+        (m * 255.0).round().clamp(0.0, 255.0) as u8
+    }
+
     /// 原版 `Lighting.GetCornerColors` 的四角光照：每个角取周围 2×2 四格光照的平均。
     /// 返回顺序为 `[左上, 右上, 左下, 右下]`，与 `LightingEngine.GetColor` 四采样一致。
     pub fn corners(&self, tx: i32, ty: i32) -> [LightSample; 4] {

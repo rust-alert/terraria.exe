@@ -26,6 +26,7 @@ mod grapple;
 mod hud_chrome;
 mod icons;
 mod loot;
+mod minimap;
 mod npc;
 mod palette;
 mod play;

@@ -175,6 +175,8 @@ impl PlayerAppearance {
 pub struct PlayerAtlas {
     sheet: Option<CharacterSheet>,
     built_for: Option<PlayerAppearance>,
+    /// 小地图玩家头像（原版 PlayerHeadDrawRenderTargetContent 84×84 透明底 RGBA）。
+    head_icon: Option<(Vec<u8>, u32, u32)>,
 }
 
 impl PlayerAtlas {
@@ -200,6 +202,7 @@ impl PlayerAtlas {
         }
         if self.try_upload_vanilla(draw, assets, appearance) {
             self.built_for = Some(appearance.clone());
+            self.head_icon = Self::compose_head_icon(assets, appearance);
         }
     }
 
@@ -233,6 +236,45 @@ impl PlayerAtlas {
         }
     }
 
+    /// 原版 `MapHeadRenderer` 的 84×84 玩家头像：只画头部皮肤/眼白/瞳/头发，
+    /// 以原版 `BoringSetup` 的中心原点 `(42,42)` 与 40×56 格偏移 `(22,14)` 对齐。
+    pub(crate) fn compose_head_icon(
+        assets: &tr_assets::content_boot::ContentAssets,
+        appearance: &PlayerAppearance,
+    ) -> Option<(Vec<u8>, u32, u32)> {
+        let load = |id: u8| {
+            find_player_layer(assets, appearance.skin_variant, id)
+                .or_else(|| find_player_layer(assets, 0, id))
+                .and_then(|p| tr_assets::xnb::decode_texture_file(p).ok())
+        };
+        let head = load(0)?;
+        let eye_white = load(1);
+        let eye = load(2);
+        let hair = find_hair_layer(assets, appearance.hair_style)
+            .and_then(|p| tr_assets::xnb::decode_texture_file(p).ok());
+        let (w, h) = (84u32, 84u32);
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        // 原版：position = (42,42)，origin = 40×56 格中心 (20,28) → 左上角 (22,14)。
+        let (ox, oy) = (22i32, 14i32);
+        let skin = rgb_tint(appearance.skin);
+        blit_cell_into(&mut rgba, w, h, ox, oy, &head, 0, 0, skin);
+        if let Some(t) = eye_white.as_ref() {
+            blit_cell_into(&mut rgba, w, h, ox, oy, t, 0, 0, Color::rgb(1.0, 1.0, 1.0));
+        }
+        if let Some(t) = eye.as_ref() {
+            blit_cell_into(&mut rgba, w, h, ox, oy, t, 0, 0, rgb_tint(appearance.eye));
+        }
+        if let Some(t) = hair.as_ref() {
+            blit_cell_into(&mut rgba, w, h, ox, oy, t, 0, 0, rgb_tint(appearance.hair));
+        }
+        Some((rgba, w, h))
+    }
+
+    pub(crate) fn head_icon(&self) -> Option<(&[u8], u32, u32)> {
+        self.head_icon
+            .as_ref()
+            .map(|(rgba, w, h)| (rgba.as_slice(), *w, *h))
+    }
     /// 按原版 `Player_{variant}_{layer}` 与发型图层合成 6 帧横条 RGBA。
     fn compose_vanilla(
         assets: &tr_assets::content_boot::ContentAssets,
@@ -530,6 +572,60 @@ fn blit_at(
     }
 }
 
+
+/// 把源 `40×56` 格 alpha-over 到任意尺寸 RGBA 画布（小地图头像用）。
+#[allow(clippy::too_many_arguments)]
+fn blit_cell_into(
+    dst: &mut [u8],
+    dst_w: u32,
+    dst_h: u32,
+    dx: i32,
+    dy: i32,
+    src: &tr_assets::xnb::RgbaTexture,
+    src_x0: u32,
+    src_y0: u32,
+    tint: Color,
+) {
+    if src_x0 + VANILLA_CELL_W > src.width || src_y0 + VANILLA_CELL_H > src.height {
+        return;
+    }
+    for ly in 0..VANILLA_CELL_H as i32 {
+        let oy = dy + ly;
+        if oy < 0 || oy >= dst_h as i32 {
+            continue;
+        }
+        for lx in 0..VANILLA_CELL_W as i32 {
+            let ox = dx + lx;
+            if ox < 0 || ox >= dst_w as i32 {
+                continue;
+            }
+            let si = (((src_y0 + ly as u32) * src.width + src_x0 + lx as u32) * 4) as usize;
+            if si + 3 >= src.rgba.len() {
+                continue;
+            }
+            let sa = src.rgba[si + 3] as f32 / 255.0;
+            if sa < 1.0 / 255.0 {
+                continue;
+            }
+            let sr = (src.rgba[si] as f32 / 255.0) * tint.r;
+            let sg = (src.rgba[si + 1] as f32 / 255.0) * tint.g;
+            let sb = (src.rgba[si + 2] as f32 / 255.0) * tint.b;
+            let di = (((oy as u32) * dst_w + ox as u32) * 4) as usize;
+            let da = dst[di + 3] as f32 / 255.0;
+            let out_a = sa + da * (1.0 - sa);
+            if out_a < 1.0 / 255.0 {
+                continue;
+            }
+            let dr = dst[di] as f32 / 255.0;
+            let dg = dst[di + 1] as f32 / 255.0;
+            let db = dst[di + 2] as f32 / 255.0;
+            dst[di] = (((sr * sa + dr * da * (1.0 - sa)) / out_a) * 255.0).round() as u8;
+            dst[di + 1] = (((sg * sa + dg * da * (1.0 - sa)) / out_a) * 255.0).round() as u8;
+            dst[di + 2] = (((sb * sa + db * da * (1.0 - sa)) / out_a) * 255.0).round() as u8;
+            dst[di + 3] = (out_a * 255.0).round() as u8;
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

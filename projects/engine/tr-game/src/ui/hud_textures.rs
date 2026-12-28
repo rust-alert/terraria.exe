@@ -138,6 +138,9 @@ impl HudTextureResolver {
         if let Some(tex) = chrome.white_tex() {
             self.insert(asset_white(), tex, Vec2::new(4.0, 4.0));
         }
+        if let Some(tex) = chrome.minimap_map_tex() {
+            self.insert(asset_minimap(), tex, Vec2::new(240.0, 240.0));
+        }
         for kind in FancyTex::ALL {
             if let Some((tex, w, h)) = chrome.fancy(kind) {
                 self.insert(asset_fancy(kind), tex, Vec2::new(w, h));

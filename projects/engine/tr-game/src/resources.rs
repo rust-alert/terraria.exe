@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use spark_audio::AudioBus;
+use spark_renderer::TextureId;
 
 use tr_assets::content_boot::ContentAssets;
 use tr_world::{HouseSlot, World};
@@ -220,6 +221,8 @@ pub struct RenderKit {
     pub projectile_atlas: crate::render::projectile::ProjectileAtlas,
     pub grapple_atlas: crate::render::grapple::GrappleAtlas,
     pub proof_gpu: ProofGpu,
+    /// 小地图动态贴图（物理像素尺寸）。
+    pub minimap_tex: Option<(TextureId, u32, u32)>,
 }
 
 impl Default for RenderKit {
@@ -238,6 +241,7 @@ impl Default for RenderKit {
             projectile_atlas: crate::render::projectile::ProjectileAtlas::default(),
             grapple_atlas: crate::render::grapple::GrappleAtlas::default(),
             proof_gpu: ProofGpu::new(),
+            minimap_tex: None,
         }
     }
 }
@@ -276,6 +280,8 @@ pub struct TerrariaState {
     pub game_ui: Option<GameUi>,
     /// Playing 轻量 chrome。同上，禁止 `mem::take` 触发昂贵 `Default`。
     pub hud_ui: Option<PlayingHudUi>,
+    /// 原版 Main.Map 小地图已探索数据。
+    pub minimap: crate::minimap::MinimapMap,
 }
 
 impl TerrariaState {
@@ -292,6 +298,7 @@ impl TerrariaState {
             content_assets: ContentAssets::empty(),
             game_ui: Some(GameUi::new()),
             hud_ui: Some(PlayingHudUi::new()),
+            minimap: crate::minimap::MinimapMap::new(),
         }
     }
 }

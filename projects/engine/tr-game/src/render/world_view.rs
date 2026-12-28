@@ -504,7 +504,7 @@ fn dayness_from_phase(phase: f32) -> f32 {
 }
 
 impl TerrariaState {
-    pub(crate) fn draw_world(&self, draw: &mut DrawList) {
+    pub(crate) fn draw_world(&mut self, draw: &mut DrawList) {
         let sw = self.view.screen_w;
         let sh = self.view.screen_h;
         let Some(world) = self.play.world.as_ref() else {
@@ -547,6 +547,8 @@ impl TerrariaState {
         let x1 = ((self.camera.x + view_w) / TILE).ceil() as i32 + 1;
         let y1 = ((self.camera.y + view_h) / TILE).ceil() as i32 + 1;
         let lmap = LightMap::build(world, x0, y0, x1, y1, sky_amb, dayness);
+        // 原版 LightingEngine.ExportToMiniMap：每帧把视口光照写入 Main.Map。
+        self.minimap.reveal(world, &lmap, x0, y0, x1, y1);
 
         // 原版 `OldDrawBackground`（森林 undergroundBackground=0）：地表以下先铺真实地下背景
         // `Background_1`（地表唇边）+ `Background_2`（128×96 洞穴土壁，按 16px 格采样光照）。
