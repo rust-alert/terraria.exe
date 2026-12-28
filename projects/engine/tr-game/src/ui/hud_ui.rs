@@ -216,6 +216,9 @@ impl PlayingHudUi {
                     chest_items: &[],
                     armor: &[],
                     accessory: None,
+                    coins: &[],
+                    ammo: &[],
+                    trash: None,
                 },
             ),
         }

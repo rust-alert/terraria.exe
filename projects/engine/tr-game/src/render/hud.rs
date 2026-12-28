@@ -92,19 +92,26 @@ pub(crate) fn container_slot_rect(index: usize, k: f32) -> Rect {
     Rect::new(x * k, y * k, s, s)
 }
 
-/// 护甲格（原版 `x = screenWidth - 64 - 28`，头/胸/腿 `y = (int)(20 + i*56*0.85)`）。
+/// 装备页行 y：原版 `(int)(174 + row*56*0.85) + (row > 2 ? 4 : 0)`。
+pub(crate) fn equip_row_y_ui(row: usize) -> f32 {
+    let base = (174.0 + (row * 56) as f32 * INV_SCALE) as i32 as f32;
+    base + if row > 2 { 4.0 } else { 0.0 }
+}
+
+/// 护甲格（原版 `Main.cs:42302` 起 `EquipPage==0`：`x = screenWidth-64-28`，
+/// `y = (int)(174 + row*56*0.85) + (row > 2 ? 4 : 0)`，主装备列第 0..2 行）。
 pub(crate) fn equip_armor_rect(screen_w: f32, k: f32, slot: usize) -> Rect {
     let ui_w = screen_w / k.max(0.01);
     let s = INV_TEX * INV_SCALE * k;
-    let y = inv_axis(INV_ORIGIN, slot, INV_SCALE);
+    let y = equip_row_y_ui(slot);
     Rect::new((ui_w - 92.0) * k, y * k, s, s)
 }
 
-/// 饰品格（原版 `num40 = 3`：`(int)(20 + 3*56*0.85) + 4 = 166`）。
+/// 饰品格（主装备列第 3 行起，`y = (int)(174 + 3*56*0.85) + 4 = 320`）。
 pub(crate) fn equip_acc_rect(screen_w: f32, k: f32) -> Rect {
     let ui_w = screen_w / k.max(0.01);
     let s = INV_TEX * INV_SCALE * k;
-    let y = (INV_ORIGIN + (3 * 56) as f32 * INV_SCALE) as i32 as f32 + 4.0;
+    let y = equip_row_y_ui(3);
     Rect::new((ui_w - 92.0) * k, y * k, s, s)
 }
 
@@ -653,21 +660,21 @@ mod tests {
         assert!(last.y + last.h <= 258.0 + 224.0 * CONTAINER_SCALE + 0.01);
     }
 
-    /// 原版装备列：`screenWidth - 64 - 28`，护甲三槽 `y = (int)(20 + i*56*0.85)` = 20/67/115，
-/// 饰品 `(int)(20+3*56*0.85)+4 = 166`。
+    /// 装备列：`screenWidth - 64 - 28`，护甲三槽 `y = (int)(174 + i*56*0.85)` = 174/221/269，
+    /// 饰品 `(int)(174+3*56*0.85)+4 = 320`（Main.cs:42302 起 `EquipPage==0`）。
     #[test]
     fn equip_column_matches_vanilla_coordinates() {
         let ys = [0, 1, 2].map(|i| equip_armor_rect(1920.0, 1.0, i).y);
-        assert_eq!(ys, [20.0, 67.0, 115.0]);
+        assert_eq!(ys, [174.0, 221.0, 269.0]);
         for i in 0..3 {
             let armor = equip_armor_rect(1920.0, 1.0, i);
             assert_eq!(armor.x, 1828.0);
         }
         let acc = equip_acc_rect(1920.0, 1.0);
-        assert_eq!((acc.x, acc.y), (1828.0, 166.0));
+        assert_eq!((acc.x, acc.y), (1828.0, 320.0));
         // dpi 2.0：UI 坐标乘 2。
         let armor2 = equip_armor_rect(3840.0, 2.0, 0);
-        assert_eq!((armor2.x, armor2.y), (3656.0, 40.0));
+        assert_eq!((armor2.x, armor2.y), (3656.0, 348.0));
     }
 
     /// 原版 `CraftingUI.DrawRecipesList`：600 高时 `adjY=0, middleY=250`；rows 步进 65，

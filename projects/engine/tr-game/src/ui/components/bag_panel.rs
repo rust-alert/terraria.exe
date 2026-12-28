@@ -12,7 +12,7 @@ use spark_widget::{
 use crate::palette::HUD_TEXT_MAIN;
 use crate::render::hud::{
     CONTAINER_SCALE, CRAFT_X, CRAFT_Y, INV_SCALE, LAYOUT_INV_ROWS, container_slot_pos_ui,
-    craft_adj_middle, craft_row_layout, inv_axis, inv_slot_pos_ui,
+    craft_adj_middle, craft_row_layout, inv_slot_pos_ui,
 };
 use crate::ui::item_icon::{ITEMSTACK_FONT, ItemIconSnap};
 
@@ -22,13 +22,40 @@ pub const BAG_SLOT_CAP: usize = 50;
 pub const CHEST_SLOT_CAP: usize = 40;
 /// 原版 `Recipe.maxRecipes` 足够大，可见行数受 `middleY` 限制；1080 高约 13 行，留 21 槽上限。
 pub const CRAFT_ROW_CAP: usize = 21;
+/// 原版装备页三列（主装备 / 社交时装 / 染料）× 8 行（3 护甲 + 5 饰品；默认无 DemonHeart/Master 解锁）。
+const EQUIP_COLS: usize = 3;
+const EQUIP_ROWS: usize = 8;
+const EQUIP_SLOTS: usize = EQUIP_COLS * EQUIP_ROWS;
+const COIN_AMMO_SLOTS: usize = 4;
 
-/// 原版护甲列相对屏幕右缘的偏移（`screenWidth - 64 - 28`）。
-const EQUIP_X_INSET: f32 = 92.0;
-/// 原版第一行 `y = 20`。
-const EQUIP_ARMOR_Y: f32 = 20.0;
-/// 原版饰品列：`(int)(20 + 3*56*0.85) + 4`。
-const EQUIP_ACC_Y: f32 = 166.0;
+/// 原版装备区相对屏幕右缘的偏移：主装备 `screenWidth-64-28`，社交再 -47，染料再 -47（Main.cs:42302 起）。
+const EQUIP_X_INSETS: [f32; EQUIP_COLS] = [92.0, 139.0, 186.0];
+/// 原版装备区首行 `y = (int)(num20 + row*56*0.85)`，其中 `num20 = 174 + mH`；无小地图 mH=0。
+const EQUIP_TOP_Y: f32 = 174.0;
+/// 原版 `Main.DrawInventory` 钱币/弹药槽与标题（Main.cs:42683–42718）。
+const COIN_X: f32 = 497.0;
+const AMMO_X: f32 = 534.0;
+const COIN_AMMO_TITLE_Y: f32 = 84.0;
+const COIN_AMMO_TOP_Y: f32 = 85.0;
+const COIN_AMMO_SCALE: f32 = 0.6;
+/// 原版 `Main.DrawTrashItemSlot`：默认 `(448, 258)` scale 0.85；箱子/商店打开时 `+5,+168` scale 0.755。
+const TRASH_X: f32 = 448.0;
+const TRASH_Y: f32 = 258.0;
+const TRASH_SCALE: f32 = 0.85;
+const TRASH_CHEST_DX: f32 = 5.0;
+const TRASH_CHEST_DY: f32 = 168.0;
+const TRASH_CHEST_SCALE: f32 = 0.755;
+
+/// 原版装备行 y：`(int)(174 + row*56*0.85) + (row > 2 ? 4 : 0)`（第 4 行起与护甲三槽留 4px 缝）。
+fn equip_row_y(row: usize) -> f32 {
+    let base = (EQUIP_TOP_Y + (row * 56) as f32 * INV_SCALE) as i32 as f32;
+    base + if row > 2 { 4.0 } else { 0.0 }
+}
+
+/// 原版钱币/弹药格 y：`(int)(85 + i*56*0.6 + 20)`。
+fn coin_ammo_row_y(i: usize) -> f32 {
+    (COIN_AMMO_TOP_Y + (i * 56) as f32 * COIN_AMMO_SCALE + 20.0) as i32 as f32
+}
 
 /// 一帧背包面板数据。
 pub struct BagPanelSnap<'a> {
@@ -53,7 +80,14 @@ pub struct BagPanelSnap<'a> {
     pub chest_items: &'a [Option<ItemIconSnap>],
     /// 护甲三槽（头 / 胸 / 腿），对应原版 `Player.armor[0..2]`。
     pub armor: &'a [Option<ItemIconSnap>],
+    /// 当前主饰品槽（原版 `Player.armor[3]` 起；其余饰品/社交/染料槽尚未建模，显示空槽底）。
     pub accessory: Option<ItemIconSnap>,
+    /// 原版主背包槽 50..53 的钱币（存档 `.plr` 尾部钱币槽）。
+    pub coins: &'a [Option<ItemIconSnap>],
+    /// 原版主背包槽 54..57 的弹药。
+    pub ammo: &'a [Option<ItemIconSnap>],
+    /// 原版 `Player.trashItem`（当前存档加载器尚未读入，占位空槽底）。
+    pub trash: Option<ItemIconSnap>,
 }
 
 /// 背包界面组件。
@@ -61,11 +95,15 @@ pub struct BagPanel {
     root: WidgetId,
     title: WidgetId,
     craft_title: WidgetId,
+    coins_title: WidgetId,
+    ammo_title: WidgetId,
     craft_slots: [InvSlotChrome; CRAFT_ROW_CAP],
     bag_slots: [InvSlotChrome; BAG_SLOT_CAP],
     chest_slots: [InvSlotChrome; CHEST_SLOT_CAP],
-    armor_slots: [InvSlotChrome; 3],
-    acc_slot: InvSlotChrome,
+    equip_slots: [InvSlotChrome; EQUIP_SLOTS],
+    coin_slots: [InvSlotChrome; COIN_AMMO_SLOTS],
+    ammo_slots: [InvSlotChrome; COIN_AMMO_SLOTS],
+    trash_slot: InvSlotChrome,
 }
 
 impl BagPanel {
@@ -82,7 +120,9 @@ impl BagPanel {
             })
             .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 1280.0, 720.0))
             .child(section_label("title", "物品栏", Color::rgba(1.0, 1.0, 1.0, 1.0), 16.0))
-            .child(section_label("craft-title", "制作", HUD_TEXT_MAIN, 12.0));
+            .child(section_label("craft-title", "制作", HUD_TEXT_MAIN, 12.0))
+            .child(section_label("coins-title", "钱币", Color::rgba(1.0, 1.0, 1.0, 1.0), 12.0))
+            .child(section_label("ammo-title", "弹药", Color::rgba(1.0, 1.0, 1.0, 1.0), 12.0));
 
         for i in 0..CRAFT_ROW_CAP {
             root = root.child(InvSlotChrome::build(format!("craft-slot-{i}")));
@@ -93,10 +133,16 @@ impl BagPanel {
         for i in 0..CHEST_SLOT_CAP {
             root = root.child(InvSlotChrome::build(format!("chest-slot-{i}")));
         }
-        for i in 0..3 {
-            root = root.child(InvSlotChrome::build(format!("armor-slot-{i}")));
+        for col in 0..EQUIP_COLS {
+            for row in 0..EQUIP_ROWS {
+                root = root.child(InvSlotChrome::build(format!("equip-slot-{col}-{row}")));
+            }
         }
-        root = root.child(InvSlotChrome::build("acc-slot"));
+        for i in 0..COIN_AMMO_SLOTS {
+            root = root.child(InvSlotChrome::build(format!("coin-slot-{i}")));
+            root = root.child(InvSlotChrome::build(format!("ammo-slot-{i}")));
+        }
+        root = root.child(InvSlotChrome::build("trash-slot"));
 
         root
     }
@@ -121,22 +167,40 @@ impl BagPanel {
                 .expect("chest slot");
             InvSlotChrome::bind(tree, id).expect("bind chest slot")
         });
-        let armor_slots = std::array::from_fn(|i| {
+        let equip_slots = std::array::from_fn(|i| {
+            let col = i / EQUIP_ROWS;
+            let row = i % EQUIP_ROWS;
             let id = tree
-                .child_by_key(root, &format!("armor-slot-{i}"))
-                .expect("armor slot");
-            InvSlotChrome::bind(tree, id).expect("bind armor slot")
+                .child_by_key(root, &format!("equip-slot-{col}-{row}"))
+                .expect("equip slot");
+            InvSlotChrome::bind(tree, id).expect("bind equip slot")
         });
-        let acc_id = tree.child_by_key(root, "acc-slot")?;
+        let coin_slots = std::array::from_fn(|i| {
+            let id = tree
+                .child_by_key(root, &format!("coin-slot-{i}"))
+                .expect("coin slot");
+            InvSlotChrome::bind(tree, id).expect("bind coin slot")
+        });
+        let ammo_slots = std::array::from_fn(|i| {
+            let id = tree
+                .child_by_key(root, &format!("ammo-slot-{i}"))
+                .expect("ammo slot");
+            InvSlotChrome::bind(tree, id).expect("bind ammo slot")
+        });
+        let trash_id = tree.child_by_key(root, "trash-slot")?;
         Some(Self {
             root,
             title: tree.child_by_key(root, "title")?,
             craft_title: tree.child_by_key(root, "craft-title")?,
+            coins_title: tree.child_by_key(root, "coins-title")?,
+            ammo_title: tree.child_by_key(root, "ammo-title")?,
             craft_slots,
             bag_slots,
             chest_slots,
-            armor_slots,
-            acc_slot: InvSlotChrome::bind(tree, acc_id)?,
+            equip_slots,
+            coin_slots,
+            ammo_slots,
+            trash_slot: InvSlotChrome::bind(tree, trash_id)?,
         })
     }
 
@@ -163,6 +227,13 @@ impl BagPanel {
 
         // 标题 `Lang.inter[4]` 在 UI (40, 0)。
         place_label(tree, self.title, 40.0 * k, 0.0, true, Some("物品栏"));
+        // 原版 `Lang.inter[26/27]`（"Coins"/"Ammo"）画在 (496,84)/(532,84)，字级 0.75×MouseText。
+        place_label(tree, self.coins_title, 496.0 * k, COIN_AMMO_TITLE_Y * k, true, Some("钱币"));
+        place_label(tree, self.ammo_title, 532.0 * k, COIN_AMMO_TITLE_Y * k, true, Some("弹药"));
+        for id in [self.coins_title, self.ammo_title] {
+            set_font_size(tree, id, Some(0.75 * ITEMSTACK_FONT * k));
+            set_foreground(tree, id, Some(Color::rgba(1.0, 1.0, 1.0, 1.0)));
+        }
 
         // 原版背包 10×5：第 0 行 = 热栏 10 格（带槽号、选中高亮），其余行 = 背包口袋。
         let bag_n = snap.bag_n.min(BAG_SLOT_CAP - 10);
@@ -231,33 +302,80 @@ impl BagPanel {
             }
         }
 
-        // 装备列：原版 `screenWidth - 64 - 28`（= ui_w - 92），护甲三槽 y=(int)(20+i*56*0.85)，
-        // 饰品 y=166，`Inventory_Back13`。
-        for i in 0..3 {
-            let y = inv_axis(EQUIP_ARMOR_Y, i, INV_SCALE);
-            self.armor_slots[i].sync(
+        // 钱币 / 弹药：原版主背包槽 50..53 / 54..57，`inventoryScale=0.6`，`Inventory_Back`。
+        for i in 0..COIN_AMMO_SLOTS {
+            let y = coin_ammo_row_y(i);
+            let coin = snap.coins.get(i).and_then(|s| s.as_ref());
+            self.coin_slots[i].sync(
                 tree,
-                ui_w - EQUIP_X_INSET,
+                COIN_X,
                 y,
-                INV_SCALE,
+                COIN_AMMO_SCALE,
                 k,
                 true,
-                snap.armor.get(i).and_then(|s| s.as_ref()),
-                SlotLook::Equip,
+                coin,
+                SlotLook::Inventory { hotbar_row: false, selected: false },
+                None,
+            );
+            let ammo = snap.ammo.get(i).and_then(|s| s.as_ref());
+            self.ammo_slots[i].sync(
+                tree,
+                AMMO_X,
+                y,
+                COIN_AMMO_SCALE,
+                k,
+                true,
+                ammo,
+                SlotLook::Inventory { hotbar_row: false, selected: false },
                 None,
             );
         }
-        self.acc_slot.sync(
+
+        // 垃圾桶：原版 `DrawTrashItemSlot`，`Inventory_Back7`；箱子/商店打开时下移 168、缩小到 0.755。
+        let (trash_x, trash_y, trash_scale) = if snap.chest_open {
+            (TRASH_X + TRASH_CHEST_DX, TRASH_Y + TRASH_CHEST_DY, TRASH_CHEST_SCALE)
+        } else {
+            (TRASH_X, TRASH_Y, TRASH_SCALE)
+        };
+        self.trash_slot.sync(
             tree,
-            ui_w - EQUIP_X_INSET,
-            EQUIP_ACC_Y,
-            INV_SCALE,
+            trash_x,
+            trash_y,
+            trash_scale,
             k,
             true,
-            snap.accessory.as_ref(),
-            SlotLook::Equip,
+            snap.trash.as_ref(),
+            SlotLook::Trash,
             None,
         );
+
+        // 装备页三列 × 8 行：主装备 / 社交时装 / 染料，均为 `Inventory_Back13` + loadout 0 色。
+        // 当前数据模型只建模了主装备列的 3 护甲 + 1 饰品；未建模的槽位仍绘制真实空槽底。
+        for col in 0..EQUIP_COLS {
+            let x = ui_w - EQUIP_X_INSETS[col];
+            for row in 0..EQUIP_ROWS {
+                let item = if col == 0 {
+                    match row {
+                        0..=2 => snap.armor.get(row).and_then(|s| s.as_ref()),
+                        3 => snap.accessory.as_ref(),
+                        _ => None,
+                    }
+                } else {
+                    None
+                };
+                self.equip_slots[col * EQUIP_ROWS + row].sync(
+                    tree,
+                    x,
+                    equip_row_y(row),
+                    INV_SCALE,
+                    k,
+                    true,
+                    item,
+                    SlotLook::Equip,
+                    None,
+                );
+            }
+        }
 
         // 制作列表：原版 `CraftingUI.DrawRecipesList` 标题 `Lang.inter[25]` 在 `(76, 414 + adjY)`，
         // 配方格 context 22（`Inventory_Back4`）围绕 `focusRecipe` 每行 65 px 排布。

@@ -91,6 +91,9 @@ fn terraria_update(world: &mut World) {
                 chest_items: &b.chest_items,
                 armor: &b.armor,
                 accessory: b.accessory,
+                coins: &b.coins,
+                ammo: &b.ammo,
+                trash: b.trash,
             });
             let shop_snap = shop_owned.as_ref().map(|s| crate::ui::ShopPanelSnap {
                 open: true,
@@ -292,6 +295,9 @@ struct BagOwned {
     chest_items: Vec<Option<crate::ui::ItemIconSnap>>,
     armor: Vec<Option<crate::ui::ItemIconSnap>>,
     accessory: Option<crate::ui::ItemIconSnap>,
+    coins: Vec<Option<crate::ui::ItemIconSnap>>,
+    ammo: Vec<Option<crate::ui::ItemIconSnap>>,
+    trash: Option<crate::ui::ItemIconSnap>,
 }
 
 fn playing_hotbar_items(state: &TerrariaState) -> Vec<Option<crate::ui::ItemIconSnap>> {
@@ -360,6 +366,16 @@ fn playing_bag_owned(state: &TerrariaState, _sw: f32, _sh: f32) -> Option<BagOwn
         .accessory
         .as_ref()
         .map(|s| crate::ui::ItemIconSnap::from_stack(atlas, s));
+    // `.plr` 主背包 58 槽：0..9 热栏、10..49 口袋（`bag[0..40]`）、50..53 钱币、54..57 弹药
+    // （`bag[40..48]` 尾部，原版界面从主网格移出后单独画在右侧钱币/弹药列）。
+    let tail = player.inv.bag.get(40..).unwrap_or(&[]);
+    let tail_icon = |i: usize| {
+        tail.get(i)
+            .and_then(|s| s.as_ref())
+            .map(|s| crate::ui::ItemIconSnap::from_stack(atlas, s))
+    };
+    let coins = (0..4).map(tail_icon).collect();
+    let ammo = (4..8).map(tail_icon).collect();
 
     Some(BagOwned {
         bag_n,
@@ -371,6 +387,10 @@ fn playing_bag_owned(state: &TerrariaState, _sw: f32, _sh: f32) -> Option<BagOwn
         chest_items,
         armor,
         accessory,
+        coins,
+        ammo,
+        // `Player.trashItem` 尚未在 `tr-world::plr` 加载器中解析，保持空槽底。
+        trash: None,
     })
 }
 

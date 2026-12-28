@@ -37,6 +37,8 @@ pub enum SlotLook {
     /// context 22：制作配方格 `Inventory_Back4`；原版 `CraftingUI.DrawRecipesList` 把
     /// `Main.inventoryBack` 临时改为灰度 `(α, α, α, α)`（边缘淡出时 α 变小）。
     Craft { alpha: u8 },
+    /// context 6：垃圾桶格 `Inventory_Back7`（`Main.DrawTrashItemSlot`）。
+    Trash,
 }
 
 impl SlotLook {
@@ -48,6 +50,7 @@ impl SlotLook {
             SlotLook::Shop => FancyTex::InvBack6,
             SlotLook::Equip => FancyTex::InvBack13,
             SlotLook::Craft { .. } => FancyTex::InvBack4,
+            SlotLook::Trash => FancyTex::InvBack7,
         }
     }
 
@@ -213,6 +216,8 @@ mod tests {
         assert_eq!(SlotLook::Shop.face_tex(), FancyTex::InvBack6);
         assert_eq!(SlotLook::Equip.face_tex(), FancyTex::InvBack13);
         assert_eq!(SlotLook::Craft { alpha: 220 }.face_tex(), FancyTex::InvBack4);
+        assert_eq!(SlotLook::Trash.face_tex(), FancyTex::InvBack7);
+        assert_eq!(SlotLook::Trash.face_tint(), INVENTORY_BACK);
         let craft = SlotLook::Craft { alpha: 220 }.face_tint();
         assert!((craft.r - 220.0 / 255.0).abs() < 1e-5);
         assert!((craft.a - 220.0 / 255.0).abs() < 1e-5);
