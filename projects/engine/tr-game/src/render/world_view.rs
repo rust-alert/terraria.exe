@@ -173,6 +173,158 @@ fn draw_slope_block(
     );
 }
 
+/// 原版 `Main.tileSolid`：能支撑半砖/液体的实心普通块（排除平台与液体）。
+fn vanilla_tile_solid(id: BlockId) -> bool {
+    id != BlockId::AIR
+        && id.blocks_motion()
+        && !id.is_platform()
+        && id != BlockId::WATER
+        && id != BlockId::LAVA
+}
+
+/// 原版 `TileID.Sets.AllBlocksWithSmoothBordersToResolveHalfBlockIssue`。
+fn smooth_border_half_brick_tile(id: BlockId) -> bool {
+    matches!(
+        id.0,
+        321 | 157 | 208 | 159 | 190 | 80 | 251 | 202 | 229 | 56 | 38 | 39 | 152 | 118 | 151
+            | 148 | 206 | 119 | 175 | 46 | 176 | 45 | 140 | 347 | 370 | 121 | 122 | 680 | 681
+            | 682 | 685 | 686 | 346 | 687 | 688 | 689 | 690 | 691 | 692 | 160 | 226 | 54 | 156
+            | 155 | 153 | 154 | 150 | 250 | 198 | 273 | 274 | 325 | 284 | 348 | 385 | 327 | 326
+            | 345 | 328 | 329 | 357 | 369 | 268 | 261 | 262 | 255 | 267 | 260 | 265 | 258 | 266
+            | 259 | 264 | 257 | 263 | 256 | 311 | 426 | 430 | 431 | 432 | 433 | 434 | 727 | 728
+            | 729 | 730 | 731 | 732 | 272 | 145 | 146 | 350 | 127 | 472 | 473 | 477 | 478 | 479
+            | 492 | 496 | 507 | 508 | 563 | 618 | 708 | 722 | 735 | 748
+    )
+}
+
+/// 绘制格内一个 16 源像素坐标系中的子块（`view.uv` 对应 `w×h` 源像素）。
+#[allow(clippy::too_many_arguments)]
+fn draw_block_piece(
+    draw: &mut DrawList,
+    lmap: &LightMap,
+    tx: i32,
+    ty: i32,
+    view: crate::tiles::TileView,
+    sx: f32,
+    sy: f32,
+    tile_px: f32,
+    dx: f32,
+    dy: f32,
+    w: f32,
+    h: f32,
+) {
+    let pps = tile_px / 16.0;
+    draw_lit_rect(
+        draw,
+        lmap,
+        tx,
+        ty,
+        view.tex,
+        Rect::new(sx + dx * pps, sy + dy * pps, w * pps, h * pps),
+        view.uv,
+        Color::rgb(1.0, 1.0, 1.0),
+        dx / 16.0,
+        dy / 16.0,
+        (dx + w) / 16.0,
+        (dy + h) / 16.0,
+    );
+}
+
+/// 原版 `TileDrawing.DrawBasicTile` 的普通块 / 半砖与半砖邻格补边绘制。
+///
+/// 对应 `TileDrawing.cs:1528–1675`：普通斜坡走 2px 切片；半砖自身按下半格绘制，
+/// 下方无实心支撑时叠原版底沿帧 `(144,66,16,4)`；完整实心块左右邻格为半砖时，
+/// 按 2/4px 内缩绘制主体并用图集 `(90/126/144/148/156,0)` 补边。
+#[allow(clippy::too_many_arguments)]
+fn draw_block_tile(
+    draw: &mut DrawList,
+    lmap: &LightMap,
+    tile_atlas: &crate::tiles::TileAtlas,
+    world: &World,
+    tx: i32,
+    ty: i32,
+    id: BlockId,
+    view: crate::tiles::TileView,
+    sx: f32,
+    sy: f32,
+    tile_px: f32,
+) {
+    let (slope, half) = world.shape(tx, ty);
+    if slope != tr_types::SlopeKind::None && !matches!(id.0, 421 | 422) {
+        draw_slope_block(draw, lmap, tx, ty, view.tex, view.uv, sx, sy, tile_px, slope as u8);
+        return;
+    }
+    if half {
+        let below_id = world.get(tx, ty + 1);
+        let below_half = world.shape(tx, ty + 1).1;
+        let below_support = vanilla_tile_solid(below_id) && !below_half;
+        if below_support {
+            if let Some(v) = tile_atlas.block_uv_rect(world, tx, ty, 0, 0, 16, 8) {
+                draw_block_piece(draw, lmap, tx, ty, v, sx, sy, tile_px, 0.0, 8.0, 16.0, 8.0);
+            }
+        } else {
+            if let Some(v) = tile_atlas.block_uv_rect(world, tx, ty, 0, 0, 16, 4) {
+                draw_block_piece(draw, lmap, tx, ty, v, sx, sy, tile_px, 0.0, 8.0, 16.0, 4.0);
+            }
+            if let Some(v) = tile_atlas.block_sheet_rect(id, 144, 66, 16, 4) {
+                draw_block_piece(draw, lmap, tx, ty, v, sx, sy, tile_px, 0.0, 12.0, 16.0, 4.0);
+            }
+        }
+        return;
+    }
+    if vanilla_tile_solid(id) {
+        let left_half = world.shape(tx - 1, ty).1;
+        let right_half = world.shape(tx + 1, ty).1;
+        if left_half || right_half {
+            if let Some(v) = tile_atlas.block_uv_rect(world, tx, ty, 0, 8, 16, 8) {
+                draw_block_piece(draw, lmap, tx, ty, v, sx, sy, tile_px, 0.0, 8.0, 16.0, 8.0);
+            }
+            if left_half && right_half {
+                let up_id = world.get(tx, ty - 1);
+                let up_slope = world.shape(tx, ty - 1).0;
+                let up_bottom_slope = matches!(
+                    up_slope,
+                    tr_types::SlopeKind::TopRight | tr_types::SlopeKind::TopLeft
+                );
+                let cap_sx = if up_id == id && !up_bottom_slope { 90 } else { 126 };
+                if let Some(v) = tile_atlas.block_sheet_rect(id, cap_sx, 0, 16, 8) {
+                    draw_block_piece(draw, lmap, tx, ty, v, sx, sy, tile_px, 0.0, 0.0, 16.0, 8.0);
+                }
+            } else if left_half {
+                let inset = if smooth_border_half_brick_tile(id) { 2.0 } else { 4.0 };
+                let inset_u = inset as u32;
+                if let Some(v) = tile_atlas.block_uv_rect(world, tx, ty, inset_u, 0, 16 - inset_u, 16) {
+                    draw_block_piece(draw, lmap, tx, ty, v, sx, sy, tile_px, inset, 0.0, 16.0 - inset, 16.0);
+                }
+                if let Some(v) = tile_atlas.block_sheet_rect(id, 144, 0, inset_u, 8) {
+                    draw_block_piece(draw, lmap, tx, ty, v, sx, sy, tile_px, 0.0, 0.0, inset, 8.0);
+                }
+                if inset == 2.0 {
+                    if let Some(v) = tile_atlas.block_sheet_rect(id, 148, 0, 2, 2) {
+                        draw_block_piece(draw, lmap, tx, ty, v, sx, sy, tile_px, 0.0, 0.0, 2.0, 2.0);
+                    }
+                }
+            } else {
+                let inset = if smooth_border_half_brick_tile(id) { 2.0 } else { 4.0 };
+                let inset_u = inset as u32;
+                if let Some(v) = tile_atlas.block_uv_rect(world, tx, ty, 0, 0, 16 - inset_u, 16) {
+                    draw_block_piece(draw, lmap, tx, ty, v, sx, sy, tile_px, 0.0, 0.0, 16.0 - inset, 16.0);
+                }
+                let x0 = 16.0 - inset;
+                if let Some(v) = tile_atlas.block_sheet_rect(id, (144.0 + x0) as u32, 0, inset_u, 8) {
+                    draw_block_piece(draw, lmap, tx, ty, v, sx, sy, tile_px, x0, 0.0, inset, 8.0);
+                }
+                if inset == 2.0 {
+                    if let Some(v) = tile_atlas.block_sheet_rect(id, 156, 0, 2, 2) {
+                        draw_block_piece(draw, lmap, tx, ty, v, sx, sy, tile_px, 14.0, 0.0, 2.0, 2.0);
+                    }
+                }
+            }
+            return;
+        }
+    }
+    draw_block_piece(draw, lmap, tx, ty, view, sx, sy, tile_px, 0.0, 0.0, 16.0, 16.0);
+}
 fn entity_light(lmap: &LightMap, x: f32, y: f32) -> LightSample {
     lmap.sample((x / TILE).floor() as i32, (y / TILE).floor() as i32)
 }
@@ -484,55 +636,19 @@ impl TerrariaState {
                 let sy = screen_of(ty as f32 * TILE, self.camera.y);
 
                 if let Some(view) = self.render.tile_atlas.block_framed(world, tx, ty) {
-                    let (slope, half) = world.shape(tx, ty);
-                    if slope != tr_types::SlopeKind::None && !matches!(id.0, 421 | 422) {
-                        // 原版 `TileDrawing.DrawTile`（TileDrawing.cs:1571–1604）：
-                        // 普通斜坡不是整格矩形，而是 8 条 2px 竖切片 + 一条 16×2 底/顶边。
-                        draw_slope_block(
-                            draw,
-                            &lmap,
-                            tx,
-                            ty,
-                            view.tex,
-                            view.uv,
-                            sx,
-                            sy,
-                            tile_px,
-                            slope as u8,
-                        );
-                    } else if half {
-                        // 原版半砖：取帧上半 8px 画在格子下半 8px，光照覆盖目标下半格。
-                        let quv = Rect::new(view.uv.x, view.uv.y, view.uv.w, view.uv.h * 0.5);
-                        draw_lit_rect(
-                            draw,
-                            &lmap,
-                            tx,
-                            ty,
-                            view.tex,
-                            Rect::new(sx, sy + tile_px * 0.5, tile_px, tile_px * 0.5),
-                            quv,
-                            Color::rgb(1.0, 1.0, 1.0),
-                            0.0,
-                            0.5,
-                            1.0,
-                            1.0,
-                        );
-                    } else {
-                        draw_lit_rect(
-                            draw,
-                            &lmap,
-                            tx,
-                            ty,
-                            view.tex,
-                            Rect::new(sx, sy, tile_px, tile_px),
-                            view.uv,
-                            Color::rgb(1.0, 1.0, 1.0),
-                            0.0,
-                            0.0,
-                            1.0,
-                            1.0,
-                        );
-                    }
+                    draw_block_tile(
+                        draw,
+                        &lmap,
+                        &self.render.tile_atlas,
+                        world,
+                        tx,
+                        ty,
+                        id,
+                        view,
+                        sx,
+                        sy,
+                        tile_px,
+                    );
                 }
 
                 if let Some(view) =
@@ -770,52 +886,19 @@ impl TerrariaState {
                 let sx = screen_of(tx as f32 * TILE, cam_x);
                 let sy = screen_of(ty as f32 * TILE, cam_y);
                 if let Some(view) = self.render.tile_atlas.block_framed(world, tx, ty) {
-                    let (slope, half) = world.shape(tx, ty);
-                    if slope != tr_types::SlopeKind::None && !matches!(id.0, 421 | 422) {
-                        draw_slope_block(
-                            draw,
-                            &lmap,
-                            tx,
-                            ty,
-                            view.tex,
-                            view.uv,
-                            sx,
-                            sy,
-                            tile_px,
-                            slope as u8,
-                        );
-                    } else if half {
-                        let quv = Rect::new(view.uv.x, view.uv.y, view.uv.w, view.uv.h * 0.5);
-                        draw_lit_rect(
-                            draw,
-                            &lmap,
-                            tx,
-                            ty,
-                            view.tex,
-                            Rect::new(sx, sy + tile_px * 0.5, tile_px, tile_px * 0.5),
-                            quv,
-                            Color::rgb(1.0, 1.0, 1.0),
-                            0.0,
-                            0.5,
-                            1.0,
-                            1.0,
-                        );
-                    } else {
-                        draw_lit_rect(
-                            draw,
-                            &lmap,
-                            tx,
-                            ty,
-                            view.tex,
-                            Rect::new(sx, sy, tile_px, tile_px),
-                            view.uv,
-                            Color::rgb(1.0, 1.0, 1.0),
-                            0.0,
-                            0.0,
-                            1.0,
-                            1.0,
-                        );
-                    }
+                    draw_block_tile(
+                        draw,
+                        &lmap,
+                        &self.render.tile_atlas,
+                        world,
+                        tx,
+                        ty,
+                        id,
+                        view,
+                        sx,
+                        sy,
+                        tile_px,
+                    );
                 }
             }
         }

@@ -309,6 +309,65 @@ impl TileAtlas {
         Some(TileView { tex: meta.tex, uv })
     }
 
+    /// 当前格帧内的子矩形（源像素偏移与尺寸，按图集实际宽高换算 UV）。
+    pub fn block_uv_rect(
+        &self,
+        world: &tr_world::World,
+        tx: i32,
+        ty: i32,
+        dx: u32,
+        dy: u32,
+        w: u32,
+        h: u32,
+    ) -> Option<TileView> {
+        let id = world.get(tx, ty);
+        if id == BlockId::AIR {
+            return None;
+        }
+        let meta = self.sheets.get(&block_file_key(id))?;
+        let (fx, fy) = world.frame(tx, ty)?;
+        if fx < 0 || fy < 0 {
+            return None;
+        }
+        let x = fx as u32 + dx;
+        let y = fy as u32 + dy;
+        if w == 0 || h == 0 || x + w > meta.w || y + h > meta.h {
+            return None;
+        }
+        Some(TileView {
+            tex: meta.tex,
+            uv: Rect::new(
+                x as f32 / meta.w as f32,
+                y as f32 / meta.h as f32,
+                w as f32 / meta.w as f32,
+                h as f32 / meta.h as f32,
+            ),
+        })
+    }
+
+    /// 方块图集上的绝对源矩形（用于半砖邻格补边等固定图集片）。
+    pub fn block_sheet_rect(
+        &self,
+        id: BlockId,
+        sx: u32,
+        sy: u32,
+        w: u32,
+        h: u32,
+    ) -> Option<TileView> {
+        let meta = self.sheets.get(&block_file_key(id))?;
+        if w == 0 || h == 0 || sx + w > meta.w || sy + h > meta.h {
+            return None;
+        }
+        Some(TileView {
+            tex: meta.tex,
+            uv: Rect::new(
+                sx as f32 / meta.w as f32,
+                sy as f32 / meta.h as f32,
+                w as f32 / meta.w as f32,
+                h as f32 / meta.h as f32,
+            ),
+        })
+    }
     pub fn wall(&self, id: WallId) -> Option<TileView> {
         let meta = self.wall_sheets.get(&id.0)?;
         Some(TileView {
