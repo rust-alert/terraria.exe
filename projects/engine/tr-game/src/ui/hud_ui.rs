@@ -308,6 +308,7 @@ impl PlayingHudUi {
                     hotbar_sel: 0,
                     craft_items: &[],
                     craft_focus: 0,
+                    craft_ingredients: &[],
                     bag_items: &[],
                     chest_items: &[],
                     armor: &[],

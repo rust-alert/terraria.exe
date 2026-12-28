@@ -86,7 +86,8 @@ fn terraria_update(world: &mut World) {
                 hotbar_items: &hotbar_items,
                 hotbar_sel,
                 craft_items: &b.craft_items,
-            craft_focus: b.craft_focus,
+                craft_focus: b.craft_focus,
+                craft_ingredients: &b.craft_ingredients,
                 bag_items: &b.bag_items,
                 chest_items: &b.chest_items,
                 armor: &b.armor,
@@ -292,6 +293,8 @@ struct BagOwned {
     /// 可见配方产物的图标（原版 `availableRecipe` 顺序）。
     craft_items: Vec<Option<crate::ui::ItemIconSnap>>,
     craft_focus: usize,
+    /// 居中配方（focus）的材料图标，对应原版 `CraftingUI.DrawRecipesList` 的材料行。
+    craft_ingredients: Vec<Option<crate::ui::ItemIconSnap>>,
     bag_items: Vec<Option<crate::ui::ItemIconSnap>>,
     chest_items: Vec<Option<crate::ui::ItemIconSnap>>,
     armor: Vec<Option<crate::ui::ItemIconSnap>>,
@@ -341,6 +344,17 @@ fn playing_bag_owned(state: &TerrariaState, _sw: f32, _sh: f32) -> Option<BagOwn
             })
         })
         .collect();
+    let craft_ingredients: Vec<_> = vis
+        .get(craft_focus)
+        .and_then(|&ri| crate::craft::recipes().get(ri))
+        .map(|recipe| {
+            recipe
+                .inputs
+                .iter()
+                .map(|(id, count)| Some(crate::ui::ItemIconSnap::from_entry(atlas, *id, *count)))
+                .collect()
+        })
+        .unwrap_or_default();
 
     let bag_items: Vec<_> = player
         .inv
@@ -384,6 +398,7 @@ fn playing_bag_owned(state: &TerrariaState, _sw: f32, _sh: f32) -> Option<BagOwn
         chest_filled,
         craft_items,
         craft_focus,
+        craft_ingredients,
         bag_items,
         chest_items,
         armor,

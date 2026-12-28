@@ -25,6 +25,14 @@ pub const BAG_SLOT_CAP: usize = 50;
 pub const CHEST_SLOT_CAP: usize = 40;
 /// 原版 `Recipe.maxRecipes` 足够大，可见行数受 `middleY` 限制；1080 高约 13 行，留 21 槽上限。
 pub const CRAFT_ROW_CAP: usize = 21;
+/// 原版 `Recipe.maxRequirements`。
+const CRAFT_INGREDIENT_CAP: usize = 15;
+/// 原版 `CraftingUI.DrawRecipesList` 材料行：`(80 + j * 40, 380 + adjY)`，`inventoryScale=0.6`。
+const CRAFT_INGREDIENT_X: f32 = 80.0;
+const CRAFT_INGREDIENT_Y: f32 = 380.0;
+const CRAFT_INGREDIENT_STEP_X: f32 = 40.0;
+const CRAFT_INGREDIENT_SCALE: f32 = 0.6;
+const CRAFT_INGREDIENT_ALPHA: u8 = 220;
 /// 原版装备页三列（主装备 / 社交时装 / 染料）× 8 行（3 护甲 + 5 饰品；默认无 DemonHeart/Master 解锁）。
 const EQUIP_COLS: usize = 3;
 const EQUIP_ROWS: usize = 8;
@@ -79,6 +87,8 @@ pub struct BagPanelSnap<'a> {
     pub craft_items: &'a [Option<ItemIconSnap>],
     /// 原版 `Main.focusRecipe`（居中显示的配方下标）。
     pub craft_focus: usize,
+    /// 居中配方的材料槽（原版 `CraftingUI.DrawRecipesList` 材料行）。
+    pub craft_ingredients: &'a [Option<ItemIconSnap>],
     pub bag_items: &'a [Option<ItemIconSnap>],
     pub chest_items: &'a [Option<ItemIconSnap>],
     /// 护甲三槽（头 / 胸 / 腿），对应原版 `Player.armor[0..2]`。
@@ -101,6 +111,7 @@ pub struct BagPanel {
     coins_title: WidgetId,
     ammo_title: WidgetId,
     craft_slots: [InvSlotChrome; CRAFT_ROW_CAP],
+    craft_ingredients: [InvSlotChrome; CRAFT_INGREDIENT_CAP],
     bag_slots: [InvSlotChrome; BAG_SLOT_CAP],
     chest_slots: [InvSlotChrome; CHEST_SLOT_CAP],
     equip_slots: [InvSlotChrome; EQUIP_SLOTS],
@@ -130,6 +141,9 @@ impl BagPanel {
 
         for i in 0..CRAFT_ROW_CAP {
             root = root.child(InvSlotChrome::build(format!("craft-slot-{i}")));
+        }
+        for i in 0..CRAFT_INGREDIENT_CAP {
+            root = root.child(InvSlotChrome::build(format!("craft-ingredient-{i}")));
         }
         for i in 0..BAG_SLOT_CAP {
             root = root.child(InvSlotChrome::build(format!("bag-slot-{i}")));
@@ -171,6 +185,12 @@ impl BagPanel {
                 .child_by_key(root, &format!("craft-slot-{i}"))
                 .expect("craft slot");
             InvSlotChrome::bind(tree, id).expect("bind craft slot")
+        });
+        let craft_ingredients = std::array::from_fn(|i| {
+            let id = tree
+                .child_by_key(root, &format!("craft-ingredient-{i}"))
+                .expect("craft ingredient");
+            InvSlotChrome::bind(tree, id).expect("bind craft ingredient")
         });
         let bag_slots = std::array::from_fn(|i| {
             let id = tree
@@ -216,6 +236,7 @@ impl BagPanel {
             coins_title: tree.child_by_key(root, "coins-title")?,
             ammo_title: tree.child_by_key(root, "ammo-title")?,
             craft_slots,
+            craft_ingredients,
             bag_slots,
             chest_slots,
             equip_slots,
@@ -471,6 +492,36 @@ impl BagPanel {
             set_text(tree, self.craft_title, "制作");
         } else {
             set_visible(tree, self.craft_title, false);
+        }
+        // 原版 `CraftingUI.DrawRecipesList` 材料行：居中配方的 requiredItem 从
+        // `(80 + j*40, 380 + adjY)` 起以 `inventoryScale=0.6`、context 22 绘制。
+        for j in 0..CRAFT_INGREDIENT_CAP {
+            let item = snap.craft_ingredients.get(j).and_then(|s| s.as_ref());
+            if item.is_some() && craft_n > 0 {
+                self.craft_ingredients[j].sync(
+                    tree,
+                    CRAFT_INGREDIENT_X + j as f32 * CRAFT_INGREDIENT_STEP_X,
+                    CRAFT_INGREDIENT_Y + adj_y,
+                    CRAFT_INGREDIENT_SCALE,
+                    k,
+                    true,
+                    item,
+                    SlotLook::Craft { alpha: CRAFT_INGREDIENT_ALPHA },
+                    None,
+                );
+            } else {
+                self.craft_ingredients[j].sync(
+                    tree,
+                    0.0,
+                    0.0,
+                    CRAFT_INGREDIENT_SCALE,
+                    k,
+                    false,
+                    None,
+                    SlotLook::Craft { alpha: CRAFT_INGREDIENT_ALPHA },
+                    None,
+                );
+            }
         }
         for i in 0..CRAFT_ROW_CAP {
             let laid = if i < craft_n {
