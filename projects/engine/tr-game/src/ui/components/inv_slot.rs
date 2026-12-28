@@ -32,8 +32,9 @@ pub enum SlotLook {
     Chest,
     /// context 15：商店货架格 `Inventory_Back6`。
     Shop,
-    /// context 8–12：护甲/饰品格 `Inventory_Back13`，底色乘 loadout 0 颜色。
-    Equip,
+    /// 原版 `ItemSlot.Draw` 空装备格占位图标 `TextureAssets.Extra[54]`（3×7 帧）。
+    /// `hint` 为 `(col, row)`；`None` 表示该槽位原版不画占位图标。
+    Equip { hint: Option<(u8, u8)> },
     /// context 22：制作配方格 `Inventory_Back4`；原版 `CraftingUI.DrawRecipesList` 把
     /// `Main.inventoryBack` 临时改为灰度 `(α, α, α, α)`（边缘淡出时 α 变小）。
     Craft { alpha: u8 },
@@ -48,7 +49,7 @@ impl SlotLook {
             SlotLook::Inventory { hotbar_row: false, .. } => FancyTex::InvBack,
             SlotLook::Chest => FancyTex::InvBack5,
             SlotLook::Shop => FancyTex::InvBack6,
-            SlotLook::Equip => FancyTex::InvBack13,
+            SlotLook::Equip { .. } => FancyTex::InvBack13,
             SlotLook::Craft { .. } => FancyTex::InvBack4,
             SlotLook::Trash => FancyTex::InvBack7,
         }
@@ -56,7 +57,7 @@ impl SlotLook {
 
     fn face_tint(self) -> Color {
         match self {
-            SlotLook::Equip => {
+            SlotLook::Equip { .. } => {
                 // ItemSlot.GetColorByLoadout(0, ctx) = LoadoutSlotColors[0, 0] * Main.inventoryBack
                 let m = 220.0 / 255.0;
                 Color::rgba(
@@ -86,6 +87,7 @@ pub struct SlotDigit {
 pub struct InvSlotChrome {
     root: WidgetId,
     face: WidgetId,
+    hint: WidgetId,
     icon: WidgetId,
     count: WidgetId,
     digit: WidgetId,
@@ -102,6 +104,17 @@ impl InvSlotChrome {
                 ..Style::default()
             })
             .layout(LayoutSpec::absolute_bounds(0.0, 0.0, SLOT_TEX, SLOT_TEX))
+            // 空装备格占位图标先于物品图标绘制（ItemSlot.Draw 里占位先画、实际物品后盖）。
+            .child(
+                image_widget()
+                    .key("hint")
+                    .image(UiImage::new(asset_fancy(FancyTex::InvHint)))
+                    .style(Style {
+                        background: None,
+                        ..Style::default()
+                    })
+                    .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 32.0, 32.0)),
+            )
             .child(build_icon_leaf("icon"))
             .child(build_count_leaf("count"))
             .child(
@@ -118,13 +131,14 @@ impl InvSlotChrome {
     }
 
     pub fn bind(tree: &WidgetTree, root: WidgetId) -> Option<Self> {
-        let ids = tree.children_by_keys(root, &["icon", "count", "digit"])?;
+        let ids = tree.children_by_keys(root, &["hint", "icon", "count", "digit"])?;
         Some(Self {
             root,
             face: root,
-            icon: ids[0],
-            count: ids[1],
-            digit: ids[2],
+            hint: ids[0],
+            icon: ids[1],
+            count: ids[2],
+            digit: ids[3],
         })
     }
 
@@ -172,6 +186,47 @@ impl InvSlotChrome {
         place_item_icon(tree, self.icon, item, 0.0, 0.0, s_px);
         place_item_count(tree, self.count, item, 0.0, 0.0, s_px);
 
+        // 原版空槽占位图标：`TextureAssets.Extra[54]` 3×7 帧之一，α = 0.35，
+        // 槽内居中、尺寸为 (34-2)×(34-2) 乘 inventoryScale。
+        let hint_frame = match (look, item) {
+            (SlotLook::Equip { hint: Some(frame) }, None) => Some(frame),
+            _ => None,
+        };
+        match hint_frame {
+            Some((col, row)) => {
+                let col = col.min(2) as f32;
+                let row = row.min(6) as f32;
+                let size = (34.0 - 2.0) * s_px;
+                let off = (SLOT_TEX * 0.5 - 16.0) * s_px;
+                set_visible(tree, self.hint, true);
+                if let Some(n) = tree.node_mut(self.hint) {
+                    n.layout.kind = Layout::Absolute;
+                    n.layout.offset_x = off;
+                    n.layout.offset_y = off;
+                    n.layout.width = Size::Px(size);
+                    n.layout.height = Size::Px(size);
+                }
+                set_image(
+                    tree,
+                    self.hint,
+                    Some(
+                        UiImage::new(asset_fancy(FancyTex::InvHint))
+                            .with_uv(spark_types::Rect::new(
+                                col / 3.0,
+                                row / 7.0,
+                                1.0 / 3.0,
+                                1.0 / 7.0,
+                            ))
+                            .with_tint(Color::rgba(1.0, 1.0, 1.0, 0.35))
+                            .with_preferred_size(Vec2::new(size, size)),
+                    ),
+                );
+            }
+            None => {
+                set_visible(tree, self.hint, false);
+            }
+        }
+
         // 槽号：原版 context 0 slot < 10：position + (6, 4 + (选中 ? -2 : 0)) * scale，
         // 选中时字放大 1.4 倍、色为白色 α200，否则 inventoryBack。
         match digit {
@@ -214,7 +269,7 @@ mod tests {
         );
         assert_eq!(SlotLook::Chest.face_tex(), FancyTex::InvBack5);
         assert_eq!(SlotLook::Shop.face_tex(), FancyTex::InvBack6);
-        assert_eq!(SlotLook::Equip.face_tex(), FancyTex::InvBack13);
+        assert_eq!(SlotLook::Equip { hint: None }.face_tex(), FancyTex::InvBack13);
         assert_eq!(SlotLook::Craft { alpha: 220 }.face_tex(), FancyTex::InvBack4);
         assert_eq!(SlotLook::Trash.face_tex(), FancyTex::InvBack7);
         assert_eq!(SlotLook::Trash.face_tint(), INVENTORY_BACK);
@@ -226,7 +281,7 @@ mod tests {
             INVENTORY_BACK
         );
         // 装备格底色 = LoadoutSlotColors[0,0] × inventoryBack。
-        let eq = SlotLook::Equip.face_tint();
+        let eq = SlotLook::Equip { hint: None }.face_tint();
         assert!((eq.r - (50.0 / 255.0 * 220.0 / 255.0)).abs() < 1e-5);
         assert!((eq.g - (106.0 / 255.0 * 220.0 / 255.0)).abs() < 1e-5);
         assert!((eq.b - (64.0 / 255.0 * 220.0 / 255.0)).abs() < 1e-5);

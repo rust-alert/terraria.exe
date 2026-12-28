@@ -363,6 +363,25 @@ impl BagPanel {
                 } else {
                     None
                 };
+                // 空槽占位轮廓（ItemSlot.Draw `Extra[54]` 3×7 帧）：
+                // 主装备 col0 = context 8（护甲 0/6/12）+ context 10（饰品 11），
+                // 社交 col1 = context 9（护甲 3/9/15）+ context 11（饰品 2），
+                // 染料 col2 = context 12（染料 1）。
+                let hint = match col {
+                    0 => match row {
+                        0 => (0, 0),
+                        1 => (0, 2),
+                        2 => (0, 4),
+                        _ => (2, 3), // num15 = 11
+                    },
+                    1 => match row {
+                        0 => (0, 1), // num15 = 3
+                        1 => (0, 3), // num15 = 9
+                        2 => (0, 5), // num15 = 15
+                        _ => (2, 0), // num15 = 2
+                    },
+                    _ => (1, 0), // num15 = 1
+                };
                 self.equip_slots[col * EQUIP_ROWS + row].sync(
                     tree,
                     x,
@@ -371,7 +390,7 @@ impl BagPanel {
                     k,
                     true,
                     item,
-                    SlotLook::Equip,
+                    SlotLook::Equip { hint: Some(hint) },
                     None,
                 );
             }
