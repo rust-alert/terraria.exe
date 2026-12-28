@@ -5,6 +5,8 @@ use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
 
 use tr_types::{ArmorSlot, ItemId};
 
+use crate::text::{self, GameLang};
+
 /// 快捷栏固定格数。
 pub const HOTBAR_LEN: usize = 10;
 /// 无背包道具时的口袋底数。
@@ -33,6 +35,8 @@ pub struct Inventory {
     /// 饰品槽（当前单格）。
     pub accessory: Option<ItemStack>,
     pub bag: Vec<Option<ItemStack>>,
+    /// 当前界面语言，用于装备提示等用户可见文案。
+    pub lang: GameLang,
 }
 
 impl Default for Inventory {
@@ -43,6 +47,7 @@ impl Default for Inventory {
             armor: std::array::from_fn(|_| None),
             accessory: None,
             bag: Vec::new(),
+            lang: GameLang::default(),
         };
         inv.sync_bag_len();
         inv
@@ -409,10 +414,15 @@ impl Inventory {
         self.sync_bag_len();
     }
 
+    pub fn set_language(&mut self, lang: GameLang) {
+        self.lang = lang;
+    }
+
     /// 按原版 `headSlot` / `bodySlot` / `legSlot` 把护甲穿到对应槽；同部位旧件回背包。
     pub fn equip_armor(&mut self, id: ItemId) -> Option<String> {
+        let lang = self.lang;
         let Some(slot) = id.armor_slot() else {
-            return Some("不是护甲".into());
+            return Some(text::text(lang, "not_armor").into());
         };
         let idx = slot.index();
         let carried = self
@@ -424,14 +434,14 @@ impl Inventory {
             .map(|s| s.count)
             .sum::<u32>();
         if carried == 0 {
-            return Some(format!("没有{}", id.label()));
+            return Some(text::fmt(lang, "missing_item", &[&text::item_name(lang, id)]));
         }
         // 仅从快捷栏/背包扣除新护甲，不从装备槽里“左手倒右手”。
         let mut need = 1u32;
         need = Self::take_from_slots(&mut self.bag, id, need);
         need = Self::take_from_slots(&mut self.hotbar, id, need);
         if need > 0 {
-            return Some(format!("没有{}", id.label()));
+            return Some(text::fmt(lang, "missing_item", &[&text::item_name(lang, id)]));
         }
         if let Some(old) = self.armor[idx].take() {
             let left = self.add(old.id, old.count);
@@ -439,11 +449,11 @@ impl Inventory {
                 // 装不下旧甲则复原。
                 let _ = self.add(id, 1);
                 self.armor[idx] = Some(old);
-                return Some("背包已满，无法替换护甲".into());
+                return Some(text::text(lang, "equip_armor_full").into());
             }
         }
         self.armor[idx] = Some(ItemStack::new(id, 1));
-        Some(format!("已装备 {}", id.label()))
+        Some(text::fmt(lang, "equipped", &[&text::item_name(lang, id)]))
     }
 
     /// 当前身上是否有任意护甲件。
@@ -467,24 +477,25 @@ impl Inventory {
 
     /// 装备饰品到饰品槽。
     pub fn equip_accessory(&mut self, id: ItemId) -> Option<String> {
+        let lang = self.lang;
         if !id.is_accessory() {
-            return Some("不是饰品".into());
+            return Some(text::text(lang, "not_accessory").into());
         }
         if self.get(id) == 0 {
-            return Some(format!("没有{}", id.label()));
+            return Some(text::fmt(lang, "missing_item", &[&text::item_name(lang, id)]));
         }
         if let Some(old) = self.accessory.take() {
             let left = self.add(old.id, old.count);
             if left > 0 {
                 self.accessory = Some(old);
-                return Some("背包已满，无法替换饰品".into());
+                return Some(text::text(lang, "equip_accessory_full").into());
             }
         }
         if !self.try_take(id, 1) {
-            return Some(format!("没有{}", id.label()));
+            return Some(text::fmt(lang, "missing_item", &[&text::item_name(lang, id)]));
         }
         self.accessory = Some(ItemStack::new(id, 1));
-        Some(format!("已装备 {}", id.label()))
+        Some(text::fmt(lang, "equipped", &[&text::item_name(lang, id)]))
     }
 
     pub fn has_cloud_jump(&self) -> bool {

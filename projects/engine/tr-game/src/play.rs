@@ -11,12 +11,14 @@ use crate::enemy::{tick_natural_spawns, update_enemies};
 use crate::player::Player;
 use crate::save::{SessionExtra, load_session, save_session};
 use crate::sfx;
+use crate::text::{self, GameLang, fmt};
 use tr_world::{TILE, World, view_extent, world_of_screen, wrap_delta_x};
 
 use crate::resources::{Screen, TerrariaState};
 
 impl TerrariaState {
     pub(crate) fn update_playing(&mut self, frame: &FrameCtx<'_>) {
+        let lang = GameLang::from_tag(&self.content_assets.locale.language);
         if self.ui.demo {
             self.tick_demo(frame.dt);
         }
@@ -114,8 +116,8 @@ impl TerrariaState {
                     survived_night: self.play.survived_night,
                 };
                 match save_session(world, player, &self.play.enemies, extra) {
-                    Ok(p) => self.set_toast(format!("已写入开发会话快照 {}", p.display())),
-                    Err(e) => self.set_toast(format!("会话快照失败：{e}")),
+                    Ok(p) => self.set_toast(fmt(lang, "snapshot_saved", &[&p.display().to_string()])),
+                    Err(e) => self.set_toast(fmt(lang, "snapshot_failed", &[&e.to_string()])),
                 }
             }
         }
@@ -129,9 +131,9 @@ impl TerrariaState {
                     Ok(()) => {
                         self.play.day_t = extra.day_t;
                         self.play.survived_night = extra.survived_night;
-                        self.set_toast("已读取开发会话快照");
+                        self.set_toast(text::text(lang, "snapshot_loaded"));
                     }
-                    Err(e) => self.set_toast(format!("读取会话快照失败：{e}")),
+                    Err(e) => self.set_toast(fmt(lang, "snapshot_load_failed", &[&e.to_string()])),
                 }
             }
         }
@@ -165,6 +167,7 @@ impl TerrariaState {
                 return;
             };
 
+            player.set_language(lang);
             player.update(world, frame.input, frame.dt);
             if player.just_landed {
                 let impact = 0.4 + (player.vx.abs() * 0.002).min(0.45);
@@ -194,7 +197,7 @@ impl TerrariaState {
             let night = night_factor(self.play.day_t);
             if night > 0.55 && !self.play.night_warned {
                 self.play.night_warned = true;
-                toast = Some("夜幕降临……点亮火把，靠近床按 E 可过夜。".into());
+                toast = Some(text::text(lang, "night_hint").into());
             }
             if night < 0.2 {
                 self.play.night_warned = false;
@@ -252,13 +255,13 @@ impl TerrariaState {
                 let (sx, sy) = player.home_spawn.unwrap_or_else(|| world.spawn_pos());
                 player.respawn_at(sx, sy);
                 toast = Some(if player.home_spawn.is_some() {
-                    "你在床边醒来……".into()
+                    text::text(lang, "wake_bed").into()
                 } else {
-                    "你在出生点醒来……".into()
+                    text::text(lang, "wake_spawn").into()
                 });
             }
             if let Some(msg) = player.pickup_nearby(world) {
-                if msg.contains("铜币") {
+                if msg.contains(&text::item_name(lang, tr_types::ItemId::COPPER_COIN)) {
                     sfx::coins(&self.audio.sfx, &self.audio.audio);
                 } else {
                     sfx::pickup(&self.audio.sfx, &self.audio.audio);
@@ -300,15 +303,15 @@ impl TerrariaState {
                         }
                         sfx::chat(&self.audio.sfx, &self.audio.audio);
                         toast = Some(if self.play.shop_open {
-                            "商人商店 · 点击购买 · Esc 关闭".into()
+                            text::text(lang, "shop_open").into()
                         } else {
-                            "已关闭商店".into()
+                            text::text(lang, "shop_close").into()
                         });
                     } else {
-                        let line = self.play.town_npcs[i].talk_next();
-                        let name = kind.label();
+                        let line = self.play.town_npcs[i].talk_next_lang(lang);
+                        let name = kind.label_lang(lang);
                         sfx::chat(&self.audio.sfx, &self.audio.audio);
-                        toast = Some(format!("{name}：{line}"));
+                        toast = Some(fmt(lang, "npc_line", &[name, line]));
                     }
                 } else if let Some(pos) = chest_here {
                     if self.play.chest_open == Some(pos) {
@@ -319,30 +322,30 @@ impl TerrariaState {
                         self.play.craft_open = false;
                         self.play.bag_open = true;
                         self.play.shop_open = false;
-                        toast = Some("木箱 · 拖放物品，Shift 快移".into());
+                        toast = Some(text::text(lang, "chest_hint").into());
                     }
                 } else if let Some((sx, sy)) = sign_here {
                     let text = world
                         .sign_text(sx, sy)
                         .filter(|t| !t.trim().is_empty())
-                        .unwrap_or("（空白告示牌）");
+                        .unwrap_or(text::text(lang, "sign_empty"));
                     sfx::chat(&self.audio.sfx, &self.audio.audio);
-                    toast = Some(format!("告示牌：{text}"));
+                    toast = Some(fmt(lang, "sign_text", &[text]));
                 } else if let Some((dx, dy)) = world.near_door(px, py, pw, ph) {
                     match world.toggle_door_at(dx, dy) {
                         Some(true) => {
                             sfx::chat(&self.audio.sfx, &self.audio.audio);
-                            toast = Some("门已打开".into());
+                            toast = Some(text::text(lang, "door_open").into());
                         }
                         Some(false) => {
                             sfx::chat(&self.audio.sfx, &self.audio.audio);
-                            toast = Some("门已关上".into());
+                            toast = Some(text::text(lang, "door_close").into());
                         }
                         None => {}
                     }
                 } else if bed_here.is_some() {
                     let night = night_factor(self.play.day_t);
-                    let (msg, slept) = try_rest(night, true, &mut self.play.day_t, player, world);
+                    let (msg, slept) = try_rest(lang, night, true, &mut self.play.day_t, player, world);
                     if slept {
                         self.play.survived_night = true;
                     }
@@ -353,12 +356,12 @@ impl TerrariaState {
                         self.play.bag_open = false;
                         self.play.chest_open = None;
                         self.play.shop_open = false;
-                        toast = Some("制作台已打开".into());
+                        toast = Some(text::text(lang, "craft_open").into());
                     } else {
-                        toast = Some("已关闭制作".into());
+                        toast = Some(text::text(lang, "craft_close").into());
                     }
                 } else {
-                    toast = Some("附近没有可交互的设施".into());
+                    toast = Some(text::text(lang, "no_facility").into());
                 }
             }
 
@@ -384,12 +387,12 @@ impl TerrariaState {
             if frame.input.key_pressed(Key::Q) {
                 if player.grapple.is_some() {
                     player.grapple = None;
-                    toast = Some("收回钩爪".into());
+                    toast = Some(text::text(lang, "grapple_retract").into());
                 } else if player.selected_item().is_grapple() && player.can_swing() {
                     let aim_x = world_of_screen(mx, self.camera.x);
                     let aim_y = world_of_screen(my, self.camera.y);
                     if let Some(msg) = crate::grapple::try_use(player, aim_x, aim_y) {
-                        if msg.contains("抛出") {
+                        if msg.contains(text::prefix(lang, "grapple_throw")) {
                             sfx::place(&self.audio.sfx, &self.audio.audio);
                         }
                         toast = Some(msg);
@@ -426,12 +429,12 @@ impl TerrariaState {
                         pressed,
                         held,
                     ) {
-                        apply_primary(&self.audio.sfx, &self.audio.audio, &mut self.play.dust_fx, &mut toast, out);
+                        apply_primary(lang, &self.audio.sfx, &self.audio.audio, &mut self.play.dust_fx, &mut toast, out);
                     }
                 }
                 if frame.input.mouse_pressed(MouseBtn::Right) {
                     if let Some(msg) = crate::use_item::secondary_use(player, world, tx, ty) {
-                        if msg.ends_with("墙") {
+                        if msg.ends_with(text::suffix(lang, "wall_bg")) {
                             sfx::place(&self.audio.sfx, &self.audio.audio);
                         }
                         toast = Some(msg);
@@ -471,6 +474,7 @@ impl TerrariaState {
 }
 
 fn try_rest(
+    lang: GameLang,
     night: f32,
     near_bed: bool,
     day_t: &mut f32,
@@ -478,7 +482,7 @@ fn try_rest(
     world: &World,
 ) -> (String, bool) {
     if night <= 0.35 {
-        return ("白日无法入睡，入夜再按 E 休息。".into(), false);
+        return (text::text(lang, "sleep_day").into(), false);
     }
  *day_t = 45.0;
     player.refill_vitals();
@@ -490,9 +494,9 @@ fn try_rest(
             let hy = by as f32 * TILE - crate::player::HIT_H;
             player.home_spawn = Some((hx, hy));
         }
-        ("在床上睡过一夜……家园已确认。".into(), true)
+        (text::text(lang, "sleep_home").into(), true)
     } else {
-        ("睡过一夜……天已破晓。".into(), true)
+        (text::text(lang, "sleep_dawn").into(), true)
     }
 }
 
@@ -503,6 +507,7 @@ fn night_factor(day_t: f32) -> f32 {
 }
 
 fn apply_primary(
+    lang: GameLang,
     bank: &crate::sfx::SfxBank,
     audio: &spark_audio::AudioBus,
     dust: &mut Vec<crate::fx::DustParticle>,
@@ -512,22 +517,23 @@ fn apply_primary(
     use crate::use_item::PrimaryOutcome;
     match out {
         PrimaryOutcome::Eat(msg) => {
-            if msg.starts_with("食用") {
+            if msg.starts_with(text::prefix(lang, "eat_self")) {
                 sfx::pickup(bank, audio);
             }
- *toast = Some(msg);
+            *toast = Some(msg);
         }
         PrimaryOutcome::Teleport(msg) => {
             sfx::pickup(bank, audio);
- *toast = Some(msg);
+            *toast = Some(msg);
         }
         PrimaryOutcome::Place { msg, tx, ty } => {
-            if msg != "太远了"
-                && msg != "占着自己"
-                && !msg.starts_with("没有")
-                && !msg.starts_with("需")
-                && msg != "不可放置"
-            {
+            let failed = msg == text::text(lang, "too_far")
+                || msg == text::text(lang, "stump_self")
+                || msg == text::text(lang, "cannot_place")
+                || msg == text::text(lang, "no_block")
+                || msg.starts_with(text::prefix(lang, "missing_item"))
+                || msg.starts_with(text::prefix(lang, "sapling_ground"));
+            if !failed {
                 sfx::place(bank, audio);
                 crate::fx::burst_dust(
                     dust,
@@ -536,32 +542,33 @@ fn apply_primary(
                     0.4,
                 );
             }
- *toast = Some(format!("放置 {msg}"));
+            *toast = Some(fmt(lang, "place_result", &[&msg]));
         }
         PrimaryOutcome::Dig { msg, tx, ty } => {
-            cue_dig_fx(bank, audio, dust, tx, ty, &msg);
- *toast = Some(msg);
+            cue_dig_fx(lang, bank, audio, dust, tx, ty, &msg);
+            *toast = Some(msg);
         }
         PrimaryOutcome::Melee(msg) => {
             sfx::melee_hit(bank, audio);
- *toast = Some(msg);
+            *toast = Some(msg);
         }
         PrimaryOutcome::Ranged(msg) => {
-            if msg.contains('−') || msg.contains("远程") || msg.contains("魔力") {
-                sfx::melee_hit(bank, audio);
-            }
- *toast = Some(msg);
+            sfx::melee_hit(bank, audio);
+            *toast = Some(msg);
         }
     }
 }
 
-fn cue_dig(bank: &crate::sfx::SfxBank, audio: &spark_audio::AudioBus, msg: &str) {
-    if msg == "太远了" {
+fn cue_dig(lang: GameLang, bank: &crate::sfx::SfxBank, audio: &spark_audio::AudioBus, msg: &str) {
+    if msg == text::text(lang, "too_far") {
         return;
     }
-    if msg.contains("掉落") || msg.contains("碎了") {
+    if msg.contains(text::prefix(lang, "dropped")) || msg.contains(text::prefix(lang, "broke")) {
         sfx::dig_break(bank, audio);
-    } else if msg.contains("石") || msg.contains("矿") {
+    } else if msg.contains(text::block_name(lang, tr_types::BlockId::STONE).as_str())
+        || msg.contains(text::block_name(lang, tr_types::BlockId::IRON_ORE).as_str())
+        || msg.contains(text::block_name(lang, tr_types::BlockId::COPPER_ORE).as_str())
+    {
         sfx::dig_tink(bank, audio);
     } else {
         sfx::dig_chip(bank, audio);
@@ -569,6 +576,7 @@ fn cue_dig(bank: &crate::sfx::SfxBank, audio: &spark_audio::AudioBus, msg: &str)
 }
 
 fn cue_dig_fx(
+    lang: GameLang,
     bank: &crate::sfx::SfxBank,
     audio: &spark_audio::AudioBus,
     dust: &mut Vec<crate::fx::DustParticle>,
@@ -576,13 +584,13 @@ fn cue_dig_fx(
     ty: i32,
     msg: &str,
 ) {
-    cue_dig(bank, audio, msg);
-    if msg == "太远了" {
+    cue_dig(lang, bank, audio, msg);
+    if msg == text::text(lang, "too_far") {
         return;
     }
     let x = tx as f32 * TILE + TILE * 0.5;
     let y = ty as f32 * TILE + TILE * 0.5;
-    if msg.contains("掉落") || msg.contains("碎了") {
+    if msg.contains(text::prefix(lang, "dropped")) || msg.contains(text::prefix(lang, "broke")) {
         crate::fx::burst_chips(dust, x, y);
         crate::fx::burst_dust(dust, x, y + TILE * 0.25, 0.7);
     } else {

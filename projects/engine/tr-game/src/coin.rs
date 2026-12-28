@@ -2,6 +2,8 @@
 
 use tr_types::ItemId;
 
+use crate::text::{self, GameLang};
+
 /// 原版硬币单格堆叠上限（`Item.maxStack = 100`）。
 pub const COIN_STACK_MAX: u32 = 100;
 
@@ -16,22 +18,33 @@ pub fn coin_value(id: ItemId) -> Option<u64> {
     }
 }
 
-/// 按原版面额输出：铂金币 / 金币 / 银币 / 铜币。
+/// 按原版面额输出：铂金币 / 金币 / 银币 / 铜币（中文兼容入口）。
 pub fn format_coins(copper: u64) -> String {
+    format_coins_lang(copper, GameLang::ZhHans)
+}
+
+/// 按指定语言输出面额文本。
+pub fn format_coins_lang(copper: u64, lang: GameLang) -> String {
     if copper == 0 {
-        return "0铜币".to_string();
+        return if lang == GameLang::ZhHans {
+            format!("0{}", text::coin_unit(lang, 1))
+        } else {
+            format!("0 {}", text::coin_unit(lang, 1))
+        };
     }
     let mut rest = copper;
     let mut out = String::new();
-    for (unit, name) in [
-        (1_000_000u64, "铂金币"),
-        (10_000, "金币"),
-        (100, "银币"),
-        (1, "铜币"),
-    ] {
+    for unit in [1_000_000u64, 10_000, 100, 1] {
         let n = rest / unit;
         if n > 0 {
-            out.push_str(&format!("{n}{name}"));
+            if lang != GameLang::ZhHans && !out.is_empty() {
+                out.push(' ');
+            }
+            if lang == GameLang::ZhHans {
+                out.push_str(&format!("{n}{}", text::coin_unit(lang, unit)));
+            } else {
+                out.push_str(&format!("{n} {}", text::coin_unit(lang, unit)));
+            }
             rest %= unit;
         }
     }

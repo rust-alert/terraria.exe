@@ -37,6 +37,7 @@ mod render;
 mod session;
 mod sfx;
 mod shop;
+mod text;
 mod sprite_sheet;
 mod tiles;
 mod title_chrome;

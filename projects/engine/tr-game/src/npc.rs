@@ -32,6 +32,56 @@ impl TownKind {
         }
     }
 
+    /// 按会话语言取 NPC 名称。
+    pub fn label_lang(self, lang: crate::text::GameLang) -> &'static str {
+        use crate::text::GameLang;
+        match (self, lang) {
+            (_, GameLang::ZhHans) => self.label(),
+            (Self::Guide, GameLang::EnUs) => "Guide",
+            (Self::Merchant, GameLang::EnUs) => "Merchant",
+            (Self::DyeTrader, GameLang::EnUs) => "Dye Trader",
+            (Self::Guide, GameLang::DeDe) => "Führer",
+            (Self::Merchant, GameLang::DeDe) => "Händler",
+            (Self::DyeTrader, GameLang::DeDe) => "Färber",
+        }
+    }
+
+    /// 按会话语言取 NPC 台词。
+    pub fn lines_lang(self, lang: crate::text::GameLang) -> &'static [&'static str] {
+        use crate::text::GameLang;
+        match (self, lang) {
+            (_, GameLang::ZhHans) => self.lines(),
+            (Self::Guide, GameLang::EnUs) => &[
+                "Welcome to this world. Chop trees, build a workbench, and put up shelter first.",
+                "A workbench turns wood into walls. Place walls, then close the room and add a torch and bed.",
+                "Stand inside a room and press H to check whether it qualifies.",
+                "A second empty room will attract the Merchant.",
+            ],
+            (Self::Merchant, GameLang::EnUs) => &[
+                "I move in when there is a free room. Press E near me to open my shop.",
+                "Short on copper? Go hunt slimes.",
+                "Torches, rope and wood walls are all right here.",
+            ],
+            (Self::DyeTrader, GameLang::EnUs) => &[
+                "Dyes can tint your clothes any color you like.",
+            ],
+            (Self::Guide, GameLang::DeDe) => &[
+                "Willkommen in dieser Welt. Fälle Bäume, baue eine Werkbank und errichte zuerst ein Obdach.",
+                "Eine Werkbank macht aus Holz Wände. Platziere Wände, schließe den Raum und füge Fackel und Bett hinzu.",
+                "Stelle dich in einen Raum und drücke H, um ihn zu prüfen.",
+                "Ein zweiter leerer Raum lockt den Händler an.",
+            ],
+            (Self::Merchant, GameLang::DeDe) => &[
+                "Ich ziehe ein, sobald ein Raum frei ist. Drücke E in meiner Nähe für den Laden.",
+                "Zu wenig Kupfer? Jage Schleime.",
+                "Fackeln, Seil und Holzwände gibt es hier.",
+            ],
+            (Self::DyeTrader, GameLang::DeDe) => &[
+                "Farbstoffe färben deine Kleidung nach Wunsch.",
+            ],
+        }
+    }
+
     /// 从安装 `NPCID` 映射当前已实现的城镇种类。
     pub fn from_npc_id(id: i32) -> Option<Self> {
         match id {
@@ -145,6 +195,14 @@ impl TownNpc {
     /// 推进一句对话，返回当前台词。
     pub fn talk_next(&mut self) -> &'static str {
         let lines = self.kind.lines();
+        let line = lines[self.line_i % lines.len()];
+        self.line_i = (self.line_i + 1) % lines.len();
+        line
+    }
+
+    /// 按语言说下一句并推进台词序号。
+    pub fn talk_next_lang(&mut self, lang: crate::text::GameLang) -> &'static str {
+        let lines = self.kind.lines_lang(lang);
         let line = lines[self.line_i % lines.len()];
         self.line_i = (self.line_i + 1) % lines.len();
         line

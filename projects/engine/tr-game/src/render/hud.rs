@@ -442,11 +442,14 @@ impl TerrariaState {
                 let msg = if left && was_focused {
                     if let (Some(player), Some(world)) = (self.play.player.as_mut(), self.play.world.as_mut())
                     {
-                        let out = player.try_craft(world, i);
-                        if out.as_ref().is_some_and(|m| m.starts_with("制成")) {
-                            crate::sfx::craft_ok(&self.audio.sfx, &self.audio.audio);
+                        match player.try_craft_attempt(world, i) {
+                            crate::player::CraftAttempt::Crafted(m) => {
+                                crate::sfx::craft_ok(&self.audio.sfx, &self.audio.audio);
+                                Some(m)
+                            }
+                            crate::player::CraftAttempt::Failed(m) => Some(m),
+                            crate::player::CraftAttempt::Missing => None,
                         }
-                        out
                     } else {
                         None
                     }
@@ -458,7 +461,7 @@ impl TerrariaState {
             HudPointer::ShopRow(i) => {
                 let msg = if left {
                     if let Some(player) = self.play.player.as_mut() {
-                        match crate::shop::try_buy(&mut player.inv, i) {
+                        match crate::shop::try_buy_lang(&mut player.inv, i, player.lang) {
                             Ok(m) => {
                                 crate::sfx::coins(&self.audio.sfx, &self.audio.audio);
                                 Some(m)
@@ -481,9 +484,9 @@ impl TerrariaState {
                             if left > 0 {
                                 p.inv.armor[slot] =
                                     Some(crate::player::ItemStack::new(stack.id, left));
-                                return (true, Some("背包已满，无法卸下护甲".into()));
+                                return (true, Some(crate::text::text(p.lang, "unequip_armor_full").into()));
                             }
-                            return (true, Some("已卸下护甲".into()));
+                            return (true, Some(crate::text::text(p.lang, "unequip_armor").into()));
                         }
                     }
                 }
@@ -498,7 +501,7 @@ impl TerrariaState {
                                 p.inv.accessory =
                                     Some(crate::player::ItemStack::new(stack.id, left));
                             }
-                            return (true, Some("已卸下饰品".into()));
+                            return (true, Some(crate::text::text(p.lang, "unequip_accessory").into()));
                         }
                     }
                 }

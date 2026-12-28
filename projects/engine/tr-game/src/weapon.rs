@@ -9,6 +9,7 @@ use tr_types::{DamageHit, DamageType, ItemId, WeaponKind, WeaponStats};
 
 use crate::enemy::Enemy;
 use crate::player::Player;
+use crate::text::{self, fmt};
 use tr_world::{LightMap, TILE, World, screen_len, screen_of, wrap_delta_x};
 
 #[derive(Debug, Clone)]
@@ -75,7 +76,7 @@ pub fn try_fire(
         return None;
     }
     if player.inv.get(item) == 0 {
-        return Some(format!("没有{}", item.label()));
+        return Some(fmt(player.lang, "missing_item", &[&text::item_name(player.lang, item)]));
     }
     // 先确认武器有原版投射物，再扣除弹药与魔力，避免失败时白扣资源。
     let Some(type_id) = wpn.projectile else {
@@ -90,11 +91,11 @@ pub fn try_fire(
     }
     if let Some(ammo) = wpn.ammo {
         if player.inv.get(ammo) == 0 {
-            return Some(format!("缺少{}", ammo.label()));
+            return Some(fmt(player.lang, "missing_ammo", &[&text::item_name(player.lang, ammo)]));
         }
     }
     if wpn.mana_cost > 0.0 && !player.try_spend_mana(wpn.mana_cost) {
-        return Some(format!("魔力不足（需 {:.0}）", wpn.mana_cost));
+        return Some(fmt(player.lang, "mana_low", &[&format!("{:.0}", wpn.mana_cost)]));
     }
 
     let (px, py, pw, ph) = player.hitbox();
@@ -140,11 +141,14 @@ pub fn try_fire(
             },
         });
         player.mark_swing_for(wpn.interval);
-        return Some(format!(
-            "{}·{} −{:.0}",
-            wpn.kind.name(),
-            wpn.dtype.name(),
-            wpn.damage
+        return Some(fmt(
+            player.lang,
+            "attack_report",
+            &[
+                text::weapon_kind_name(player.lang, wpn.kind),
+                text::damage_name(player.lang, wpn.dtype),
+                &format!("{:.0}", wpn.damage),
+            ],
         ));
     }
 
@@ -184,9 +188,15 @@ pub fn try_fire(
     });
     player.mark_swing_for(wpn.interval);
     let _ = world; // 预留：日后穿墙判定按武器
-    let kind = wpn.kind.name();
-    let dtype = wpn.dtype.name();
-    Some(format!("{kind}·{dtype} −{:.0}", wpn.damage))
+    Some(fmt(
+        player.lang,
+        "attack_report",
+        &[
+            text::weapon_kind_name(player.lang, wpn.kind),
+            text::damage_name(player.lang, wpn.dtype),
+            &format!("{:.0}", wpn.damage),
+        ],
+    ))
 }
 
 fn lerp_value(min: f32, max: f32, value: f32) -> f32 {
@@ -197,6 +207,7 @@ fn lerp_value(min: f32, max: f32, value: f32) -> f32 {
 fn hit_enemy(
     damage: f32,
     dtype: DamageType,
+    lang: crate::text::GameLang,
     knockback: f32,
     vx: f32,
     e: &mut Enemy,
@@ -219,9 +230,17 @@ fn hit_enemy(
         let etx = world.wrap_tx((ecx / TILE).floor() as i32);
         let ety = (ecy / TILE).floor() as i32;
         e.drop_loot(world, dust, ecx, ecy, etx, ety, loot_rng, loot_ctx);
-        *kill_msg = Some(format!("击杀（{} −{actual:.0}）", dtype.name()));
+        *kill_msg = Some(fmt(
+            lang,
+            "enemy_killed_weapon",
+            &[text::damage_name(lang, dtype), &format!("{actual:.0}")],
+        ));
     } else {
-        *kill_msg = Some(format!("{} −{actual:.0}", dtype.name()));
+        *kill_msg = Some(fmt(
+            lang,
+            "enemy_hit",
+            &[text::damage_name(lang, dtype), &format!("{actual:.0}")],
+        ));
     }
     hit.push(idx);
 }
@@ -288,6 +307,7 @@ pub fn update_projectiles(
                     hit_enemy(
                         p.damage,
                         p.dtype,
+                        player.lang,
                         p.knockback,
                         p.vx,
                         e,
@@ -351,6 +371,7 @@ pub fn update_projectiles(
                         hit_enemy(
                             p.damage,
                             p.dtype,
+                            player.lang,
                             p.knockback,
                             p.vx,
                             e,
@@ -406,6 +427,7 @@ pub fn update_projectiles(
                         hit_enemy(
                             p.damage,
                             p.dtype,
+                            player.lang,
                             p.knockback,
                             p.vx,
                             e,

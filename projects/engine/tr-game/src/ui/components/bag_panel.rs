@@ -70,6 +70,8 @@ fn coin_ammo_row_y(i: usize) -> f32 {
 
 /// 一帧背包面板数据。
 pub struct BagPanelSnap<'a> {
+    /// 当前会话语言。
+    pub lang: crate::text::GameLang,
     pub open: bool,
     pub screen_w: f32,
     pub screen_h: f32,
@@ -270,12 +272,12 @@ impl BagPanel {
 
         // 原版 `Lang.inter[4]` 在 UI (40, 0)，以 MouseText 1.0 倍绘制（明显大于槽号字体）。
         // 这里用 ItemStack 基准字号 1.2 倍并乘 dpi，避免标题沿用未缩放的 16 物理像素。
-        place_label(tree, self.title, 40.0 * k, 0.0, true, Some("物品栏"));
+        place_label(tree, self.title, 40.0 * k, 0.0, true, Some(crate::text::text(snap.lang, "bag_title")));
         set_font_size(tree, self.title, Some(ITEMSTACK_FONT * 1.2 * k));
         set_foreground(tree, self.title, Some(Color::rgba(1.0, 1.0, 1.0, 1.0)));
         // 原版 `Lang.inter[26/27]`（"Coins"/"Ammo"）画在 (496,84)/(532,84)，字级 0.75×MouseText。
-        place_label(tree, self.coins_title, 496.0 * k, COIN_AMMO_TITLE_Y * k, true, Some("钱币"));
-        place_label(tree, self.ammo_title, 532.0 * k, COIN_AMMO_TITLE_Y * k, true, Some("弹药"));
+        place_label(tree, self.coins_title, 496.0 * k, COIN_AMMO_TITLE_Y * k, true, Some(crate::text::text(snap.lang, "bag_coins")));
+        place_label(tree, self.ammo_title, 532.0 * k, COIN_AMMO_TITLE_Y * k, true, Some(crate::text::text(snap.lang, "bag_ammo")));
         for id in [self.coins_title, self.ammo_title] {
             set_font_size(tree, id, Some(0.85 * ITEMSTACK_FONT * k));
             set_foreground(tree, id, Some(Color::rgba(1.0, 1.0, 1.0, 1.0)));
@@ -489,7 +491,7 @@ impl BagPanel {
             set_absolute_offset(tree, self.craft_title, CRAFT_X * k, (CRAFT_Y + adj_y) * k);
             set_font_size(tree, self.craft_title, Some(ITEMSTACK_FONT * 0.85 * k));
             set_foreground(tree, self.craft_title, Some(HUD_TEXT_MAIN));
-            set_text(tree, self.craft_title, "制作");
+            set_text(tree, self.craft_title, crate::text::text(snap.lang, "bag_craft"));
         } else {
             set_visible(tree, self.craft_title, false);
         }

@@ -49,6 +49,8 @@ pub struct PlayingHudSnap<'a> {
     pub screen_w: f32,
     pub screen_h: f32,
     pub dpi_scale: f32,
+    /// 当前会话语言，用于物品标签。
+    pub lang: crate::text::GameLang,
     pub toast: &'a str,
     pub toast_t: f32,
     pub hotbar_sel: usize,
@@ -279,7 +281,7 @@ impl PlayingHudUi {
             .hotbar_items
             .get(sel)
             .and_then(|s| s.as_ref())
-            .map(|s| s.id.label())
+            .map(|s| crate::text::item_name(snap.lang, s.id))
             .unwrap_or_default();
         if name.is_empty() || bag_open {
             set_visible(&mut self.runtime.tree, self.hotbar_name, false);
@@ -304,6 +306,7 @@ impl PlayingHudUi {
             None => self.bag.sync(
                 &mut self.runtime.tree,
                 &BagPanelSnap {
+                    lang: snap.lang,
                     open: false,
                     screen_w: snap.screen_w,
                     screen_h: snap.screen_h,
@@ -332,6 +335,7 @@ impl PlayingHudUi {
             None => self.shop.sync(
                 &mut self.runtime.tree,
                 &ShopPanelSnap {
+                    lang: snap.lang,
                     open: false,
                     screen_w: snap.screen_w,
                     screen_h: snap.screen_h,

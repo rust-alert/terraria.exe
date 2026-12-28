@@ -8,6 +8,7 @@ use tr_types::ItemId;
 use crate::npc::TownNpc;
 use crate::player::Player;
 use crate::resources::{Screen, TerrariaState};
+use crate::text::{self, GameLang, fmt};
 use tr_world::view_extent;
 
 impl TerrariaState {
@@ -42,19 +43,20 @@ impl TerrariaState {
     }
 
     pub(crate) fn start_game(&mut self) {
+        let lang = GameLang::from_tag(&self.content_assets.locale.language);
         let Some(character) = self.session.current_character().cloned() else {
-            self.set_toast("请先选择角色");
+            self.set_toast(text::text(lang, "choose_character"));
             return;
         };
         let Some(world_entry) = self.session.current_world().cloned() else {
-            self.set_toast("请先选择世界");
+            self.set_toast(text::text(lang, "choose_world"));
             return;
         };
         let wld_path = world_entry.path.clone();
         let loaded = match tr_world::load_world_from_wld(&wld_path) {
             Ok(v) => v,
             Err(e) => {
-                self.set_toast(format!("读取世界失败：{e}"));
+                self.set_toast(fmt(lang, "world_load_failed", &[&e.to_string()]));
                 tracing::error!(error = %e, path = %wld_path.display(), ".wld 读入失败");
                 return;
             }
@@ -74,6 +76,9 @@ impl TerrariaState {
         let enemies = Vec::new();
         self.play.spawn_acc = 0.0;
         self.play.player = Some(Player::new(sx, sy));
+        if let Some(p) = self.play.player.as_mut() {
+            p.set_language(lang);
+        }
         let mut loaded_inventory = false;
         if let Some(p) = self.play.player.as_mut() {
             let loadout = tr_world::load_plr_loadout(&character.path).ok();

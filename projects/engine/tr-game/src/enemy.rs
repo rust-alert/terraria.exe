@@ -55,6 +55,23 @@ impl EnemyKind {
         }
     }
 
+    fn label_lang(self, lang: crate::text::GameLang) -> &'static str {
+        use crate::text::GameLang;
+        match (self, lang) {
+            (_, GameLang::ZhHans) => self.label(),
+            (Self::BlueSlime, GameLang::EnUs) => "Blue Slime",
+            (Self::GreenSlime, GameLang::EnUs) => "Green Slime",
+            (Self::PurpleSlime, GameLang::EnUs) => "Purple Slime",
+            (Self::Zombie, GameLang::EnUs) => "Zombie",
+            (Self::DemonEye, GameLang::EnUs) => "Demon Eye",
+            (Self::BlueSlime, GameLang::DeDe) => "Blauer Schleim",
+            (Self::GreenSlime, GameLang::DeDe) => "Grüner Schleim",
+            (Self::PurpleSlime, GameLang::DeDe) => "Violetter Schleim",
+            (Self::Zombie, GameLang::DeDe) => "Zombie",
+            (Self::DemonEye, GameLang::DeDe) => "Dämonenauge",
+        }
+    }
+
     fn body(self) -> Color {
         match self {
             Self::BlueSlime => Color::rgb(0.35, 0.55, 0.95),
@@ -1173,10 +1190,14 @@ pub fn try_melee(
                 max_mp: player.max_mp,
             };
             e.drop_loot(world, dust, ecx, ecy, tx, ty, rng, &ctx);
-            killed = Some(format!(
-                "{}碎裂（{} −{actual:.0}）",
-                e.kind.label(),
-                wpn.dtype.name()
+            killed = Some(crate::text::fmt(
+                player.lang,
+                "enemy_killed",
+                &[
+                    e.kind.label_lang(player.lang),
+                    crate::text::damage_name(player.lang, wpn.dtype),
+                    &format!("{actual:.0}"),
+                ],
             ));
         }
         break;
@@ -1185,7 +1206,14 @@ pub fn try_melee(
         enemies.retain(|e| e.hp > 0.0);
         killed
     } else if hit_any {
-        Some(format!("{} −{last_actual:.0}", wpn.dtype.name()))
+        Some(crate::text::fmt(
+            player.lang,
+            "enemy_hit",
+            &[
+                crate::text::damage_name(player.lang, wpn.dtype),
+                &format!("{last_actual:.0}"),
+            ],
+        ))
     } else {
         None
     }

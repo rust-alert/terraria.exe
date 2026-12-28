@@ -80,6 +80,7 @@ fn terraria_update(world: &mut World) {
                 state.view.dpi_scale.max(0.01),
             );
             let bag_snap = bag_owned.as_ref().map(|b| crate::ui::BagPanelSnap {
+                lang: crate::text::GameLang::from_tag(&state.content_assets.locale.language),
                 open: true,
                 screen_w: sw,
                 screen_h: sh,
@@ -101,6 +102,7 @@ fn terraria_update(world: &mut World) {
                 trash: b.trash,
             });
             let shop_snap = shop_owned.as_ref().map(|s| crate::ui::ShopPanelSnap {
+                lang: crate::text::GameLang::from_tag(&state.content_assets.locale.language),
                 open: true,
                 screen_w: sw,
                 screen_h: sh,
@@ -112,6 +114,7 @@ fn terraria_update(world: &mut World) {
                 screen_w: sw,
                 screen_h: sh,
                 dpi_scale: dpi,
+                lang: crate::text::GameLang::from_tag(&state.content_assets.locale.language),
                 toast: &toast,
                 toast_t,
                 hotbar_sel,
@@ -424,16 +427,22 @@ fn playing_shop_owned(state: &TerrariaState) -> Option<ShopOwned> {
     }
     let player = state.play.player.as_ref()?;
     let coins = crate::shop::coins_total(&player.inv);
-    let subtitle = format!("持有 {} · 点击购买 · Esc", crate::shop::format_coins(coins));
+    let lang = crate::text::GameLang::from_tag(&state.content_assets.locale.language);
+    let subtitle = crate::text::fmt(
+        lang,
+        "shop_subtitle",
+        &[&crate::coin::format_coins_lang(coins, lang)],
+    );
     let rows = crate::shop::MERCHANT_OFFERS
         .iter()
         .map(|offer| {
             let can = coins >= offer.price;
-            (
-                can,
-                offer.label.to_string(),
-                crate::shop::format_coins(offer.price),
-            )
+            let label = if lang == crate::text::GameLang::ZhHans {
+                offer.label.to_string()
+            } else {
+                crate::text::item_name(lang, offer.item)
+            };
+            (can, label, crate::coin::format_coins_lang(offer.price, lang))
         })
         .collect();
     Some(ShopOwned { subtitle, rows })

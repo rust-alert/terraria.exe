@@ -18,6 +18,7 @@ use tr_types::{BlockId, DamageHit, ItemId, ResistProfile, resolve_damage};
 
 use crate::craft::{CraftStation, recipes};
 use crate::grapple::Grapple;
+use crate::text::{self, GameLang};
 use tr_world::{TILE, World, wrap_delta_x};
 
 pub const HIT_W: f32 = TILE * (20.0 / 16.0);
@@ -70,7 +71,29 @@ pub struct Player {
     /// 单向平台下穿忽略碰撞的剩余时间。
     pub(crate) drop_through_t: f32,
     /// 本段跳跃是否仍等待「松键削峰」。
-    pub(crate) jump_cut_armed: bool,
+    pub jump_cut_armed: bool,
+    /// 当前界面语言。
+    pub lang: GameLang,
+}
+
+/// 制作尝试的结构化结果：HUD 据此播放音效，不依赖文案前缀。
+pub enum CraftAttempt {
+    /// 制作成功，携带提示文案。
+    Crafted(String),
+    /// 制作失败，携带原因文案。
+    Failed(String),
+    /// 没有该配方。
+    Missing,
+}
+
+impl CraftAttempt {
+    /// 转成 toast 文本。
+    pub fn message(self) -> Option<String> {
+        match self {
+            Self::Crafted(message) | Self::Failed(message) => Some(message),
+            Self::Missing => None,
+        }
+    }
 }
 
 impl Player {
@@ -101,7 +124,14 @@ impl Player {
             just_landed: false,
             drop_through_t: 0.0,
             jump_cut_armed: false,
+            lang: GameLang::default(),
         }
+    }
+
+    /// 同步当前界面语言到玩家与背包提示。
+    pub fn set_language(&mut self, lang: GameLang) {
+        self.lang = lang;
+        self.inv.set_language(lang);
     }
 
     pub fn hurt(&mut self, dmg: f32) {
@@ -448,16 +478,19 @@ impl Player {
         let by = ty as f32 * TILE + TILE * 0.5;
         let dist = (wrap_delta_x(cx, bx).hypot(by - cy)) / TILE;
         if dist > 4.5 {
-            return Some("太远了".into());
+            return Some(text::text(self.lang, "too_far").into());
         }
 
         self.swing_cd = SWING_INTERVAL;
         if let Some(need) = id.mine_power_need() {
             let power = self.selected_item().mine_power().unwrap_or(0);
             if power < need {
-                return Some(format!(
-                    "{} 需要更强的镐（需 {need}，现有 {power}）",
-                    id.label()
+                let need = need.to_string();
+                let power = power.to_string();
+                return Some(text::fmt(
+                    self.lang,
+                    "need_pick",
+                    &[&text::block_name(self.lang, id), &need, &power],
                 ));
             }
         }
@@ -474,15 +507,16 @@ impl Player {
                     }
                 }
             }
+            let name = text::block_name(self.lang, broken);
             let msg = if broken.drop_item().is_some() {
-                format!("{} 掉落了", broken.label())
+                text::fmt(self.lang, "dropped", &[&name])
             } else {
-                format!("{} 碎了", broken.label())
+                text::fmt(self.lang, "broke", &[&name])
             };
             Some(msg)
         } else {
             let left = world.hp_left(tx, ty);
-            Some(format!("{} {}/{}", id.label(), left, id.max_hp()))
+            Some(format!("{} {}/{}", text::block_name(self.lang, id), left, id.max_hp()))
         }
     }
 
@@ -508,7 +542,7 @@ impl Player {
         let by = ty as f32 * TILE + TILE * 0.5;
         let dist = (wrap_delta_x(cx, bx).hypot(by - cy)) / TILE;
         if dist > 4.5 {
-            return Some("太远了".into());
+            return Some(text::text(self.lang, "too_far").into());
         }
         self.swing_cd = SWING_INTERVAL;
         let tool = self.selected_item();
@@ -543,7 +577,7 @@ impl Player {
             // 孤立侧枝：只清掉这一格。
             world.set(wx, ty, BlockId::AIR);
             world.spawn_drop_at_tile(wx, ty, ItemId::WOOD, 1);
-            return Some("树枝掉落了".to_string());
+            return Some(text::text(self.lang, "branch_dropped").into());
         };
 
         let mut top = ty;
@@ -579,7 +613,12 @@ impl Player {
         if roll < 35 {
             world.spawn_drop_at_tile(cx, bottom, ItemId::SAPLING, 1);
         }
-        Some(format!("树被砍倒了，掉落{}×{}", ItemId::WOOD.label(), trunk_cells.max(1)))
+        let count = trunk_cells.max(1).to_string();
+        Some(text::fmt(
+            self.lang,
+            "tree_felled",
+            &[&text::item_name(self.lang, ItemId::WOOD), &count],
+        ))
     }
 
     /// 锤类专用：拆背景墙。
@@ -604,7 +643,7 @@ impl Player {
         let by = ty as f32 * TILE + TILE * 0.5;
         let dist = (wrap_delta_x(cx, bx).hypot(by - cy)) / TILE;
         if dist > 4.5 {
-            return Some("太远了".into());
+            return Some(text::text(self.lang, "too_far").into());
         }
         self.swing_cd = SWING_INTERVAL;
         // 墙伤害略低于前景，便于徒手清洞
@@ -613,10 +652,19 @@ impl Player {
             if let Some(item) = broken.drop_item() {
                 world.spawn_drop_at_tile(tx, ty, item, 1);
             }
-            Some(format!("{} 掉落了", broken.label()))
+            Some(text::fmt(
+                self.lang,
+                "dropped",
+                &[&text::wall_name(self.lang, broken)],
+            ))
         } else {
             let left = world.wall_hp_left(tx, ty);
-            Some(format!("{} {}/{}", wall.label(), left, wall.max_hp()))
+            Some(format!(
+                "{} {}/{}",
+                text::wall_name(self.lang, wall),
+                left,
+                wall.max_hp()
+            ))
         }
     }
 
@@ -645,7 +693,7 @@ impl Player {
         let dmg = id.max_hp();
         if let Some(broken) = world.apply_damage(tx, ty, dmg) {
             Self::spawn_break_drops(world, tx, ty, broken);
-            Some(broken.label())
+            Some(text::block_name(self.lang, broken))
         } else {
             None
         }
@@ -666,13 +714,13 @@ impl Player {
                 ItemId::HEART => {
                     let before = self.hp;
                     self.hp = (self.hp + 20.0 * n as f32).min(self.max_hp);
-                    parts.push(format!("心 +{:.0} 生命", self.hp - before));
+                    parts.push(text::fmt(self.lang, "pickup_heart", &[&format!("{:.0}", self.hp - before)]));
                     continue;
                 }
                 ItemId::STAR => {
                     let before = self.mp;
                     self.mp = (self.mp + 100.0 * n as f32).min(self.max_mp);
-                    parts.push(format!("星星 +{:.0} 魔力", self.mp - before));
+                    parts.push(text::fmt(self.lang, "pickup_star", &[&format!("{:.0}", self.mp - before)]));
                     continue;
                 }
                 _ => {}
@@ -680,7 +728,7 @@ impl Player {
             let left = self.inv.add(item, n);
             let took = n.saturating_sub(left);
             if took > 0 {
-                parts.push(format!("{}×{}", item.label(), took));
+                parts.push(format!("{}×{}", text::item_name(self.lang, item), took));
             }
             if left > 0 {
                 world.spawn_drop_at_tile(
@@ -692,9 +740,9 @@ impl Player {
             }
         }
         if parts.is_empty() {
-            return Some("背包已满".into());
+            return Some(text::text(self.lang, "bag_full").into());
         }
-        Some(format!("拾取 {}", parts.join(" ")))
+        Some(text::fmt(self.lang, "pickup", &[&parts.join(" ")]))
     }
 
     pub fn try_place(&mut self, world: &mut World, tx: i32, ty: i32) -> Option<String> {
@@ -710,34 +758,34 @@ impl Player {
         let bx = world.wrap_tx(tx) as f32 * TILE;
         let by = ty as f32 * TILE;
         if (wrap_delta_x(cx, bx + TILE * 0.5).hypot(by + TILE * 0.5 - cy)) / TILE > 4.5 {
-            return Some("太远了".into());
+            return Some(text::text(self.lang, "too_far").into());
         }
         if aabb_overlap(self.x, self.y, HIT_W, HIT_H, bx, by, TILE, TILE) {
             // 树苗不挡人，仍可种脚下旁格；仅实心放置挡自己
             let item = self.selected_item();
             if item.as_block().map(|b| b.blocks_motion()).unwrap_or(true) {
-                return Some("占着自己".into());
+                return Some(text::text(self.lang, "stump_self").into());
             }
         }
 
         let item = self.selected_item();
         if item.as_block() == Some(BlockId::SAPLING) {
             if self.inv.get(ItemId::SAPLING) == 0 {
-                return Some("没有树苗".into());
+                return Some(text::text(self.lang, "sapling_missing").into());
             }
             if !world.can_plant_sapling(tx, ty) {
-                return Some("需种在草皮/泥土上且上方净空".into());
+                return Some(text::text(self.lang, "sapling_ground").into());
             }
             let _ = self.inv.try_take(ItemId::SAPLING, 1);
             world.plant_sapling(tx, ty);
-            return Some("种下树苗".into());
+            return Some(text::text(self.lang, "place_sapling").into());
         }
 
         let Some(block) = item.as_block() else {
-            return Some("不可放置".into());
+            return Some(text::text(self.lang, "cannot_place").into());
         };
         if self.inv.get(item) == 0 {
-            return Some("没有方块".into());
+            return Some(text::text(self.lang, "no_block").into());
         }
         let _ = self.inv.try_take(item, 1);
         world.set(tx, ty, block);
@@ -745,9 +793,9 @@ impl Player {
             let bx = world.wrap_tx(tx) as f32 * TILE + TILE * 0.5;
             let by = ty as f32 * TILE;
             self.home_spawn = Some((bx, by - HIT_H));
-            return Some("床（已设为家园重生点）".into());
+            return Some(text::text(self.lang, "bed_home").into());
         }
-        Some(block.label())
+        Some(text::fmt(self.lang, "place_item", &[&text::block_name(self.lang, block)]))
     }
 
     /// 右键铺背景墙（泥土/石头/木材，或专用墙物品）。
@@ -755,143 +803,169 @@ impl Player {
         if !world.in_bounds(tx, ty) {
             return None;
         }
+        let lang = self.lang;
         let item = self.selected_item();
         let Some(wall) = item.as_wall() else {
-            return Some("手持木墙/石墙，或泥土/石头/木材右键铺墙".into());
+            return Some(text::text(lang, "wall_help").into());
         };
         if self.inv.get(item) == 0 {
-            return Some("没有材料".into());
+            return Some(text::text(lang, "no_wall_material").into());
         }
         let cx = self.x + HIT_W * 0.5;
         let cy = self.y + HIT_H * 0.5;
         let bx = world.wrap_tx(tx) as f32 * TILE + TILE * 0.5;
         let by = ty as f32 * TILE + TILE * 0.5;
         if (wrap_delta_x(cx, bx).hypot(by - cy)) / TILE > 4.5 {
-            return Some("太远了".into());
+            return Some(text::text(lang, "too_far").into());
         }
         if world.get_wall(tx, ty) == wall {
-            return Some("已有同款墙".into());
+            return Some(text::text(lang, "wall_exists").into());
         }
         let _ = self.inv.try_take(item, 1);
         world.set_wall(tx, ty, wall);
-        Some(format!("{}（背景墙）", wall.label()))
+        Some(text::fmt(lang, "wall_bg", &[&text::wall_name(lang, wall)]))
     }
 
     /// F：食用当前选中食物。
     pub fn try_eat(&mut self) -> Option<String> {
+        let lang = self.lang;
         let item = self.selected_item();
         let Some(heal) = item.heal_amount() else {
-            return Some("不可食用".into());
+            return Some(text::text(lang, "not_edible").into());
         };
         if self.inv.get(item) == 0 {
-            return Some(format!("没有{}", item.label()));
+            return Some(text::fmt(lang, "missing_item", &[&text::item_name(lang, item)]));
         }
         if self.hp >= self.max_hp - 0.5 {
-            return Some("生命已满".into());
+            return Some(text::text(lang, "hp_full").into());
         }
         if self.potion_cd > 0.0 {
-            return Some(format!("药水冷却中（{:.0} 秒）", self.potion_cd.ceil()));
+            let secs = format!("{:.0}", self.potion_cd.ceil());
+            return Some(text::fmt(lang, "potion_cd", &[&secs]));
         }
         let _ = self.inv.try_take(item, 1);
         self.hp = (self.hp + heal).min(self.max_hp);
         self.potion_cd = 60.0;
-        Some(format!("饮用{} +{heal:.0} HP", item.label()))
+        let heal = format!("{heal:.0}");
+        Some(text::fmt(lang, "drink_hp", &[&text::item_name(lang, item), &heal]))
     }
 
     /// 饮用当前选中的魔力药水。
     pub fn try_drink_mana(&mut self) -> Option<String> {
+        let lang = self.lang;
         let item = self.selected_item();
         let Some(mana) = item.mana_amount() else {
-            return Some("不是魔力药水".into());
+            return Some(text::text(lang, "not_mana_potion").into());
         };
         if self.inv.get(item) == 0 {
-            return Some(format!("没有{}", item.label()));
+            return Some(text::fmt(lang, "missing_item", &[&text::item_name(lang, item)]));
         }
         if self.mp >= self.max_mp - 0.5 {
-            return Some("魔力已满".into());
+            return Some(text::text(lang, "mp_full").into());
         }
         if self.potion_cd > 0.0 {
-            return Some(format!("药水冷却中（{:.0} 秒）", self.potion_cd.ceil()));
+            let secs = format!("{:.0}", self.potion_cd.ceil());
+            return Some(text::fmt(lang, "potion_cd", &[&secs]));
         }
         let _ = self.inv.try_take(item, 1);
         self.mp = (self.mp + mana).min(self.max_mp);
         self.potion_cd = 60.0;
-        Some(format!("饮用{} +{mana:.0} MP", item.label()))
+        let mana = format!("{mana:.0}");
+        Some(text::fmt(lang, "drink_mp", &[&text::item_name(lang, item), &mana]))
     }
 
     /// 快速治疗：扫描热键栏与背包中带回复量的物品。
     pub fn quick_heal(&mut self) -> String {
+        let lang = self.lang;
         if self.hp >= self.max_hp - 0.5 {
-            return "生命已满".into();
+            return text::text(lang, "hp_full").into();
         }
         if self.potion_cd > 0.0 {
-            return format!("药水冷却中（{:.0} 秒）", self.potion_cd.ceil());
+            let secs = format!("{:.0}", self.potion_cd.ceil());
+            return text::fmt(lang, "potion_cd", &[&secs]);
         }
         let Some(item) = self.inv.first_heal_item() else {
-            return "没有治疗物品".into();
+            return text::text(lang, "no_heal_item").into();
         };
         let heal = item.heal_amount().unwrap_or(0.0);
         if !self.inv.try_take(item, 1) {
-            return "没有治疗物品".into();
+            return text::text(lang, "no_heal_item").into();
         }
         self.hp = (self.hp + heal).min(self.max_hp);
         self.potion_cd = 60.0;
-        format!("快速治疗 {} +{heal:.0} HP", item.label())
+        let heal = format!("{heal:.0}");
+        text::fmt(lang, "quick_heal", &[&text::item_name(lang, item), &heal])
     }
 
     /// 快速魔力：扫描热键栏与背包中的魔力药水。
     pub fn quick_mana(&mut self) -> String {
+        let lang = self.lang;
         if self.mp >= self.max_mp - 0.5 {
-            return "魔力已满".into();
+            return text::text(lang, "mp_full").into();
         }
         if self.potion_cd > 0.0 {
-            return format!("药水冷却中（{:.0} 秒）", self.potion_cd.ceil());
+            let secs = format!("{:.0}", self.potion_cd.ceil());
+            return text::fmt(lang, "potion_cd", &[&secs]);
         }
         let Some(item) = self.inv.first_mana_item() else {
-            return "没有魔力药水".into();
+            return text::text(lang, "no_mana_potion").into();
         };
         let mana = item.mana_amount().unwrap_or(0.0);
         if !self.inv.try_take(item, 1) {
-            return "没有魔力药水".into();
+            return text::text(lang, "no_mana_potion").into();
         }
         self.mp = (self.mp + mana).min(self.max_mp);
         self.potion_cd = 60.0;
-        format!("快速魔力 {} +{mana:.0} MP", item.label())
+        let mana = format!("{mana:.0}");
+        text::fmt(lang, "quick_mana", &[&text::item_name(lang, item), &mana])
     }
 
     /// 快速增益：当前内容无增益瓶时提示。
     pub fn quick_buff(&mut self) -> String {
-        "没有增益物品".into()
+        text::text(self.lang, "no_buff_item").into()
     }
 
-    /// 尝试制作：`recipe_idx` 为配方表下标。
+    /// 尝试制作：`recipe_idx` 为配方表下标，保留旧文本返回。
     pub fn try_craft(&mut self, world: &World, recipe_idx: usize) -> Option<String> {
-        let recipe = recipes().get(recipe_idx)?;
+        self.try_craft_attempt(world, recipe_idx).message()
+    }
+
+    /// 尝试制作：返回结构化结果，调用方不依赖文案前缀判断成败。
+    pub fn try_craft_attempt(&mut self, world: &World, recipe_idx: usize) -> CraftAttempt {
+        let lang = self.lang;
+        let Some(recipe) = recipes().get(recipe_idx) else {
+            return CraftAttempt::Missing;
+        };
+        let recipe_name = if lang == GameLang::ZhHans {
+            recipe.label.clone()
+        } else {
+            text::item_name(lang, recipe.output)
+        };
         let (px, py, pw, ph) = self.hitbox();
         let at_wb = world.near_workbench(px, py, pw, ph);
         match recipe.station {
             CraftStation::Hand => {}
             CraftStation::Workbench if !at_wb => {
-                return Some("需要靠近工作台".into());
+                return CraftAttempt::Failed(text::text(lang, "need_workbench").into());
             }
             CraftStation::Workbench => {}
             CraftStation::Furnace if !world.near_furnace(px, py, pw, ph) => {
-                return Some("需要靠近熔炉".into());
+                return CraftAttempt::Failed(text::text(lang, "need_furnace").into());
             }
             CraftStation::Furnace => {}
             CraftStation::Anvil if !world.near_anvil(px, py, pw, ph) => {
-                return Some("需要靠近铁砧".into());
+                return CraftAttempt::Failed(text::text(lang, "need_anvil").into());
             }
             CraftStation::Anvil => {}
         }
         if !self.inv.can_pay(&recipe.inputs) {
-            return Some(format!("材料不足：{}", recipe.label));
+            return CraftAttempt::Failed(text::fmt(lang, "missing_materials_item", &[&recipe_name]));
         }
         if !self.inv.pay(&recipe.inputs) {
-            return Some("材料不足".into());
+            return CraftAttempt::Failed(text::text(lang, "missing_materials").into());
         }
         self.inv.add(recipe.output, recipe.output_count);
-        Some(format!("制成 {}", recipe.label))
+        CraftAttempt::Crafted(text::fmt(lang, "crafted", &[&recipe_name]))
     }
 
     pub fn craft_station_now(&self, world: &World) -> CraftStation {

@@ -23,6 +23,8 @@ const SHOP_SLOT_CAP: usize = 40;
 
 /// 一帧商店面板数据。
 pub struct ShopPanelSnap<'a> {
+    /// 当前会话语言。
+    pub lang: crate::text::GameLang,
     pub open: bool,
     pub screen_w: f32,
     pub screen_h: f32,
@@ -109,7 +111,7 @@ impl ShopPanel {
         }
 
         // 原版 `Lang.inter[28]` 商店标题在 `(504, invBottom)`，钱币在标题下方。
-        self.place_text(tree, self.title, SHOP_TEXT_X * k, SHOP_TEXT_Y * k, ITEMSTACK_FONT * k, Some("商店"));
+        self.place_text(tree, self.title, SHOP_TEXT_X * k, SHOP_TEXT_Y * k, ITEMSTACK_FONT * k, Some(crate::text::text(snap.lang, "shop_title")));
         self.place_text(
             tree,
             self.coins,

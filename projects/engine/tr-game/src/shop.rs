@@ -251,33 +251,52 @@ pub fn pay_coins(inv: &mut Inventory, price: u64) -> bool {
     true
 }
 
-/// 尝试购买。成功返回提示，失败返回原因；背包放不下时不扣钱。
+/// 尝试购买。成功返回提示，失败返回原因；背包放不下时不扣钱（中文兼容入口）。
 pub fn try_buy(inv: &mut Inventory, offer_i: usize) -> Result<String, String> {
+    try_buy_lang(inv, offer_i, crate::text::GameLang::ZhHans)
+}
+
+/// 按会话语言购买，钱币与物品名走统一文本表。
+pub fn try_buy_lang(
+    inv: &mut Inventory,
+    offer_i: usize,
+    lang: crate::text::GameLang,
+) -> Result<String, String> {
+    use crate::coin::format_coins_lang;
+    use crate::text::{fmt, item_name, text};
     let offer = MERCHANT_OFFERS
         .get(offer_i)
-        .ok_or_else(|| "没有这件货".to_string())?;
+        .ok_or_else(|| text(lang, "shop_no_item").to_string())?;
     let total = coins_total(inv);
     if total < offer.price {
-        return Err(format!(
-            "钱币不足（需要 {}，现有 {}）",
-            format_coins(offer.price),
-            format_coins(total)
+        return Err(fmt(
+            lang,
+            "shop_not_enough",
+            &[
+                &format_coins_lang(offer.price, lang),
+                &format_coins_lang(total, lang),
+            ],
         ));
     }
     let snapshot = inv.clone();
     if !pay_coins(inv, offer.price) {
         *inv = snapshot;
-        return Err("扣款失败".into());
+        return Err(text(lang, "shop_pay_failed").into());
     }
     let left = inv.add(offer.item, offer.count);
     if left > 0 {
         *inv = snapshot;
-        return Err("背包已满，买不下这件货".into());
+        return Err(text(lang, "shop_bag_full").into());
     }
-    Ok(format!(
-        "购入 {}（−{}）",
-        offer.label,
-        format_coins(offer.price)
+    let item = if lang == crate::text::GameLang::ZhHans {
+        offer.label.to_string()
+    } else {
+        item_name(lang, offer.item)
+    };
+    Ok(fmt(
+        lang,
+        "shop_bought",
+        &[&item, &format_coins_lang(offer.price, lang)],
     ))
 }
 
