@@ -462,71 +462,6 @@ impl TerrariaState {
             |tx, ty| shade(Color::rgb(1.0, 1.0, 1.0), lmap.sample(tx, ty)),
         );
 
-        // 液体后层：墙和树之后、实心物块之前。按原版 LiquidRenderer 的 3×5 单元布局
-        // 准备可见液面，而不是每格只截 48px 图集的最左 16px。
-        let anim = self.liquid_anim_frame();
-        let waterfall_anim = ((self.play.day_t * 4.0).floor() as i64).rem_euclid(16) as u32;
-        let liquid_frames = prepare_liquid_frames(
-            x0,
-            y0,
-            x1 - x0 + 1,
-            y1 - y0 + 1,
-            world.surface_level,
-            |tx, ty| liquid_tile_at(world, tx, ty),
-        );
-        let px_per_src = tile_px / 16.0;
-        for frame in &liquid_frames {
-            let lava = frame.liquid_type == 1;
-            let Some((tex, sheet_w, sheet_h)) = self.render.tile_atlas.liquid_sheet(lava)
-            else {
-                continue;
-            };
-            let Some(uv) = liquid_frame_uv(
-                frame.src_x,
-                frame.src_y,
-                frame.src_w,
-                frame.src_h,
-                frame.is_surface,
-                anim,
-                waterfall_anim,
-                sheet_w,
-                sheet_h,
-            ) else {
-                continue;
-            };
-            // 原版 LiquidRenderer.DEFAULT_OPACITY：水 0.6，岩浆 0.95。
-            let base_alpha = if lava { 0.95 } else { 0.6 };
-            let alpha = (frame.opacity * base_alpha).clamp(0.0, 1.0);
-            let sx = screen_of(frame.tx as f32 * TILE, self.camera.x)
-                + frame.offset_x as f32 * px_per_src;
-            let sy = screen_of(frame.ty as f32 * TILE, self.camera.y)
-                + frame.offset_y as f32 * px_per_src;
-            let dest = Rect::new(
-                sx,
-                sy,
-                frame.src_w as f32 * px_per_src,
-                frame.src_h as f32 * px_per_src,
-            );
-            let u0 = frame.offset_x as f32 / 16.0;
-            let v0 = frame.offset_y as f32 / 16.0;
-            let u1 = u0 + frame.src_w as f32 / 16.0;
-            let v1 = v0 + frame.src_h as f32 / 16.0;
-            draw_lit_rect(
-                draw,
-                &lmap,
-                frame.tx,
-                frame.ty,
-                tex,
-                dest,
-                uv,
-                Color::rgba(1.0, 1.0, 1.0, alpha),
-                u0,
-                v0,
-                u1,
-                v1,
-            );
-        }
-
         for ty in y0..=y1 {
             for tx in x0..=x1 {
                 let id = world.get(tx, ty);
@@ -699,6 +634,73 @@ impl TerrariaState {
             self.camera.y,
             &lmap,
         );
+
+        // 原版 `Main.DoDraw` 前景液体层：在墙、实心物块、玩家/NPC/物品之后绘制
+        // （Main.cs:58251–58265 `DrawLiquid(bg: false)`），以 0.6 透明度盖在场景上，
+        // 水中的玩家、藤蔓与非实心物块因此会被水色覆盖。帧准备仍由
+        // `render::liquid::prepare_liquid_frames` 按 LiquidRenderer.InternalPrepareDraw 计算。
+        let anim = self.liquid_anim_frame();
+        let waterfall_anim = ((self.play.day_t * 4.0).floor() as i64).rem_euclid(16) as u32;
+        let liquid_frames = prepare_liquid_frames(
+            x0,
+            y0,
+            x1 - x0 + 1,
+            y1 - y0 + 1,
+            world.surface_level,
+            |tx, ty| liquid_tile_at(world, tx, ty),
+        );
+        let px_per_src = tile_px / 16.0;
+        for frame in &liquid_frames {
+            let lava = frame.liquid_type == 1;
+            let Some((tex, sheet_w, sheet_h)) = self.render.tile_atlas.liquid_sheet(lava)
+            else {
+                continue;
+            };
+            let Some(uv) = liquid_frame_uv(
+                frame.src_x,
+                frame.src_y,
+                frame.src_w,
+                frame.src_h,
+                frame.is_surface,
+                anim,
+                waterfall_anim,
+                sheet_w,
+                sheet_h,
+            ) else {
+                continue;
+            };
+            // 原版 LiquidRenderer.DEFAULT_OPACITY：水 0.6，岩浆 0.95。
+            let base_alpha = if lava { 0.95 } else { 0.6 };
+            let alpha = (frame.opacity * base_alpha).clamp(0.0, 1.0);
+            let sx = screen_of(frame.tx as f32 * TILE, self.camera.x)
+                + frame.offset_x as f32 * px_per_src;
+            let sy = screen_of(frame.ty as f32 * TILE, self.camera.y)
+                + frame.offset_y as f32 * px_per_src;
+            let dest = Rect::new(
+                sx,
+                sy,
+                frame.src_w as f32 * px_per_src,
+                frame.src_h as f32 * px_per_src,
+            );
+            let u0 = frame.offset_x as f32 / 16.0;
+            let v0 = frame.offset_y as f32 / 16.0;
+            let u1 = u0 + frame.src_w as f32 / 16.0;
+            let v1 = v0 + frame.src_h as f32 / 16.0;
+            draw_lit_rect(
+                draw,
+                &lmap,
+                frame.tx,
+                frame.ty,
+                tex,
+                dest,
+                uv,
+                Color::rgba(1.0, 1.0, 1.0, alpha),
+                u0,
+                v0,
+                u1,
+                v1,
+            );
+        }
     }
 
     /// 标题屏前景世界：按原版 `Main.DrawMenu` 的 `screenPosition.X += MenuXMovement` 横向滚动，
