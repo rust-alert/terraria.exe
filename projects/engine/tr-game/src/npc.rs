@@ -24,61 +24,24 @@ pub enum TownKind {
 }
 
 impl TownKind {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Guide => "向导",
-            Self::Merchant => "商人",
-            Self::DyeTrader => "染料商",
-        }
-    }
-
     /// 按会话语言取 NPC 名称。
     pub fn label_lang(self, lang: crate::text::GameLang) -> &'static str {
-        use crate::text::GameLang;
-        match (self, lang) {
-            (_, GameLang::ZhHans) => self.label(),
-            (Self::Guide, GameLang::EnUs) => "Guide",
-            (Self::Merchant, GameLang::EnUs) => "Merchant",
-            (Self::DyeTrader, GameLang::EnUs) => "Dye Trader",
-            (Self::Guide, GameLang::DeDe) => "Führer",
-            (Self::Merchant, GameLang::DeDe) => "Händler",
-            (Self::DyeTrader, GameLang::DeDe) => "Färber",
+        crate::text::text(lang, self.label_key())
+    }
+
+    fn label_key(self) -> &'static str {
+        match self {
+            Self::Guide => "npc_guide",
+            Self::Merchant => "npc_merchant",
+            Self::DyeTrader => "npc_dye_trader",
         }
     }
 
-    /// 按会话语言取 NPC 台词。
-    pub fn lines_lang(self, lang: crate::text::GameLang) -> &'static [&'static str] {
-        use crate::text::GameLang;
-        match (self, lang) {
-            (_, GameLang::ZhHans) => self.lines(),
-            (Self::Guide, GameLang::EnUs) => &[
-                "Welcome to this world. Chop trees, build a workbench, and put up shelter first.",
-                "A workbench turns wood into walls. Place walls, then close the room and add a torch and bed.",
-                "Stand inside a room and press H to check whether it qualifies.",
-                "A second empty room will attract the Merchant.",
-            ],
-            (Self::Merchant, GameLang::EnUs) => &[
-                "I move in when there is a free room. Press E near me to open my shop.",
-                "Short on copper? Go hunt slimes.",
-                "Torches, rope and wood walls are all right here.",
-            ],
-            (Self::DyeTrader, GameLang::EnUs) => &[
-                "Dyes can tint your clothes any color you like.",
-            ],
-            (Self::Guide, GameLang::DeDe) => &[
-                "Willkommen in dieser Welt. Fälle Bäume, baue eine Werkbank und errichte zuerst ein Obdach.",
-                "Eine Werkbank macht aus Holz Wände. Platziere Wände, schließe den Raum und füge Fackel und Bett hinzu.",
-                "Stelle dich in einen Raum und drücke H, um ihn zu prüfen.",
-                "Ein zweiter leerer Raum lockt den Händler an.",
-            ],
-            (Self::Merchant, GameLang::DeDe) => &[
-                "Ich ziehe ein, sobald ein Raum frei ist. Drücke E in meiner Nähe für den Laden.",
-                "Zu wenig Kupfer? Jage Schleime.",
-                "Fackeln, Seil und Holzwände gibt es hier.",
-            ],
-            (Self::DyeTrader, GameLang::DeDe) => &[
-                "Farbstoffe färben deine Kleidung nach Wunsch.",
-            ],
+    fn line_keys(self) -> &'static [&'static str] {
+        match self {
+            Self::Guide => &["npc_guide_0", "npc_guide_1", "npc_guide_2", "npc_guide_3"],
+            Self::Merchant => &["npc_merchant_0", "npc_merchant_1", "npc_merchant_2"],
+            Self::DyeTrader => &["npc_dye_trader_0"],
         }
     }
 
@@ -105,25 +68,7 @@ impl TownKind {
         id.texture_file().unwrap_or(id.0)
     }
 
-    pub fn lines(self) -> &'static [&'static str] {
-        match self {
-            Self::Guide => &[
-                "欢迎来到这个世界。砍树、造工作台，先把住处搭起来。",
-                "工作台把木材做成木墙。左键铺墙，封闭房间再放火把和床。",
-                "站在房间里按 H 查询是否合格。合格后由住房分配入住。",
-                "第二间空房会引来商人。",
-            ],
-            Self::Merchant => &[
-                "有空房我就来。靠近我按 E 打开商店。",
-                "铜币不够？去打史莱姆。",
-                "火把、绳索、木墙这里都有。",
-            ],
-            Self::DyeTrader => &[
-                "染料能把衣装染成想要的颜色。",
-            ],
-        }
     }
-}
 
 /// 一个城镇 NPC。
 #[derive(Debug, Clone)]
@@ -192,20 +137,17 @@ impl TownNpc {
         dx < 3.5 && dy < 3.5
     }
 
-    /// 推进一句对话，返回当前台词。
+    /// 推进一句中文兼容台词，返回当前台词。
     pub fn talk_next(&mut self) -> &'static str {
-        let lines = self.kind.lines();
-        let line = lines[self.line_i % lines.len()];
-        self.line_i = (self.line_i + 1) % lines.len();
-        line
+        self.talk_next_lang(crate::text::GameLang::ZhHans)
     }
 
     /// 按语言说下一句并推进台词序号。
     pub fn talk_next_lang(&mut self, lang: crate::text::GameLang) -> &'static str {
-        let lines = self.kind.lines_lang(lang);
-        let line = lines[self.line_i % lines.len()];
-        self.line_i = (self.line_i + 1) % lines.len();
-        line
+        let keys = self.kind.line_keys();
+        let key = keys[self.line_i % keys.len()];
+        self.line_i = (self.line_i + 1) % keys.len();
+        crate::text::text(lang, key)
     }
 
     /// 搬进房屋站立点。
@@ -436,4 +378,35 @@ pub fn assign_homes(
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::text::GameLang;
+
+    #[test]
+    fn npc_names_and_dialogue_follow_language_without_fallback_chinese() {
+        for kind in [TownKind::Guide, TownKind::Merchant, TownKind::DyeTrader] {
+            for lang in [GameLang::EnUs, GameLang::DeDe] {
+                let name = kind.label_lang(lang);
+                assert!(!name.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)));
+                let mut npc = TownNpc::at_surface(
+                    &World::blank_sized(42, "npc-test", 80, 48),
+                    kind,
+                    20,
+                );
+                for _ in 0..kind.line_keys().len() {
+                    let line = npc.talk_next_lang(lang);
+                    assert!(!line.is_empty());
+                    assert!(
+                        !line.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)),
+                        "{kind:?} {lang:?}: {line}"
+                    );
+                }
+            }
+        }
+        assert_eq!(TownKind::Guide.label_lang(GameLang::ZhHans), "向导");
+        assert_eq!(TownKind::Merchant.label_lang(GameLang::EnUs), "Merchant");
+    }
 }

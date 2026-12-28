@@ -17,7 +17,6 @@ pub struct ShopOffer {
     pub count: u32,
     /// 原版 `Item.value`，单位铜币。
     pub price: u64,
-    pub label: &'static str,
 }
 
 /// 商人基础货架，顺序与 `Chest.cs::SetupShop case 1` 的 `SetDefaults` 一致。
@@ -27,91 +26,78 @@ pub const MERCHANT_OFFERS: &[ShopOffer] = &[
         item: ItemId::MINING_HELMET,
         count: 1,
         price: 40_000,
-        label: "挖矿头盔",
     },
     // Item 87：PiggyBank，createTile=29、value=10000=1 金币。
     ShopOffer {
         item: ItemId::PIGGY_BANK,
         count: 1,
         price: 10_000,
-        label: "猪猪存钱罐",
     },
     // Item 35：IronAnvil，value=5000=50 银币。
     ShopOffer {
         item: ItemId::IRON_ANVIL,
         count: 1,
         price: 5_000,
-        label: "铁砧",
     },
     // Item 1991：BugNet，value=buyPrice(0,0,25)=25 银币。
     ShopOffer {
         item: ItemId::BUG_NET,
         count: 1,
         price: 2_500,
-        label: "虫网",
     },
     // Item 3509：CopperPickaxe，pick=35、useTime=15、damage=4、value=500=5 银币。
     ShopOffer {
         item: ItemId::COPPER_PICK,
         count: 1,
         price: 500,
-        label: "铜镐",
     },
     // Item 3506：CopperAxe，axe=7、useTime=21、damage=3、value=400=4 银币。
     ShopOffer {
         item: ItemId::COPPER_AXE,
         count: 1,
         price: 400,
-        label: "铜斧",
     },
     // Item 8：Torch，createTile=4、value=50 铜币。
     ShopOffer {
         item: ItemId::TORCH,
         count: 1,
         price: 50,
-        label: "火把",
     },
     // Item 28：LesserHealingPotion，healLife=50、value=300=3 银币。
     ShopOffer {
         item: ItemId::LESSER_HEALING_POTION,
         count: 1,
         price: 300,
-        label: "弱效治疗药水",
     },
     // Item 110：LesserManaPotion，value=buyPrice(0,0,1)=1 银币。
     ShopOffer {
         item: ItemId::LESSER_MANA_POTION,
         count: 1,
         price: 100,
-        label: "弱效魔力药水",
     },
     // Item 40：WoodenArrow，damage=5、value=5 铜币。
     ShopOffer {
         item: ItemId::WOOD_ARROW,
         count: 1,
         price: 5,
-        label: "木箭",
     },
     // Item 42：Shuriken，damage=10、useTime=15、value=15 铜币。
     ShopOffer {
         item: ItemId::SHURIKEN,
         count: 1,
         price: 15,
-        label: "手里剑",
     },
     // Item 965：Rope，createTile=213、value=10 铜币。
     ShopOffer {
         item: ItemId::ROPE,
         count: 1,
         price: 10,
-        label: "绳索",
     },
     // Item 1786：Sickle，damage=9、useTime=24、value=buyPrice(0,0,60)=60 银币。
     ShopOffer {
         item: ItemId::SICKLE,
         count: 1,
         price: 6_000,
-        label: "镰刀",
     },
 ];
 
@@ -288,11 +274,7 @@ pub fn try_buy_lang(
         *inv = snapshot;
         return Err(text(lang, "shop_bag_full").into());
     }
-    let item = if lang == crate::text::GameLang::ZhHans {
-        offer.label.to_string()
-    } else {
-        item_name(lang, offer.item)
-    };
+    let item = item_name(lang, offer.item);
     Ok(fmt(
         lang,
         "shop_bought",

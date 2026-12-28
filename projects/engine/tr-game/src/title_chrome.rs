@@ -113,21 +113,33 @@ impl TitleChrome {
     }
 
     /// 必需资源失败时的诊断画面（路径 + kind），替代静默残缺标题。
-    pub fn paint_diagnostic(&self, canvas: &mut impl HudCanvas, sw: f32, sh: f32) {
+    pub fn paint_diagnostic(
+        &self,
+        canvas: &mut impl HudCanvas,
+        sw: f32,
+        sh: f32,
+        lang: crate::text::GameLang,
+    ) {
         canvas.fill_rect(Rect::new(0.0, 0.0, sw, sh), Color::rgb(0.08, 0.09, 0.12));
         let fg = Color::rgb(0.95, 0.92, 0.85);
         let dim = Color::rgb(0.70, 0.72, 0.78);
         let bad = Color::rgb(0.95, 0.45, 0.40);
         let ok_c = Color::rgb(0.45, 0.85, 0.55);
         let mut y = 48.0;
-        canvas.text(40.0, y, 28.0, fg, "标题资源诊断");
+        canvas.text(
+            40.0,
+            y,
+            28.0,
+            fg,
+            crate::text::text(lang, "title_diag_title"),
+        );
         y += 40.0;
         canvas.text(
             40.0,
             y,
             16.0,
             dim,
-            "必需槽：Logo、任一层 Background、Cloud、Cursor。失败时不伪装成品菜单。",
+            crate::text::text(lang, "title_diag_required"),
         );
         y += 32.0;
         for r in &self.reports {
@@ -156,7 +168,13 @@ impl TitleChrome {
             canvas.text(40.0, y, 15.0, color, &line);
             y += 22.0;
             if y > sh - 80.0 {
-                canvas.text(40.0, y, 14.0, dim, "…（其余见日志 tr.title.asset_failed）");
+                canvas.text(
+                    40.0,
+                    y,
+                    14.0,
+                    dim,
+                    crate::text::text(lang, "title_diag_more"),
+                );
                 break;
             }
         }
@@ -166,7 +184,7 @@ impl TitleChrome {
             y,
             14.0,
             dim,
-            "检查 Content/Images 与 XNB SurfaceFormat。键盘仍可操作下方菜单退出。",
+            crate::text::text(lang, "title_diag_footer"),
         );
     }
 
@@ -292,7 +310,7 @@ fn upload_slot(
             path: expected_name.to_string(),
             ok: false,
             kind: Some(TextureFailKind::Missing),
-            detail: Some(format!("安装目录缺少 {expected_name}")),
+            detail: Some(format!("missing from install directory: {expected_name}")),
             required,
         });
         return None;

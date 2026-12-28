@@ -437,11 +437,7 @@ fn playing_shop_owned(state: &TerrariaState) -> Option<ShopOwned> {
         .iter()
         .map(|offer| {
             let can = coins >= offer.price;
-            let label = if lang == crate::text::GameLang::ZhHans {
-                offer.label.to_string()
-            } else {
-                crate::text::item_name(lang, offer.item)
-            };
+            let label = crate::text::item_name(lang, offer.item);
             (can, label, crate::coin::format_coins_lang(offer.price, lang))
         })
         .collect();

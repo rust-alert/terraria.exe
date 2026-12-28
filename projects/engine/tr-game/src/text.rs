@@ -139,6 +139,26 @@ pub fn text(lang: GameLang, key: &str) -> &str {
             "stub_workshop" => "创意工坊尚未实装",
             "stub_settings" => "设置尚未实装",
             "stub_credits" => "制作人员尚未实装",
+            "enemy_blue_slime" => "蓝史莱姆",
+            "enemy_green_slime" => "绿史莱姆",
+            "enemy_purple_slime" => "紫史莱姆",
+            "enemy_zombie" => "僵尸",
+            "enemy_demon_eye" => "恶魔眼",
+            "npc_guide" => "向导",
+            "npc_merchant" => "商人",
+            "npc_dye_trader" => "染料商",
+            "npc_guide_0" => "欢迎来到这个世界。砍树、造工作台，先把住处搭起来。",
+            "npc_guide_1" => "工作台把木材做成木墙。左键铺墙，封闭房间再放火把和床。",
+            "npc_guide_2" => "站在房间里按 H 查询是否合格。合格后由住房分配入住。",
+            "npc_guide_3" => "第二间空房会引来商人。",
+            "npc_merchant_0" => "有空房我就来。靠近我按 E 打开商店。",
+            "npc_merchant_1" => "铜币不够？去打史莱姆。",
+            "npc_merchant_2" => "火把、绳索、木墙这里都有。",
+            "npc_dye_trader_0" => "染料能把衣装染成想要的颜色。",
+            "title_diag_title" => "标题资源诊断",
+            "title_diag_required" => "必需槽：Logo、任一层 Background、Cloud、Cursor。失败时不伪装成品菜单。",
+            "title_diag_more" => "…（其余见日志 tr.title.asset_failed）",
+            "title_diag_footer" => "检查 Content/Images 与 XNB SurfaceFormat。键盘仍可操作下方菜单退出。",
             _ => key,
         },
         GameLang::EnUs => match key {
@@ -247,6 +267,26 @@ pub fn text(lang: GameLang, key: &str) -> &str {
             "stub_workshop" => "Workshop is not implemented yet",
             "stub_settings" => "Settings are not implemented yet",
             "stub_credits" => "Credits are not implemented yet",
+            "enemy_blue_slime" => "Blue Slime",
+            "enemy_green_slime" => "Green Slime",
+            "enemy_purple_slime" => "Purple Slime",
+            "enemy_zombie" => "Zombie",
+            "enemy_demon_eye" => "Demon Eye",
+            "npc_guide" => "Guide",
+            "npc_merchant" => "Merchant",
+            "npc_dye_trader" => "Dye Trader",
+            "npc_guide_0" => "Welcome to this world. Chop trees, build a workbench, and put up shelter first.",
+            "npc_guide_1" => "A workbench turns wood into walls. Place walls, then close the room and add a torch and bed.",
+            "npc_guide_2" => "Stand inside a room and press H to check whether it qualifies.",
+            "npc_guide_3" => "A second empty room will attract the Merchant.",
+            "npc_merchant_0" => "I move in when there is a free room. Press E near me to open my shop.",
+            "npc_merchant_1" => "Short on copper? Go hunt slimes.",
+            "npc_merchant_2" => "Torches, rope and wood walls are all right here.",
+            "npc_dye_trader_0" => "Dyes can tint your clothes any color you like.",
+            "title_diag_title" => "Title asset diagnostics",
+            "title_diag_required" => "Required slots: Logo, a Background layer, Cloud, Cursor. Failures are not disguised as a finished menu.",
+            "title_diag_more" => "... (see log tr.title.asset_failed for the rest)",
+            "title_diag_footer" => "Check Content/Images and XNB SurfaceFormat. The keyboard can still use the menu below to exit.",
             _ => key,
         },
         GameLang::DeDe => match key {
@@ -355,6 +395,26 @@ pub fn text(lang: GameLang, key: &str) -> &str {
             "stub_workshop" => "Workshop ist noch nicht umgesetzt",
             "stub_settings" => "Einstellungen sind noch nicht umgesetzt",
             "stub_credits" => "Mitwirkende sind noch nicht umgesetzt",
+            "enemy_blue_slime" => "Blauer Schleim",
+            "enemy_green_slime" => "Grüner Schleim",
+            "enemy_purple_slime" => "Violetter Schleim",
+            "enemy_zombie" => "Zombie",
+            "enemy_demon_eye" => "Dämonenauge",
+            "npc_guide" => "Führer",
+            "npc_merchant" => "Händler",
+            "npc_dye_trader" => "Färber",
+            "npc_guide_0" => "Willkommen in dieser Welt. Fälle Bäume, baue eine Werkbank und errichte zuerst ein Obdach.",
+            "npc_guide_1" => "Eine Werkbank macht aus Holz Wände. Platziere Wände, schließe den Raum und füge Fackel und Bett hinzu.",
+            "npc_guide_2" => "Stelle dich in einen Raum und drücke H, um ihn zu prüfen.",
+            "npc_guide_3" => "Ein zweiter leerer Raum lockt den Händler an.",
+            "npc_merchant_0" => "Ich ziehe ein, sobald ein Raum frei ist. Drücke E in meiner Nähe für den Laden.",
+            "npc_merchant_1" => "Zu wenig Kupfer? Jage Schleime.",
+            "npc_merchant_2" => "Fackeln, Seil und Holzwände gibt es hier.",
+            "npc_dye_trader_0" => "Farbstoffe färben deine Kleidung nach Wunsch.",
+            "title_diag_title" => "Titel-Asset-Diagnose",
+            "title_diag_required" => "Erforderliche Slots: Logo, eine Background-Ebene, Cloud, Cursor. Fehler werden nicht als fertiges Menü kaschiert.",
+            "title_diag_more" => "... (weitere siehe Log tr.title.asset_failed)",
+            "title_diag_footer" => "Prüfe Content/Images und XNB-SurfaceFormat. Die Tastatur kann das Menü unten weiterhin zum Beenden nutzen.",
             _ => key,
         },
     }
@@ -654,9 +714,18 @@ mod tests {
                     out
                 };
                 assert_eq!(ph(zh), ph(other), "{label} 键 {key} 占位符不一致");
+                assert!(
+                    !other.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)),
+                    "{label} 键 {key} 含中文: {other}"
+                );
             }
             assert_eq!(table.len(), tables[0].len(), "{label} 多出键");
         }
+        assert_eq!(text(GameLang::EnUs, "enemy_green_slime"), "Green Slime");
+        assert_eq!(text(GameLang::DeDe, "npc_merchant"), "Händler");
+        assert_eq!(text(GameLang::EnUs, "title_diag_title"), "Title asset diagnostics");
+        assert_eq!(text(GameLang::DeDe, "title_diag_title"), "Titel-Asset-Diagnose");
+        assert_eq!(text(GameLang::ZhHans, "title_diag_title"), "标题资源诊断");
         // 未知键返回键本身，不返回 "?"。
         assert_eq!(text(GameLang::EnUs, "no_such_key"), "no_such_key");
         assert_eq!(text(GameLang::ZhHans, "stub_multiplayer"), "多人模式尚未实装");

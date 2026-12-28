@@ -45,31 +45,18 @@ pub enum EnemyKind {
 }
 
 impl EnemyKind {
-    fn label(self) -> &'static str {
+    fn label_key(self) -> &'static str {
         match self {
-            Self::BlueSlime => "蓝史莱姆",
-            Self::GreenSlime => "绿史莱姆",
-            Self::PurpleSlime => "紫史莱姆",
-            Self::Zombie => "僵尸",
-            Self::DemonEye => "恶魔眼",
+            Self::BlueSlime => "enemy_blue_slime",
+            Self::GreenSlime => "enemy_green_slime",
+            Self::PurpleSlime => "enemy_purple_slime",
+            Self::Zombie => "enemy_zombie",
+            Self::DemonEye => "enemy_demon_eye",
         }
     }
 
     fn label_lang(self, lang: crate::text::GameLang) -> &'static str {
-        use crate::text::GameLang;
-        match (self, lang) {
-            (_, GameLang::ZhHans) => self.label(),
-            (Self::BlueSlime, GameLang::EnUs) => "Blue Slime",
-            (Self::GreenSlime, GameLang::EnUs) => "Green Slime",
-            (Self::PurpleSlime, GameLang::EnUs) => "Purple Slime",
-            (Self::Zombie, GameLang::EnUs) => "Zombie",
-            (Self::DemonEye, GameLang::EnUs) => "Demon Eye",
-            (Self::BlueSlime, GameLang::DeDe) => "Blauer Schleim",
-            (Self::GreenSlime, GameLang::DeDe) => "Grüner Schleim",
-            (Self::PurpleSlime, GameLang::DeDe) => "Violetter Schleim",
-            (Self::Zombie, GameLang::DeDe) => "Zombie",
-            (Self::DemonEye, GameLang::DeDe) => "Dämonenauge",
-        }
+        crate::text::text(lang, self.label_key())
     }
 
     fn body(self) -> Color {

@@ -99,7 +99,7 @@ impl TerrariaState {
             y0 + 6.0,
             12.0,
             Color::rgb(0.85, 0.9, 0.75),
-            "Content 贴图",
+            "Content textures",
         );
         let mut x = x0 + 12.0;
         for slot in &self.render.proof_gpu.slots {

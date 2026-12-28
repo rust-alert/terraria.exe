@@ -32,7 +32,10 @@ impl TerrariaState {
                         32.0,
                     );
                 } else {
-                    self.render.title_chrome.paint_diagnostic(ui_batch, sw, sh);
+                    let lang = crate::text::GameLang::from_tag(
+                        &self.content_assets.locale.language,
+                    );
+                    self.render.title_chrome.paint_diagnostic(ui_batch, sw, sh, lang);
                 }
                 if let Some(ui) = self.game_ui.as_mut() {
                     ui.paint_into(ui_batch);
@@ -62,7 +65,10 @@ impl TerrariaState {
                     );
                 } else {
                     // 选角/世界仍可用，但背景缺图时用诊断底，避免灰屏误判。
-                    self.render.title_chrome.paint_diagnostic(ui_batch, sw, sh);
+                    let lang = crate::text::GameLang::from_tag(
+                        &self.content_assets.locale.language,
+                    );
+                    self.render.title_chrome.paint_diagnostic(ui_batch, sw, sh, lang);
                 }
                 self.render.hud_chrome.ensure(draw, &self.content_assets);
                 if let Some(ui) = self.game_ui.as_mut() {
