@@ -3,13 +3,16 @@
 //! 原版背包界面没有底板、边框、区块标题或彩色行底：只有槽底贴图 `Inventory_Back*.xnb`、
 //! 顶部标题（`Lang.inter[4]` 画在 UI `(40, 0)`）、制作列表文字 / 图标与装备列。
 
-use spark_types::Color;
+use spark_types::{Color, Vec2};
 use spark_widget::{
-    Layout, LayoutSpec, Size, Style, WidgetBuilder, WidgetId, WidgetTree, label_widget, panel,
-    set_absolute_offset, set_font_size, set_foreground, set_text, set_visible,
+    Layout, LayoutSpec, Size, Style, UiImage, WidgetBuilder, WidgetId, WidgetTree, image_widget,
+    label_widget, panel, set_absolute_offset, set_font_size, set_foreground, set_image, set_text,
+    set_visible,
 };
 
+use crate::hud_chrome::FancyTex;
 use crate::palette::HUD_TEXT_MAIN;
+use crate::ui::hud_textures::asset_fancy;
 use crate::render::hud::{
     CONTAINER_SCALE, CRAFT_X, CRAFT_Y, INV_SCALE, LAYOUT_INV_ROWS, container_slot_pos_ui,
     craft_adj_middle, craft_row_layout, inv_slot_pos_ui,
@@ -104,6 +107,7 @@ pub struct BagPanel {
     coin_slots: [InvSlotChrome; COIN_AMMO_SLOTS],
     ammo_slots: [InvSlotChrome; COIN_AMMO_SLOTS],
     trash_slot: InvSlotChrome,
+    loadout_btns: [WidgetId; 3],
 }
 
 impl BagPanel {
@@ -143,6 +147,19 @@ impl BagPanel {
             root = root.child(InvSlotChrome::build(format!("ammo-slot-{i}")));
         }
         root = root.child(InvSlotChrome::build("trash-slot"));
+        // 原版 `Main.DrawLoadoutButtons`：装备列右侧 3 个配装按钮，贴图 `Extra[259]`（3×3 帧）。
+        for i in 0..3 {
+            root = root.child(
+                image_widget()
+                    .key(format!("loadout-btn-{i}"))
+                    .image(UiImage::new(asset_fancy(FancyTex::InvLoadout)))
+                    .style(Style {
+                        background: None,
+                        ..Style::default()
+                    })
+                    .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 38.0, 34.0)),
+            );
+        }
 
         root
     }
@@ -188,6 +205,10 @@ impl BagPanel {
             InvSlotChrome::bind(tree, id).expect("bind ammo slot")
         });
         let trash_id = tree.child_by_key(root, "trash-slot")?;
+        let loadout_btns = std::array::from_fn(|i| {
+            tree.child_by_key(root, &format!("loadout-btn-{i}"))
+                .expect("loadout button")
+        });
         Some(Self {
             root,
             title: tree.child_by_key(root, "title")?,
@@ -201,6 +222,7 @@ impl BagPanel {
             coin_slots,
             ammo_slots,
             trash_slot: InvSlotChrome::bind(tree, trash_id)?,
+            loadout_btns,
         })
     }
 
@@ -394,6 +416,43 @@ impl BagPanel {
                     None,
                 );
             }
+        }
+
+        // 配装切换按钮（原版 `Main.DrawLoadoutButtons`）：
+        // 矩形 `(screenWidth-58+14, inventoryTop-2 + 36*i, 32, 32)`，贴图 `Extra[259]` 3×3 帧
+        // 以矩形中心对齐绘制；`frameX = i == CurrentLoadoutIndex ? 1 : 0`。当前角色存档配装 0。
+        let btn_x = ui_w - 58.0 + 14.0;
+        for i in 0..3usize {
+            let by = EQUIP_TOP_Y - 2.0 + (32.0 + 4.0) * i as f32;
+            let cx = btn_x + 16.0;
+            let cy = by + 16.0;
+            let bw = 38.0 * k;
+            let bh = 34.0 * k;
+            let id = self.loadout_btns[i];
+            set_visible(tree, id, true);
+            if let Some(n) = tree.node_mut(id) {
+                n.layout.kind = Layout::Absolute;
+                n.layout.offset_x = (cx - 19.0) * k;
+                n.layout.offset_y = (cy - 17.0) * k;
+                n.layout.width = Size::Px(bw);
+                n.layout.height = Size::Px(bh);
+            }
+            let frame_x = if i == 0 { 1.0 } else { 0.0 };
+            set_image(
+                tree,
+                id,
+                Some(
+                    UiImage::new(asset_fancy(FancyTex::InvLoadout))
+                        .with_uv(spark_types::Rect::new(
+                            frame_x / 3.0,
+                            i as f32 / 3.0,
+                            1.0 / 3.0,
+                            1.0 / 3.0,
+                        ))
+                        .with_tint(Color::rgba(1.0, 1.0, 1.0, 1.0))
+                        .with_preferred_size(Vec2::new(bw, bh)),
+                ),
+            );
         }
 
         // 制作列表：原版 `CraftingUI.DrawRecipesList` 标题 `Lang.inter[25]` 在 `(76, 414 + adjY)`，

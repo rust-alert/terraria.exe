@@ -50,10 +50,12 @@ pub enum FancyTex {
     InvBack14,
     /// `Extra_54.xnb`：空护甲/饰品/染料格中央的 3×7 占位轮廓图标（ItemSlot.Draw `item.IsAir` 分支）。
     InvHint,
+    /// `Extra_259.xnb`：装备列右侧 3 个配装（loadout）切换按钮，3×3 帧（未选/选中/悬停）。
+    InvLoadout,
 }
 
 impl FancyTex {
-    pub const ALL: [FancyTex; 22] = [
+    pub const ALL: [FancyTex; 23] = [
         FancyTex::HeartLeft,
         FancyTex::HeartMiddle,
         FancyTex::HeartRight,
@@ -76,6 +78,7 @@ impl FancyTex {
         FancyTex::InvBack13,
         FancyTex::InvBack14,
         FancyTex::InvHint,
+        FancyTex::InvLoadout,
     ];
 
     /// 原生贴图在 UI 空间里的像素尺寸（来自 XNB 实测，布局步进直接用它）。
@@ -103,6 +106,8 @@ impl FancyTex {
             | FancyTex::InvBack14 => (52.0, 52.0),
             // `Extra_54.xnb` 实测 102×238，3 列 × 7 行，单帧 34×34。
             FancyTex::InvHint => (34.0, 34.0),
+            // `Extra_259.xnb` 实测 114×102，3 列 × 3 行，单帧 38×34。
+            FancyTex::InvLoadout => (38.0, 34.0),
         }
     }
 
@@ -130,6 +135,7 @@ impl FancyTex {
             FancyTex::InvBack13 => "Inventory_Back13.xnb",
             FancyTex::InvBack14 => "Inventory_Back14.xnb",
             FancyTex::InvHint => "Extra_54.xnb",
+            FancyTex::InvLoadout => "Extra_259.xnb",
         }
     }
 }
@@ -383,6 +389,9 @@ mod tests {
                 InvHint => {
                     assert_eq!(rel, "Extra_54.xnb");
                 }
+                InvLoadout => {
+                    assert_eq!(rel, "Extra_259.xnb");
+                }
                 _ => assert!(
                     rel.starts_with("UI/PlayerResourceSets/FancyClassic/"),
                     "{kind:?} 相对 Content/Images 的路径缺少 UI 前缀: {rel}"
@@ -415,6 +424,7 @@ mod tests {
         assert_eq!(FancyTex::InvBack13.size(), (52.0, 52.0));
         assert_eq!(FancyTex::InvBack14.size(), (52.0, 52.0));
         assert_eq!(FancyTex::InvHint.size(), (34.0, 34.0));
+        assert_eq!(FancyTex::InvLoadout.size(), (38.0, 34.0));
         assert_eq!(FancyTex::HeartLeft.size(), (28.0, 30.0));
         assert_eq!(FancyTex::HeartMiddle.size(), (24.0, 30.0));
         assert_eq!(FancyTex::HeartRight.size(), (26.0, 30.0));
