@@ -15,7 +15,7 @@ use crate::ui::hud_textures::{
 };
 use tr_assets::InstallLocale;
 
-use super::chrome::{MENU_NAME, MENU_PANEL_BORDER, MENU_TEXT, bordered_card};
+use super::chrome::{MENU_NAME, MENU_TEXT, bordered_card};
 use super::cmds::{
     ACT_CHAR_CLOUD, ACT_CHAR_DELETE, ACT_CHAR_FAV, ACT_CHAR_PLAY, ACT_CHAR_RENAME, ACT_CHAR_SELECT,
     ACT_WORLD_CLOUD, ACT_WORLD_DELETE, ACT_WORLD_FAV, ACT_WORLD_PLAY, ACT_WORLD_RENAME,

@@ -2,7 +2,7 @@
 
 mod bag_panel;
 mod brand_toast;
-mod chrome;
+pub(crate) mod chrome;
 mod cmds;
 mod hotbar_slot;
 mod inv_slot;

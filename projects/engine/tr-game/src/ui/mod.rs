@@ -5,6 +5,7 @@ mod hud_textures;
 mod hud_ui;
 pub(crate) mod item_icon;
 mod menus;
+mod vanilla_panels;
 
 pub use components::{
     BagPanelSnap, ShopPanelSnap, VitalsSnap, CRAFT_ROW_CAP, heart_rows_for, vitals_from_player,
@@ -171,6 +172,7 @@ impl GameUi {
         avatars: &crate::player::sprite::AvatarCache,
     ) {
         self.install_chrome_textures(chrome, avatars);
+        vanilla_panels::paint_panels(&self.runtime.tree, chrome, batch);
         self.runtime.paint_into(batch);
     }
 

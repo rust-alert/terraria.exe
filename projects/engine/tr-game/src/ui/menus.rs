@@ -145,12 +145,10 @@ fn build_stub_page(state: &TerrariaState, msg_key: &str, msg_fallback: &str) -> 
                     ..Style::default()
                 }),
         )
-        .child(chrome_btn_sized(
-            &back,
-            UiCommand::action(ACT_BACK),
-            260.0,
-            48.0,
-        ))
+        .child(
+            chrome_btn_sized(&back, UiCommand::action(ACT_BACK), 260.0, 48.0)
+                .key("menu-back"),
+        )
 }
 
 
@@ -162,9 +160,12 @@ fn build_select_shell(
     list_children: Vec<WidgetBuilder>,
     new_cmd: UiCommand,
 ) -> WidgetBuilder {
-    let top = (state.view.screen_h * 0.08).max(44.0);
-    let list_h = (state.view.screen_h - top - 120.0).clamp(260.0, 540.0);
-    let list_w = (state.view.screen_w * 0.58).clamp(620.0, 820.0);
+    // 原版 `UICharacterSelect` / `UIWorldSelect`：
+    // 列表面板 Top = 220（1080p 基准）、列表面板高 = 屏高 - 220 - 110，
+    // 标题徽章上探 40px（`Top = -40`），根列从徽章顶开始排布。
+    let top = (state.view.screen_h * 0.165).clamp(44.0, (state.view.screen_h * 0.22).max(44.0));
+    let list_h = (state.view.screen_h - top - 150.0).clamp(280.0, 800.0);
+    let list_w = (state.view.screen_w * 0.56).clamp(640.0, 860.0);
     let back = title_label(state, "UI.Back", "Back");
     let new_lbl = title_label(state, "UI.New", "New");
 
@@ -197,6 +198,7 @@ fn build_select_shell(
             list_children,
         ))
         .child(menu_footer_btns(
+            list_w,
             &back,
             &new_lbl,
             UiCommand::action(ACT_BACK),

@@ -130,6 +130,8 @@ pub struct HudChrome {
     world_crimson: Option<Tex>,
     world_corruption: Option<Tex>,
     player_background: Option<Tex>,
+    panel_background: Option<Tex>,
+    panel_border: Option<Tex>,
     heart: Option<TextureId>,
     mana: Option<TextureId>,
     inv_back: Option<TextureId>,
@@ -170,6 +172,15 @@ impl HudChrome {
             draw,
             images_ui.as_ref().map(|p| p.join("PlayerBackground.xnb")).as_deref(),
         );
+        // 原版 `UIPanel` 的 9-slice 底图/边框（`Images/UI/PanelBackground`、`PanelBorder`）。
+        self.panel_background = upload_named(
+            draw,
+            images_ui.as_ref().map(|p| p.join("PanelBackground.xnb")).as_deref(),
+        );
+        self.panel_border = upload_named(
+            draw,
+            images_ui.as_ref().map(|p| p.join("PanelBorder.xnb")).as_deref(),
+        );
         self.heart = upload_named(draw, assets.hud_heart.as_deref()).map(|t| t.id);
         self.mana = upload_named(draw, assets.hud_mana.as_deref()).map(|t| t.id);
         for (i, kind) in FancyTex::ALL.iter().copied().enumerate() {
@@ -195,6 +206,8 @@ impl HudChrome {
             fancy_loaded,
             btn_play = self.btn_play.is_some(),
             btn_delete = self.btn_delete.is_some(),
+            panel_bg = self.panel_background.is_some(),
+            panel_border = self.panel_border.is_some(),
             "HUD 铬件已上传"
         );
     }
@@ -217,6 +230,16 @@ impl HudChrome {
     /// 原版选角条目头像底板 `Images/UI/PlayerBackground`。
     pub fn player_background_tex(&self) -> Option<(TextureId, f32, f32)> {
         self.player_background.map(|t| (t.id, t.w as f32, t.h as f32))
+    }
+
+    /// 原版 `UIPanel` 9-slice 底图（白 alpha 蒙版，按背景色 tint）。
+    pub fn panel_background_tex(&self) -> Option<(TextureId, f32, f32)> {
+        self.panel_background.map(|t| (t.id, t.w as f32, t.h as f32))
+    }
+
+    /// 原版 `UIPanel` 9-slice 边框（白 alpha 蒙版，按边框色 tint）。
+    pub fn panel_border_tex(&self) -> Option<(TextureId, f32, f32)> {
+        self.panel_border.map(|t| (t.id, t.w as f32, t.h as f32))
     }
 
     /// 生命心纹理（选角页卡片用）。
