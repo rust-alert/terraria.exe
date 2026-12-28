@@ -6,7 +6,7 @@ use spark_renderer::UiRenderBatch;
 use spark_widget::{
     Insets, LayoutSpec, Size, Style, UiFrame, UiRuntime, WidgetBuilder, WidgetId, hud_root,
     label_widget, set_absolute_bounds, set_absolute_offset, set_font_size, set_foreground, set_image,
-    set_text, set_visible, UiImage,
+    set_text, set_visible, UiCommand, UiImage,
 };
 
 use crate::hud_chrome::FancyTex;
@@ -16,7 +16,7 @@ use tr_content::queries::ItemQueries;
 
 use super::components::{
     BagPanel, BagPanelSnap, BrandToast, HotbarSlot, ShopPanel, ShopPanelSnap, VitalsChrome,
-    VitalsSnap,
+    VitalsSnap, ACT_SAVE_EXIT,
 };
 use super::hud_textures::{asset_fancy, asset_minimap, asset_white};
 use super::item_icon::ItemIconSnap;
@@ -42,6 +42,7 @@ pub struct PlayingHudUi {
     minimap_bg: WidgetId,
     minimap_map: WidgetId,
     minimap_frame: WidgetId,
+    save_exit_btn: WidgetId,
 }
 
 /// `sync` 所需的一帧快照。
@@ -58,6 +59,8 @@ pub struct PlayingHudSnap<'a> {
     pub bag: Option<BagPanelSnap<'a>>,
     pub shop: Option<ShopPanelSnap<'a>>,
     pub vitals: Option<VitalsSnap>,
+    /// “保存并退出”本地化文案（安装 locale 提供）。
+    pub save_exit_label: &'a str,
 }
 
 // 与 `GameUi` 同口径：帧循环单线程取出。
@@ -187,6 +190,21 @@ impl PlayingHudUi {
             .child(build_minimap_bg())
             .child(build_minimap_map())
             .child(build_minimap_frame())
+            .child(
+                spark_widget::button_widget()
+                    .key("save-exit-btn")
+                    .text("")
+                    .on_click(UiCommand::action(ACT_SAVE_EXIT))
+                    .style(Style {
+                        background: Some(Color::rgba(0.05, 0.09, 0.32, 0.9)),
+                        foreground: Some(Color::rgb(0.96, 0.97, 1.0)),
+                        font_size: Some(24.0),
+                        corner_radius: Some(4.0),
+                        border_width: Some(1.0),
+                        border_color: Some(Color::rgb(0.25, 0.35, 0.65)),
+                        ..Style::default()
+                    }),
+            )
             .child(VitalsChrome::build());
 
         for i in 0..HOTBAR_SLOTS {
@@ -205,6 +223,10 @@ impl PlayingHudUi {
         let minimap_bg = runtime.tree.child_by_key(hud, "minimap-bg").expect("bind minimap-bg");
         let minimap_map = runtime.tree.child_by_key(hud, "minimap-map").expect("bind minimap-map");
         let minimap_frame = runtime.tree.child_by_key(hud, "minimap-frame").expect("bind minimap-frame");
+        let save_exit_btn = runtime
+            .tree
+            .child_by_key(hud, "save-exit-btn")
+            .expect("bind save-exit-btn");
         let hotbar = std::array::from_fn(|i| {
             let key = HotbarSlot::key_for(i);
             let slot_root = runtime
@@ -226,6 +248,7 @@ impl PlayingHudUi {
             minimap_bg,
             minimap_map,
             minimap_frame,
+            save_exit_btn,
         }
     }
 
@@ -352,6 +375,24 @@ impl PlayingHudUi {
             self.vitals.hide(&mut self.runtime.tree);
         }
 
+        // 背包打开时在右上角显示“保存并退出”（原版退出入口在背包界面内）。
+        if bag_open {
+            set_visible(&mut self.runtime.tree, self.save_exit_btn, true);
+            set_text(&mut self.runtime.tree, self.save_exit_btn, snap.save_exit_label);
+            let w = 205.0 * k;
+            let h = 44.0 * k;
+            set_absolute_bounds(
+                &mut self.runtime.tree,
+                self.save_exit_btn,
+                snap.screen_w - w - 18.0 * k,
+                18.0 * k,
+                w,
+                h,
+            );
+        } else {
+            set_visible(&mut self.runtime.tree, self.save_exit_btn, false);
+        }
+
         place_minimap(
             &mut self.runtime.tree,
             self.minimap_bg,
@@ -379,6 +420,11 @@ impl PlayingHudUi {
         self.runtime.update(dt);
         self.runtime.layout(&frame);
         self.runtime.end_frame();
+    }
+
+    /// 取出本帧 UI 命令（由调用方处理保存退出等玩法动作）。
+    pub fn drain_commands(&mut self) -> Vec<UiCommand> {
+        self.runtime.drain_commands().collect()
     }
 
     /// 安装当前帧 HUD 贴图（物品图标 / 资源集 / 按钮），与世界层使用的图集句柄保持一致。

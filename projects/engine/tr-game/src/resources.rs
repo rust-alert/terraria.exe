@@ -155,6 +155,13 @@ impl Default for Camera {
 pub struct PlayBoard {
     pub world: Option<World>,
     pub player: Option<Player>,
+    /// 当前正式存档路径（.wld / .plr），仅从现有存档进入时存在。
+    pub world_path: Option<PathBuf>,
+    pub character_path: Option<PathBuf>,
+    /// 当前世界的原版属性（正式保存时回写更新后的时间）。
+    pub world_props: Option<tr_world::WldProperties>,
+    /// 自动保存计时（秒）。
+    pub autosave_t: f32,
     pub enemies: Vec<Enemy>,
     pub town_npcs: Vec<TownNpc>,
     pub houses: Vec<HouseSlot>,
@@ -188,6 +195,10 @@ impl Default for PlayBoard {
         Self {
             world: None,
             player: None,
+            world_path: None,
+            character_path: None,
+            world_props: None,
+            autosave_t: 0.0,
             enemies: Vec::new(),
             town_npcs: Vec::new(),
             houses: Vec::new(),
@@ -308,6 +319,21 @@ impl TerrariaState {
             game_ui: Some(GameUi::new()),
             hud_ui: Some(PlayingHudUi::new()),
             minimap: crate::minimap::MinimapMap::new(),
+        }
+    }
+}
+
+impl Drop for TerrariaState {
+    fn drop(&mut self) {
+        // 窗口关闭/宿主销毁时兜底保存正式存档；显式“保存并退出”已清空路径后不重复写。
+        if self.ui.screen == Screen::Playing
+            && self.play.world.is_some()
+            && self.play.world_path.is_some()
+            && self.play.character_path.is_some()
+        {
+            if let Err(e) = self.save_play_to_disk() {
+                tracing::error!(error = %e, "退出前保存正式存档失败");
+            }
         }
     }
 }

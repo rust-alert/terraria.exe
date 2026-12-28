@@ -247,14 +247,18 @@ pub fn character_row(
                     ..LayoutSpec::horizontal()
                 })
                 .child(tex_icon_btn(asset_btn_play(), play))
-                .child(tex_icon_btn(asset_btn_fav_off(), UiCommand::action(ACT_CHAR_FAV)))
+                .child(tex_icon_btn(asset_btn_fav_off(), UiCommand::action_with(ACT_CHAR_FAV, index as u64)))
                 .child(tex_icon_btn(
                     asset_btn_cloud_off(),
-                    UiCommand::action(ACT_CHAR_CLOUD),
+                    UiCommand::action_with(ACT_CHAR_CLOUD, index as u64),
                 ))
                 .child(tex_icon_btn(
                     asset_btn_rename(),
-                    UiCommand::action(ACT_CHAR_RENAME),
+                    UiCommand::action_with(ACT_CHAR_RENAME, index as u64),
+                ))
+                .child(tex_icon_btn(
+                    asset_btn_delete(),
+                    UiCommand::action_with(ACT_CHAR_DELETE, index as u64),
                 )),
         );
 
@@ -367,20 +371,7 @@ pub fn character_row(
             ..LayoutSpec::horizontal()
         })
         .child(portrait_col)
-        .child(mid)
-        .child(
-            column()
-                .layout(LayoutSpec {
-                    height: Size::Fill,
-                    justify: Justify::End,
-                    flex_shrink: 0.0,
-                    ..LayoutSpec::vertical()
-                })
-                .child(tex_icon_btn(
-                    asset_btn_delete(),
-                    UiCommand::action(ACT_CHAR_DELETE),
-                )),
-        );
+        .child(mid);
 
     column()
         .key(format!("char-{index}"))
@@ -430,19 +421,19 @@ pub fn world_row(
                     } else {
                         asset_btn_fav_off()
                     },
-                    UiCommand::action(ACT_WORLD_FAV),
+                    UiCommand::action_with(ACT_WORLD_FAV, index as u64),
                 ))
                 .child(tex_icon_btn(
                     asset_btn_cloud_off(),
-                    UiCommand::action(ACT_WORLD_CLOUD),
+                    UiCommand::action_with(ACT_WORLD_CLOUD, index as u64),
                 ))
                 .child(tex_icon_btn(
                     asset_btn_rename(),
-                    UiCommand::action(ACT_WORLD_RENAME),
+                    UiCommand::action_with(ACT_WORLD_RENAME, index as u64),
                 ))
                 .child(tex_icon_btn(
                     asset_btn_delete(),
-                    UiCommand::action(ACT_WORLD_DELETE),
+                    UiCommand::action_with(ACT_WORLD_DELETE, index as u64),
                 )),
         );
 

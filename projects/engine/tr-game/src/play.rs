@@ -19,6 +19,14 @@ use crate::resources::{Screen, TerrariaState};
 impl TerrariaState {
     pub(crate) fn update_playing(&mut self, frame: &FrameCtx<'_>) {
         let lang = GameLang::from_tag(&self.content_assets.locale.language);
+        // 正式存档定时自动落盘（与 F5/F9 开发快照分开；失败不打断游玩）。
+        self.play.autosave_t += frame.dt;
+        if self.play.autosave_t >= 60.0 {
+            self.play.autosave_t = 0.0;
+            if let Err(e) = self.save_play_to_disk() {
+                tracing::error!(error = %e, "自动保存失败");
+            }
+        }
         if self.ui.demo {
             self.tick_demo(frame.dt);
         }

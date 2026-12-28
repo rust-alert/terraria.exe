@@ -1,6 +1,7 @@
 //! Terraria retained UI：菜单走 `UiRuntime`，与玩法命令解耦。
 
 mod components;
+mod create_pages;
 mod hud_textures;
 mod hud_ui;
 pub(crate) mod item_icon;
@@ -9,6 +10,7 @@ mod vanilla_panels;
 
 pub use components::{
     BagPanelSnap, ShopPanelSnap, VitalsSnap, CRAFT_ROW_CAP, heart_rows_for, vitals_from_player,
+    ACT_SAVE_EXIT,
 };
 pub use hud_ui::{PlayingHudSnap, PlayingHudUi};
 pub use item_icon::ItemIconSnap;
@@ -19,6 +21,7 @@ use spark_renderer::UiRenderBatch;
 use spark_widget::{Insets, Style, UiCommand, UiFrame, UiRuntime, WidgetBuilder, image_widget};
 
 use crate::resources::{Screen, TerrariaState};
+use crate::session::SaveKind;
 
 /// 透明底图片控件。spark-widget 的 Image 种类未覆盖背景，ackground: None 会回退主题
 /// 	heme.colors.surface（不透明灰底），因此所有贴图节点都必须显式声明透明背景。
@@ -31,10 +34,12 @@ pub(crate) fn transparent_image() -> WidgetBuilder {
 
 use menus::build_menu_scene;
 use components::{
-    ACT_BACK, ACT_CHAR_CLOUD, ACT_CHAR_DELETE, ACT_CHAR_FAV, ACT_CHAR_PLAY, ACT_CHAR_RENAME,
-    ACT_CHAR_SELECT, ACT_NEW_CHARACTER, ACT_NEW_WORLD, ACT_TITLE_EXIT, ACT_TITLE_SINGLE, ACT_TITLE_STUBS, ACT_WORLD_CLOUD, ACT_WORLD_DELETE,
-    ACT_WORLD_FAV, ACT_WORLD_PLAY, ACT_WORLD_RENAME, ACT_WORLD_SELECT, CMD_CHAR_CLOUD,
-    CMD_CHAR_DELETE, CMD_CHAR_FAV, CMD_CHAR_PLAY_BASE, CMD_WORLD_PLAY_BASE, ROOT_STUB_KEYS,
+    ACT_BACK, ACT_CHAR_CLOUD, ACT_CHAR_DELETE, ACT_CHAR_FAV, ACT_CHAR_OPT, ACT_CHAR_PLAY, ACT_CHAR_RENAME,
+    ACT_CHAR_SELECT, ACT_CREATE_CONFIRM, ACT_NEW_CHARACTER, ACT_NEW_WORLD, ACT_RENAME_CANCEL,
+    ACT_RENAME_CONFIRM, ACT_TITLE_EXIT, ACT_TITLE_SINGLE, ACT_TITLE_STUBS, ACT_WORLD_CLOUD,
+    ACT_WORLD_DELETE, ACT_WORLD_FAV, ACT_WORLD_OPT, ACT_WORLD_PLAY, ACT_WORLD_RENAME,
+    ACT_WORLD_SELECT, CMD_CHAR_CLOUD, CMD_CHAR_DELETE, CMD_CHAR_FAV, CMD_CHAR_PLAY_BASE,
+    CMD_WORLD_PLAY_BASE, ROOT_STUB_KEYS,
 };
 
 /// 菜单 retained 运行时（Playing 时清空 scene）。
@@ -77,6 +82,31 @@ impl GameUi {
         h = h.wrapping_mul(31).wrapping_add(state.session.worlds.len() as u64);
         h = h.wrapping_mul(31).wrapping_add(state.session.selected_character.unwrap_or(usize::MAX) as u64);
         h = h.wrapping_mul(31).wrapping_add(state.session.selected_world.unwrap_or(usize::MAX) as u64);
+        for b in state.session.name_draft.bytes().chain(state.session.seed_draft.bytes()) {
+            h = h.wrapping_mul(31).wrapping_add(b as u64);
+        }
+        h = h.wrapping_mul(31).wrapping_add(state.session.edit_seed as u64);
+        h = h.wrapping_mul(31).wrapping_add(state.session.char_difficulty as u64)
+            .wrapping_add(state.session.char_hair as u64)
+            .wrapping_add(state.session.char_skin as u64)
+            .wrapping_add(state.session.char_colors as u64)
+            .wrapping_add(state.session.world_size as u64)
+            .wrapping_add(state.session.world_mode as u64)
+            .wrapping_add(state.session.world_crimson as u64);
+        h = h.wrapping_mul(31).wrapping_add(state.session.rename_target.is_some() as u64);
+        h = h.wrapping_mul(31).wrapping_add(state.session.pending_delete.is_some() as u64);
+        for c in &state.session.characters {
+            h = h.wrapping_mul(31).wrapping_add(c.summary.as_ref().is_some_and(|s| s.favorite) as u64);
+            for b in c.name.bytes().chain(c.path.to_string_lossy().bytes()) {
+                h = h.wrapping_mul(31).wrapping_add(b as u64);
+            }
+        }
+        for w in &state.session.worlds {
+            h = h.wrapping_mul(31).wrapping_add(w.summary.as_ref().is_some_and(|s| s.favorite) as u64);
+            for b in w.name.bytes().chain(w.path.to_string_lossy().bytes()) {
+                h = h.wrapping_mul(31).wrapping_add(b as u64);
+            }
+        }
         // toast / toast_t 由 `TitleChrome::paint_toast` 绘制，不进签名以免 remount。
         if let Some(v) = state.content_assets.install_version.as_deref() {
             for b in v.bytes() {
@@ -152,8 +182,14 @@ impl GameUi {
 
         // 键盘快捷键（与按钮并行）。
         apply_menu_keys(state, input);
+        if Self::content_sig(state) != sig {
+            self.dirty = true;
+        }
         if self.dirty || self.last_screen != Some(state.ui.screen) {
             self.remount(state);
+            // 菜单动作后清掉按钮焦点：否则焦点仍停在“重命名/新建”等按钮上，
+            // 下一次 Enter 会再次触发该按钮而不是确认当前表单或进入下一步。
+            self.runtime.focus.clear();
             let frame = UiFrame {
                 dt,
                 screen_size: Vec2::new(state.view.screen_w, state.view.screen_h),
@@ -308,6 +344,19 @@ fn apply_menu_keys(state: &mut TerrariaState, input: &Input) {
             }
         }
         Screen::CharacterSelect => {
+            if state.session.rename_target.is_some_and(|(k, _)| k == SaveKind::Character) {
+                if input.key_pressed(Key::Escape) {
+                    state.session.cancel_rename();
+                } else if input.key_pressed(Key::Enter) {
+                    match state.session.commit_rename() {
+                        Ok(()) => state.set_toast(loc_toast(state, "UI.Renamed", "Renamed")),
+                        Err(e) => state.set_toast(loc_err(state, &e)),
+                    }
+                } else {
+                    state.session.edit_name_draft(input);
+                }
+                return;
+            }
             if input.key_pressed(Key::Escape) {
                 state.ui.screen = Screen::Title;
             }
@@ -328,12 +377,36 @@ fn apply_menu_keys(state: &mut TerrariaState, input: &Input) {
             }
         }
         Screen::CharacterCreate => {
-            if input.key_pressed(Key::Escape) || input.key_pressed(Key::Enter) {
+            if input.key_pressed(Key::Escape) {
                 state.session.clear_draft();
                 state.ui.screen = Screen::CharacterSelect;
+            } else if input.key_pressed(Key::Enter) {
+                match state.session.create_character() {
+                    Ok(_) => {
+                        state.session.clear_draft();
+                        state.ui.screen = Screen::CharacterSelect;
+                        state.set_toast(loc_toast(state, "UI.CreatedCharacter", "Character created"));
+                    }
+                    Err(e) => state.set_toast(loc_err(state, &e)),
+                }
+            } else {
+                state.session.edit_name_draft(input);
             }
         }
         Screen::WorldSelect => {
+            if state.session.rename_target.is_some_and(|(k, _)| k == SaveKind::World) {
+                if input.key_pressed(Key::Escape) {
+                    state.session.cancel_rename();
+                } else if input.key_pressed(Key::Enter) {
+                    match state.session.commit_rename() {
+                        Ok(()) => state.set_toast(loc_toast(state, "UI.Renamed", "Renamed")),
+                        Err(e) => state.set_toast(loc_err(state, &e)),
+                    }
+                } else {
+                    state.session.edit_name_draft(input);
+                }
+                return;
+            }
             if input.key_pressed(Key::Escape) {
                 state.ui.screen = Screen::CharacterSelect;
             }
@@ -354,21 +427,45 @@ fn apply_menu_keys(state: &mut TerrariaState, input: &Input) {
             }
         }
         Screen::WorldCreate => {
-            if input.key_pressed(Key::Escape) || input.key_pressed(Key::Enter) {
+            if input.key_pressed(Key::Escape) {
                 state.session.clear_draft();
                 state.ui.screen = Screen::WorldSelect;
+            } else if input.key_pressed(Key::Enter) {
+                match state.session.create_world() {
+                    Ok(_) => {
+                        state.session.clear_draft();
+                        state.ui.screen = Screen::WorldSelect;
+                        state.set_toast(loc_toast(state, "UI.CreatedWorld", "World created"));
+                    }
+                    Err(e) => state.set_toast(loc_err(state, &e)),
+                }
+            } else {
+                if input.key_pressed(Key::Tab) {
+                    state.session.edit_seed = !state.session.edit_seed;
+                }
+                if state.session.edit_seed {
+                    state.session.edit_seed_draft(input);
+                } else {
+                    state.session.edit_name_draft(input);
+                }
             }
         }
         Screen::Playing => {}
     }
 }
 
-fn loc_toast(state: &TerrariaState, key: &str, fallback: &str) -> String {
-    state
-        .content_assets
-        .locale
-        .get_or(key, fallback)
-        .to_string()
+fn loc_toast(state: &TerrariaState, key: &str, _fallback: &str) -> String {
+    let lang = crate::text::GameLang::from_tag(&state.content_assets.locale.language);
+    crate::text::text(lang, key).to_string()
+}
+
+/// 会话层返回 `键` 或 `键|参数`，统一按当前语言格式化。
+fn loc_err(state: &TerrariaState, err: &str) -> String {
+    let lang = crate::text::GameLang::from_tag(&state.content_assets.locale.language);
+    match err.split_once('|') {
+        Some((key, arg)) => crate::text::fmt(lang, key, &[arg]),
+        None => crate::text::text(lang, err).to_string(),
+    }
 }
 
 fn highlight_character_at(state: &mut TerrariaState, index: usize) {
@@ -388,7 +485,7 @@ fn play_character_at(state: &mut TerrariaState, index: usize) {
             state.session.selected_world = None;
             state.ui.screen = Screen::WorldSelect;
         }
-        Err(e) => state.set_toast(e),
+        Err(e) => state.set_toast(loc_err(state, &e)),
     }
 }
 
@@ -435,7 +532,7 @@ fn activate_single_player(state: &mut TerrariaState) {
             }
             state.ui.screen = Screen::CharacterSelect;
         }
-        Err(e) => state.set_toast(e),
+        Err(e) => state.set_toast(loc_err(state, &e)),
     }
 }
 
@@ -462,6 +559,10 @@ fn apply_menu_action(state: &mut TerrariaState, name: &str, payload: Option<u64>
         return;
     }
     if name == ACT_BACK {
+        if state.session.rename_target.is_some() {
+            state.session.cancel_rename();
+            return;
+        }
         match state.ui.screen {
             Screen::CharacterSelect => state.ui.screen = Screen::Title,
             Screen::CharacterCreate => {
@@ -478,41 +579,112 @@ fn apply_menu_action(state: &mut TerrariaState, name: &str, payload: Option<u64>
         return;
     }
     if name == ACT_NEW_CHARACTER {
+        state.session.begin_character_create();
         state.ui.screen = Screen::CharacterCreate;
         return;
     }
     if name == ACT_NEW_WORLD {
+        state.session.begin_world_create();
         state.ui.screen = Screen::WorldCreate;
         return;
     }
-    if name == ACT_CHAR_FAV
-        || name == ACT_CHAR_CLOUD
-        || name == ACT_CHAR_RENAME
-        || name == ACT_WORLD_FAV
-        || name == ACT_WORLD_CLOUD
-        || name == ACT_WORLD_RENAME
-    {
+    if name == ACT_CREATE_CONFIRM {
+        match state.ui.screen {
+            Screen::CharacterCreate => match state.session.create_character() {
+                Ok(_) => {
+                    state.session.clear_draft();
+                    state.ui.screen = Screen::CharacterSelect;
+                    state.set_toast(loc_toast(state, "UI.CreatedCharacter", "Character created"));
+                }
+                Err(e) => state.set_toast(loc_err(state, &e)),
+            },
+            Screen::WorldCreate => match state.session.create_world() {
+                Ok(_) => {
+                    state.session.clear_draft();
+                    state.ui.screen = Screen::WorldSelect;
+                    state.set_toast(loc_toast(state, "UI.CreatedWorld", "World created"));
+                }
+                Err(e) => state.set_toast(loc_err(state, &e)),
+            },
+            _ => {}
+        }
+        return;
+    }
+    if name == ACT_CHAR_OPT {
+        match payload.unwrap_or(0) {
+            0 => state.session.char_difficulty = (state.session.char_difficulty + 1) % 4,
+            1 => state.session.char_hair = (state.session.char_hair + 1) % 52,
+            2 => state.session.char_skin = (state.session.char_skin + 1) % 12,
+            _ => state.session.char_colors = (state.session.char_colors + 1) % 4,
+        }
+        return;
+    }
+    if name == ACT_WORLD_OPT {
+        match payload.unwrap_or(0) {
+            0 => state.session.world_size = (state.session.world_size + 1) % 3,
+            1 => state.session.world_mode = (state.session.world_mode + 1) % 4,
+            2 => state.session.world_crimson = !state.session.world_crimson,
+            _ => state.session.edit_seed = !state.session.edit_seed,
+        }
+        return;
+    }
+    if name == ACT_RENAME_CONFIRM {
+        match state.session.commit_rename() {
+            Ok(()) => state.set_toast(loc_toast(state, "UI.Renamed", "Renamed")),
+            Err(e) => state.set_toast(loc_err(state, &e)),
+        }
+        return;
+    }
+    if name == ACT_RENAME_CANCEL {
+        state.session.cancel_rename();
+        return;
+    }
+    if name == ACT_CHAR_FAV || name == ACT_WORLD_FAV {
+        let kind = if name == ACT_CHAR_FAV { SaveKind::Character } else { SaveKind::World };
+        let idx = payload.unwrap_or(0) as usize;
+        match state.session.toggle_favorite(kind, idx) {
+            Ok(on) => state.set_toast(if on {
+                loc_toast(state, "UI.FavoriteOn", "Added to favorites")
+            } else {
+                loc_toast(state, "UI.FavoriteOff", "Removed from favorites")
+            }),
+            Err(e) => state.set_toast(loc_err(state, &e)),
+        }
+        return;
+    }
+    if name == ACT_CHAR_CLOUD || name == ACT_WORLD_CLOUD {
         state.set_toast(loc_toast(
             state,
-            "UI.FeatureNotImplemented",
-            "Favorite / cloud save is not implemented yet",
+            "UI.CloudUnavailable",
+            "Cloud save is not available",
         ));
         return;
     }
-    if name == ACT_CHAR_DELETE {
-        state.set_toast(loc_toast(
-            state,
-            "UI.DeletePlayerHint",
-            "Delete characters in Terraria",
-        ));
+    if name == ACT_CHAR_RENAME || name == ACT_WORLD_RENAME {
+        let kind = if name == ACT_CHAR_RENAME { SaveKind::Character } else { SaveKind::World };
+        let idx = payload.unwrap_or(0) as usize;
+        // 重命名进行中忽略再次触发：焦点停留在原“重命名”按钮上时按 Enter 会重新派发该动作，
+        // 若重新初始化草稿会吞掉用户刚输入的新名字。
+        if state.session.rename_target.is_some() {
+            return;
+        }
+        // 重命名前先选中该行。
+        if kind == SaveKind::Character { highlight_character_at(state, idx); } else { highlight_world_at(state, idx); }
+        state.session.begin_rename(kind, idx);
         return;
     }
-    if name == ACT_WORLD_DELETE {
-        state.set_toast(loc_toast(
-            state,
-            "UI.DeleteWorldHint",
-            "Delete worlds in Terraria",
-        ));
+    if name == ACT_CHAR_DELETE || name == ACT_WORLD_DELETE {
+        let kind = if name == ACT_CHAR_DELETE { SaveKind::Character } else { SaveKind::World };
+        let idx = payload.unwrap_or(0) as usize;
+        match state.session.request_delete(kind, idx) {
+            Ok(true) => state.set_toast(loc_toast(state, "UI.Deleted", "Moved to Trash")),
+            Ok(false) => state.set_toast(loc_toast(
+                state,
+                "UI.DeleteConfirm",
+                "Click delete again to confirm",
+            )),
+            Err(e) => state.set_toast(loc_err(state, &e)),
+        }
         return;
     }
     if name == ACT_CHAR_SELECT {

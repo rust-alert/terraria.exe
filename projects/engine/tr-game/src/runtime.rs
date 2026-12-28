@@ -110,6 +110,8 @@ fn terraria_update(world: &mut World) {
                 subtitle: s.subtitle.as_str(),
                 rows: &s.rows,
             });
+            let hud_lang = crate::text::GameLang::from_tag(&state.content_assets.locale.language);
+            let save_exit_label = crate::text::text(hud_lang, "UI.SaveExit").to_string();
             hud_ui.sync(&crate::ui::PlayingHudSnap {
                 screen_w: sw,
                 screen_h: sh,
@@ -122,9 +124,28 @@ fn terraria_update(world: &mut World) {
                 bag: bag_snap,
                 shop: shop_snap,
                 vitals: playing_vitals(&state, sw, dpi),
+                save_exit_label: &save_exit_label,
             });
             hud_ui.tick(frame.input, frame.dt, sw, sh, state.view.dpi_scale);
+            let cmds = hud_ui.drain_commands();
             state.hud_ui = Some(hud_ui);
+            for cmd in cmds {
+                if let spark_widget::UiCommand::Action { name, .. } = cmd {
+                    if name == crate::ui::ACT_SAVE_EXIT {
+                        match state.save_play_and_exit() {
+                            Ok(()) => {
+                                let msg = crate::text::text(hud_lang, "UI.SavedAndExited").to_string();
+                                state.set_toast(msg);
+                            }
+                            Err(e) => {
+                                tracing::error!(error = %e, "保存并退出失败");
+                                let msg = crate::text::text(hud_lang, "UI.SaveFailed").to_string();
+                                state.set_toast(msg);
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

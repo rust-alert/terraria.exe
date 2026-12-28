@@ -124,6 +124,10 @@ impl TerrariaState {
         self.minimap = Default::default();
         self.render.minimap_key = None;
         self.play.world = Some(world);
+        self.play.world_path = Some(wld_path.clone());
+        self.play.character_path = Some(character.path.clone());
+        self.play.world_props = Some(props);
+        self.play.autosave_t = 0.0;
         self.play.enemies = enemies;
         let mut town = Vec::new();
         for rec in &wld_npcs {
@@ -157,6 +161,93 @@ impl TerrariaState {
             n_enemy = self.play.enemies.len(),
             "选角选世界后进入"
         );
+    }
+
+    /// 把当前游玩状态正式写回 `.plr` 与 `.wld`（不触碰 F5/F9 开发快照）。
+    pub(crate) fn save_play_to_disk(&mut self) -> Result<(), String> {
+        let Some(world_path) = self.play.world_path.clone() else {
+            return Ok(());
+        };
+        let Some(char_path) = self.play.character_path.clone() else {
+            return Err("Character path missing".into());
+        };
+        let Some(world) = self.play.world.as_ref() else {
+            return Ok(());
+        };
+        let Some(player) = self.play.player.as_ref() else {
+            return Ok(());
+        };
+        // 角色：从现有存档取基础字段（未知字段由 write_plr_loadout_plain 原样保留）。
+        let base = tr_world::load_plr_loadout(&char_path).ok();
+        let mut loadout = match base {
+            Some(b) => b,
+            None => return Err("Character loadout missing".into()),
+        };
+        loadout.summary.life = player.hp.round().max(1.0) as i32;
+        loadout.summary.max_life = player.max_hp.round().max(1.0) as i32;
+        loadout.summary.mana = player.mp.round().max(0.0) as i32;
+        loadout.summary.max_mana = player.max_mp.round().max(0.0) as i32;
+        let mut inv = vec![tr_world::PlrItemSlot { net_id: 0, stack: 0, prefix: 0 }; 58];
+        for (i, slot) in player.inv.hotbar.iter().take(10).enumerate() {
+            if let Some(s) = slot {
+                inv[i] = tr_world::PlrItemSlot {
+                    net_id: s.id.0 as i32,
+                    stack: s.count.max(1) as i32,
+                    prefix: 0,
+                };
+            }
+        }
+        for (i, slot) in player.inv.bag.iter().enumerate() {
+            let idx = 10 + i;
+            if idx >= inv.len() {
+                break;
+            }
+            if let Some(s) = slot {
+                inv[idx] = tr_world::PlrItemSlot {
+                    net_id: s.id.0 as i32,
+                    stack: s.count.max(1) as i32,
+                    prefix: 0,
+                };
+            }
+        }
+        loadout.inventory = inv;
+        loadout.hair_style = player.appearance.hair_style;
+        loadout.skin_variant = player.appearance.skin_variant;
+        loadout.colors = tr_world::PlrColors {
+            hair: player.appearance.hair,
+            skin: player.appearance.skin,
+            eye: player.appearance.eye,
+            shirt: player.appearance.shirt,
+            undershirt: player.appearance.undershirt,
+            pants: player.appearance.pants,
+            shoe: player.appearance.shoe,
+        };
+        tr_world::save_plr_loadout(&char_path, &loadout, tr_world::OptionalFavorite::Keep)
+            .map_err(|e| e.to_string())?;
+
+        // 世界：时间先同步进原版属性，再写回受支持分区。
+        let Some(mut props) = self.play.world_props.clone() else {
+            return Err("World properties missing".into());
+        };
+        sync_props_time(&mut props, self.play.day_t);
+        tr_world::save_world_to_wld(&world_path, world, &props, None)?;
+        if let Some(p) = self.play.world_props.as_mut() {
+            *p = props;
+        }
+        Ok(())
+    }
+
+    /// 保存并返回标题菜单；保存失败时保留当前游玩状态。
+    pub(crate) fn save_play_and_exit(&mut self) -> Result<(), String> {
+        self.save_play_to_disk()?;
+        self.clear_play_session();
+        self.play.world_path = None;
+        self.play.character_path = None;
+        self.play.world_props = None;
+        self.session.refresh_characters()?;
+        self.session.refresh_worlds()?;
+        self.ui.screen = Screen::Title;
+        Ok(())
     }
 
     pub(crate) fn set_toast(&mut self, msg: impl Into<String>) {
@@ -206,5 +297,18 @@ impl TerrariaState {
         wall_ids.dedup();
         self.render.tile_atlas
             .ensure_visible(draw, &self.content_assets, block_ids, wall_ids);
+    }
+}
+
+/// 把游戏内 `day_t`（0..180）换回原版 `time` / `day_time`。
+fn sync_props_time(props: &mut tr_world::WldProperties, day_t: f32) {
+    let t = day_t.rem_euclid(180.0);
+    if (33.75..=146.25).contains(&t) {
+        props.day_time = true;
+        props.time = ((t - 33.75) / 112.5 * 54000.0) as f64;
+    } else {
+        props.day_time = false;
+        let rel = if t >= 146.25 { t - 146.25 } else { t + 33.75 };
+        props.time = (rel / 67.5 * 32400.0) as f64;
     }
 }

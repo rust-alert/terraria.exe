@@ -65,3 +65,17 @@ pub const ROOT_STUB_KEYS: &[&str] = &[
     "stub_settings",
     "stub_credits",
 ];
+
+/// 角色创建：循环选项（payload: 0 难度 / 1 发型 / 2 肤色 / 3 配色）。
+pub const ACT_CHAR_OPT: &str = "char.opt";
+/// 世界创建：循环选项（payload: 0 尺寸 / 1 难度 / 2 腐化猩红 / 3 切名字与种子）。
+pub const ACT_WORLD_OPT: &str = "world.opt";
+/// 重命名：确认。
+pub const ACT_RENAME_CONFIRM: &str = "rename.confirm";
+/// 重命名：取消。
+pub const ACT_RENAME_CANCEL: &str = "rename.cancel";
+/// 创建表单：确认。
+pub const ACT_CREATE_CONFIRM: &str = "create.confirm";
+/// 游玩内：保存并退出到标题。
+pub const ACT_SAVE_EXIT: &str = "play.save_exit";
+

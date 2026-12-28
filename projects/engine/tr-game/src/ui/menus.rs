@@ -58,17 +58,9 @@ pub fn build_menu_scene(state: &TerrariaState) -> WidgetBuilder {
     match state.ui.screen {
         Screen::Title => build_title(state),
         Screen::CharacterSelect => build_character_select(state),
-        Screen::CharacterCreate => build_stub_page(
-            state,
-            "UI.CreatePlayerStub",
-            "Create player is not implemented. Use Terraria to create one.",
-        ),
+        Screen::CharacterCreate => super::create_pages::build_character_create(state),
         Screen::WorldSelect => build_world_select(state),
-        Screen::WorldCreate => build_stub_page(
-            state,
-            "UI.CreateWorldStub",
-            "Create world is not implemented. Use Terraria to create one.",
-        ),
+        Screen::WorldCreate => super::create_pages::build_world_create(state),
                 Screen::Playing => column().key("playing-empty"),
     }
 }
@@ -226,6 +218,9 @@ fn build_character_select(state: &TerrariaState) -> WidgetBuilder {
         for i in 0..state.session.characters.len() {
             list_children.push(character_row_from_state(state, i));
         }
+        if let Some(bar) = super::create_pages::rename_bar(state, crate::session::SaveKind::Character) {
+            list_children.push(bar);
+        }
     }
 
     build_select_shell(
@@ -253,6 +248,9 @@ fn build_world_select(state: &TerrariaState) -> WidgetBuilder {
     } else {
         for i in 0..state.session.worlds.len() {
             list_children.push(world_row_from_state(state, i));
+        }
+        if let Some(bar) = super::create_pages::rename_bar(state, crate::session::SaveKind::World) {
+            list_children.push(bar);
         }
     }
 
