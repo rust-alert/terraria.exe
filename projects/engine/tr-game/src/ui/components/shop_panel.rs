@@ -60,7 +60,7 @@ impl ShopPanel {
                 ..Style::default()
             })
             .layout(LayoutSpec::absolute_bounds(0.0, 0.0, 1280.0, 720.0))
-            .child(lab("title", "商店", Color::rgba(1.0, 1.0, 1.0, 1.0), 16.0))
+            .child(lab("title", "", Color::rgba(1.0, 1.0, 1.0, 1.0), 16.0))
             .child(lab("coins", "", HUD_TEXT_MAIN, 12.0));
 
         for i in 0..SHOP_ROW_CAP {

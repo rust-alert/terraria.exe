@@ -119,7 +119,7 @@ impl GameSession {
     /// 从安装 `Players` 目录刷新角色列表。
     pub fn refresh_characters(&mut self) -> Result<(), String> {
         let dir = players_dir().ok_or_else(|| {
-            "无法定位 Documents\\My Games\\Terraria\\Players".to_string()
+            "UI.ErrPlayersDir".to_string()
         })?;
         let list = list_named_files(&dir, "plr")?;
         let prev = self
@@ -151,7 +151,7 @@ impl GameSession {
     /// 从安装 `Worlds` 目录刷新世界列表。
     pub fn refresh_worlds(&mut self) -> Result<(), String> {
         let dir = worlds_dir().ok_or_else(|| {
-            "无法定位 Documents\\My Games\\Terraria\\Worlds".to_string()
+            "UI.ErrWorldsDir".to_string()
         })?;
         let list = list_named_files(&dir, "wld")?;
         let prev = self.current_world().map(|w| w.path.clone());
