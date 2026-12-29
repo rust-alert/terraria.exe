@@ -23,6 +23,8 @@ pub(crate) enum HudPointer {
     Chrome,
     Hotbar(usize),
     BagSlot(usize),
+    /// 原版运行期丢弃槽 `Player.trashItem`。
+    TrashSlot,
     /// 木箱格子（按排序条目下标；末格可空用于存入）。
     ChestSlot(usize),
     /// 背包内配方行 → 配方表下标。
@@ -110,6 +112,29 @@ pub(crate) fn container_slot_pos_ui(index: usize) -> (f32, f32) {
 pub(crate) fn container_slot_rect(index: usize, k: f32) -> Rect {
     let (x, y) = container_slot_pos_ui(index);
     let s = INV_TEX * CONTAINER_SCALE * k;
+    Rect::new(x * k, y * k, s, s)
+}
+
+/// 原版 `Main.DrawTrashItemSlot`：默认 `(448, 258)` scale 0.85；箱子/商店打开时 `+5,+168` scale 0.755。
+pub(crate) const TRASH_X: f32 = 448.0;
+pub(crate) const TRASH_Y: f32 = 258.0;
+pub(crate) const TRASH_SCALE: f32 = 0.85;
+pub(crate) const TRASH_CHEST_DX: f32 = 5.0;
+pub(crate) const TRASH_CHEST_DY: f32 = 168.0;
+pub(crate) const TRASH_CHEST_SCALE: f32 = 0.755;
+
+/// 丢弃槽物理矩形；绘制（`BagPanel::sync`）与命中共用同一组常量。
+pub(crate) fn trash_slot_rect(k: f32, chest_open: bool) -> Rect {
+    let (x, y, scale) = if chest_open {
+        (
+            TRASH_X + TRASH_CHEST_DX,
+            TRASH_Y + TRASH_CHEST_DY,
+            TRASH_CHEST_SCALE,
+        )
+    } else {
+        (TRASH_X, TRASH_Y, TRASH_SCALE)
+    };
+    let s = INV_TEX * scale * k;
     Rect::new(x * k, y * k, s, s)
 }
 
@@ -317,6 +342,9 @@ impl TerrariaState {
                     return HudPointer::BagSlot(i);
                 }
             }
+            if trash_slot_rect(k, chest).contains(p) {
+                return HudPointer::TrashSlot;
+            }
             for i in 0..3 {
                 if equip_armor_rect_bag(self.view.screen_w, k, i).contains(p) {
                     return HudPointer::ArmorSlot(i);
@@ -438,6 +466,12 @@ impl TerrariaState {
             }
             HudPointer::ChestSlot(i) => {
                 self.container_click(crate::container::SlotRef::Chest(i), left, shift);
+                (true, None)
+            }
+            HudPointer::TrashSlot => {
+                if left {
+                    self.container_click(crate::container::SlotRef::Trash, true, shift);
+                }
                 (true, None)
             }
             HudPointer::BagCraft(i) => {

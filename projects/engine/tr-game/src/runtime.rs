@@ -432,8 +432,12 @@ fn playing_bag_owned(state: &TerrariaState, _sw: f32, _sh: f32) -> Option<BagOwn
         accessory,
         coins,
         ammo,
-        // `Player.trashItem` 尚未在 `tr-world::plr` 加载器中解析，保持空槽底。
-        trash: None,
+        // 原版 `Player.trashItem`：仅在当前世界会话内存在，不写入 `.plr`。
+        trash: player
+            .inv
+            .trash
+            .as_ref()
+            .map(|s| crate::ui::ItemIconSnap::from_stack(atlas, s)),
     })
 }
 

@@ -351,6 +351,8 @@ impl Player {
         self.hp = (self.hp - mitigated).max(0.0);
         self.iframes = 0.7;
         if self.hp <= 0.0 {
+            // 原版垃圾槽在角色死亡时清空。
+            self.inv.trash = None;
             self.pending_respawn = true;
         }
     }
@@ -404,6 +406,7 @@ impl Player {
         self.vy = 0.0;
         self.fall_start_y = None;
         self.grapple = None;
+        self.inv.trash = None;
         self.refill_vitals();
         self.iframes = 1.5;
         self.pending_respawn = false;
@@ -1440,5 +1443,15 @@ mod tests {
         assert_eq!(p.hp, 60.0);
         p.hp = p.max_hp;
         assert_eq!(p.try_eat_result(), Some(EatOutcome::HpFull));
+    }
+
+    #[test]
+    fn trash_slot_is_cleared_on_death_and_respawn() {
+        let mut p = Player::new(0.0, 0.0);
+        p.inv.trash = Some(ItemStack::new(ItemId::COPPER_PICK, 1));
+        p.hurt(10_000.0);
+        assert!(p.inv.trash.is_none(), "死亡时应清空原版运行期丢弃槽");
+        p.respawn_at(1.0, 2.0);
+        assert!(p.inv.trash.is_none());
     }
 }

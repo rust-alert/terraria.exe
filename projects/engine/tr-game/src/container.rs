@@ -14,6 +14,8 @@ pub enum SlotRef {
     Bag(usize),
     /// 木箱列表行（按当前排序后的条目下标）。
     Chest(usize),
+    /// 原版 `Player.trashItem` 运行期丢弃槽。
+    Trash,
 }
 
 /// 左键：空指针拾取整堆；有指针则放入 / 合并 / 互换。
@@ -29,6 +31,15 @@ pub fn click_left(
             let cell = slot_mut(inv, slot, i);
             left_on_cell(cursor, cell);
             inv.sync_bag_len();
+        }
+        SlotRef::Trash => {
+            // 原版 `Main.DrawTrashItemSlot`：空手取回垃圾；手持物品放入时先清空旧垃圾
+            // （旧物永久删除），再把手中物品放进垃圾槽，光标变为空。
+            if cursor.is_none() {
+                *cursor = inv.trash.take();
+            } else {
+                inv.trash = cursor.take();
+            }
         }
         SlotRef::Chest(row) => {
             let Some((cx, cy)) = chest else {
@@ -83,6 +94,8 @@ pub fn click_right(
             right_on_cell(cursor, cell);
             inv.sync_bag_len();
         }
+        // 原版垃圾槽没有右键拆分/放入语义（右键不触发丢弃）。
+        SlotRef::Trash => {}
         SlotRef::Chest(row) => {
             let Some((cx, cy)) = chest else {
                 return;
@@ -163,6 +176,7 @@ pub fn click_shift(
             }
             inv.sync_bag_len();
         }
+        SlotRef::Trash => {}
         SlotRef::Chest(row) => {
             let Some((cx, cy)) = chest else {
                 return;
@@ -222,7 +236,7 @@ fn slot_mut(inv: &mut Inventory, slot: SlotRef, i: usize) -> &mut Option<ItemSta
             }
             &mut inv.bag[i]
         }
-        SlotRef::Chest(_) => unreachable!("chest handled separately"),
+        SlotRef::Chest(_) | SlotRef::Trash => unreachable!("chest/trash handled separately"),
     }
 }
 
@@ -274,4 +288,41 @@ fn right_on_cell(cursor: &mut Option<ItemStack>, cell: &mut Option<ItemStack>) {
 
 fn can_merge(a: &ItemStack, b: &ItemStack) -> bool {
     a.id == b.id && !a.id.is_tool() && a.id.weapon().is_none() && !a.id.is_accessory()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trash_slot_keeps_last_item_and_pickup_restores_it() {
+        let mut inv = Inventory::default();
+        let mut world = World::generate(7);
+        let mut cursor = None;
+        inv.bag[0] = Some(ItemStack::new(ItemId::COPPER_PICK, 1));
+
+        // 背包取出后放进丢弃槽：光标清空，槽内保存最后一件垃圾。
+        click_left(&mut inv, &mut world, None, SlotRef::Bag(0), &mut cursor);
+        assert!(cursor.is_some());
+        click_left(&mut inv, &mut world, None, SlotRef::Trash, &mut cursor);
+        assert!(cursor.is_none());
+        assert_eq!(inv.trash.as_ref().map(|s| s.id), Some(ItemId::COPPER_PICK));
+
+        // 空手点丢弃槽可完整取回。
+        click_left(&mut inv, &mut world, None, SlotRef::Trash, &mut cursor);
+        assert!(inv.trash.is_none());
+        assert_eq!(cursor.as_ref().map(|s| s.id), Some(ItemId::COPPER_PICK));
+
+        // 再放一件后拿另一件放入：旧垃圾永久销毁，光标为空，槽里只留新物品。
+        click_left(&mut inv, &mut world, None, SlotRef::Trash, &mut cursor);
+        cursor = Some(ItemStack::new(ItemId::COPPER_AXE, 1));
+        click_left(&mut inv, &mut world, None, SlotRef::Trash, &mut cursor);
+        assert!(cursor.is_none());
+        assert_eq!(inv.trash.as_ref().map(|s| s.id), Some(ItemId::COPPER_AXE));
+        assert_eq!(inv.get(ItemId::COPPER_PICK), 0);
+
+        // 右键丢弃槽不触发销毁/拆分。
+        click_right(&mut inv, &mut world, None, SlotRef::Trash, &mut cursor);
+        assert_eq!(inv.trash.as_ref().map(|s| s.id), Some(ItemId::COPPER_AXE));
+    }
 }

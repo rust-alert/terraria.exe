@@ -1,6 +1,6 @@
 //! Terraria 游戏层 UI 组件：自包含 subtree（`build`）+ 按 key 绑定（`bind`）+ `sync`。
 
-mod bag_panel;
+pub(crate) mod bag_panel;
 mod brand_toast;
 pub(crate) mod chrome;
 mod cmds;

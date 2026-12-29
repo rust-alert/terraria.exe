@@ -47,7 +47,7 @@ fn aim_left(){
 
 #[test]
 fn hud_layout_matrix_is_consistent_across_sizes_and_dpi() {
-    use crate::render::hud::{equip_armor_rect_bag, hud_ui_k, minimap_screen_rect, HudPointer};
+    use crate::render::hud::{equip_armor_rect_bag, hud_ui_k, minimap_screen_rect, trash_slot_rect, HudPointer};
     let mut n = 0;
     for (w, h) in [(1920., 1080.), (1600., 900.), (1280., 720.)] {
         for dpi in [1.0_f32, 1.25, 1.5] {
@@ -74,6 +74,11 @@ fn hud_layout_matrix_is_consistent_across_sizes_and_dpi() {
                     let last = equip_armor_rect_bag(w, k, 7);
                     assert!(last.y + last.h <= h + 0.01, "equip row7 off-screen {w}x{h} dpi={dpi} bottom={}", last.y + last.h);
                     assert!(ar.x >= 0.0 && ar.x + ar.w <= w);
+                    // 原版丢弃槽绘制/命中同源：背包打开时可命中运行期垃圾桶。
+                    let tr = trash_slot_rect(k, false);
+                    let tp = (tr.x + tr.w * 0.5, tr.y + tr.h * 0.5);
+                    assert_eq!(s.hud_pointer_at(tp.0, tp.1), HudPointer::TrashSlot,
+                        "trash {w}x{h} dpi={dpi}");
                     // 背包大包围盒里的空白处不吞键。
                     let blank = (530.0 * k, 300.0 * k);
                     assert_eq!(s.hud_pointer_at(blank.0, blank.1), HudPointer::None,

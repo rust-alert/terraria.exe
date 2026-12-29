@@ -28,6 +28,59 @@ const ITEM_NAME_CENTER_X: f32 = 236.0;
 /// `hotbarScale` 每 tick 逼近步进（原版 `+= 0.05` / `-= 0.05`）。
 const HOTBAR_SCALE_STEP: f32 = 0.05;
 
+/// 背包打开时的“保存并退出”按钮版式（UI 逻辑像素，不含 `hud_ui_k`）。
+const SAVE_EXIT_FONT_UI: f32 = 20.0;
+const SAVE_EXIT_FONT_MIN_UI: f32 = 13.0;
+const SAVE_EXIT_HEIGHT_UI: f32 = 34.0;
+const SAVE_EXIT_PAD_X_UI: f32 = 12.0;
+const SAVE_EXIT_MIN_W_UI: f32 = 104.0;
+const SAVE_EXIT_MARGIN_UI: f32 = 8.0;
+/// 小地图外框右缘距屏幕右缘的距离（与 `place_minimap` 的 frame_x + 256 一致）。
+const MINIMAP_RIGHT_INSET_UI: f32 = 40.0;
+const SAVE_EXIT_MINIMAP_GAP_UI: f32 = 8.0;
+
+/// “保存并退出”按钮在 UI 逻辑像素空间的矩形与字号。
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct SaveExitLayout {
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    font_px: f32,
+}
+
+fn minimap_frame_bottom_ui() -> f32 {
+    90.0 - 11.0 + FancyTex::MinimapFrame.size().1
+}
+
+/// 按当前语言实测标签宽度，放在小地图下方、装备列右侧，避免压住生命/魔力星与小地图。
+fn save_exit_layout_ui(ui_w: f32, ui_h: f32, label: &str) -> SaveExitLayout {
+    let right = (ui_w - MINIMAP_RIGHT_INSET_UI).max(SAVE_EXIT_MARGIN_UI);
+    let equip_right = super::components::bag_panel::equip_columns_right_ui(ui_w);
+    let left_guard = (equip_right + SAVE_EXIT_MARGIN_UI).max(SAVE_EXIT_MARGIN_UI);
+    let max_w = (right - left_guard).max(SAVE_EXIT_MIN_W_UI);
+    let mut font = SAVE_EXIT_FONT_UI;
+    let mut text_w = crate::ui::measure_ui_text_width(label, font);
+    while text_w + SAVE_EXIT_PAD_X_UI * 2.0 > max_w && font > SAVE_EXIT_FONT_MIN_UI {
+        font = (font - 0.5).max(SAVE_EXIT_FONT_MIN_UI);
+        text_w = crate::ui::measure_ui_text_width(label, font);
+    }
+    let w = (text_w + SAVE_EXIT_PAD_X_UI * 2.0)
+        .max(SAVE_EXIT_MIN_W_UI)
+        .min(max_w);
+    let x = (right - w).max(SAVE_EXIT_MARGIN_UI);
+    let h = SAVE_EXIT_HEIGHT_UI;
+    let y = (minimap_frame_bottom_ui() + SAVE_EXIT_MINIMAP_GAP_UI)
+        .min((ui_h - h - SAVE_EXIT_MARGIN_UI).max(SAVE_EXIT_MARGIN_UI));
+    SaveExitLayout {
+        x,
+        y,
+        w,
+        h,
+        font_px: font,
+    }
+}
+
 /// Playing 轻量 chrome。
 pub struct PlayingHudUi {
     runtime: UiRuntime,
@@ -375,19 +428,21 @@ impl PlayingHudUi {
             self.vitals.hide(&mut self.runtime.tree);
         }
 
-        // 背包打开时在右上角显示“保存并退出”（原版退出入口在背包界面内）。
+        // 背包打开时在小地图下方右侧显示“保存并退出”；宽度按当前语言实测，不遮挡原版 HUD。
         if bag_open {
             set_visible(&mut self.runtime.tree, self.save_exit_btn, true);
             set_text(&mut self.runtime.tree, self.save_exit_btn, snap.save_exit_label);
-            let w = 205.0 * k;
-            let h = 44.0 * k;
+            let ui_w = snap.screen_w / k.max(0.01);
+            let ui_h = snap.screen_h / k.max(0.01);
+            let lay = save_exit_layout_ui(ui_w, ui_h, snap.save_exit_label);
+            set_font_size(&mut self.runtime.tree, self.save_exit_btn, Some(lay.font_px * k));
             set_absolute_bounds(
                 &mut self.runtime.tree,
                 self.save_exit_btn,
-                snap.screen_w - w - 18.0 * k,
-                18.0 * k,
-                w,
-                h,
+                lay.x * k,
+                lay.y * k,
+                lay.w * k,
+                lay.h * k,
             );
         } else {
             set_visible(&mut self.runtime.tree, self.save_exit_btn, false);
@@ -450,4 +505,67 @@ fn item_name_width(name: &str, font: f32) -> f32 {
         .map(|c| if (c as u32) >= 0x2E80 { 1.0 } else { 0.55 })
         .sum::<f32>()
         * font
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::render::hud::hud_ui_k;
+    use crate::ui::components::bag_panel::{equip_columns_bottom_ui, equip_columns_right_ui};
+
+    fn overlaps(a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)) -> bool {
+        a.0 < b.0 + b.2 && a.0 + a.2 > b.0 && a.1 < b.1 + b.3 && a.1 + a.3 > b.1
+    }
+
+    #[test]
+    fn save_exit_button_layout_matrix_does_not_cover_hud_or_clip_text() {
+        let sizes = [
+            ("720p", 1280.0_f32, 720.0_f32),
+            ("1080p", 1920.0, 1080.0),
+            ("1440p", 2560.0, 1440.0),
+        ];
+        let dpis = [1.0_f32, 1.25, 1.5, 2.0];
+        let frame = FancyTex::MinimapFrame.size();
+        for lang in [
+            crate::text::GameLang::ZhHans,
+            crate::text::GameLang::EnUs,
+            crate::text::GameLang::DeDe,
+        ] {
+            let label = crate::text::text(lang, "UI.SaveExit");
+            for (name, sw, sh) in sizes {
+                for dpi in dpis {
+                    let k = hud_ui_k(sh, dpi);
+                    let ui_w = sw / k;
+                    let ui_h = sh / k;
+                    let ctx = format!("{name} dpi={dpi} lang={lang:?} ui={ui_w:.1}x{ui_h:.1}");
+                    let lay = save_exit_layout_ui(ui_w, ui_h, label);
+                    let btn = (lay.x, lay.y, lay.w, lay.h);
+                    let map = (ui_w - 296.0, 79.0, frame.0, frame.1);
+                    let equip = (
+                        ui_w - 186.0 - 300.0,
+                        174.0,
+                        equip_columns_right_ui(ui_w) - (ui_w - 186.0 - 300.0),
+                        equip_columns_bottom_ui() - 174.0,
+                    );
+                    assert!(lay.x >= 8.0, "button left margin: {ctx} {lay:?}");
+                    assert!(lay.x + lay.w <= ui_w - 8.0, "button right bound: {ctx} {lay:?}");
+                    assert!(lay.y >= map.1 + map.3, "button above minimap bottom: {ctx} {lay:?}");
+                    assert!(lay.y + lay.h <= ui_h - 8.0, "button bottom bound: {ctx} {lay:?}");
+                    assert!(!overlaps(btn, map), "button overlaps minimap: {ctx} {lay:?}");
+                    assert!(
+                        !overlaps(btn, equip),
+                        "button overlaps equipment columns: {ctx} {lay:?} equip={equip:?}"
+                    );
+                    // 生命/魔力条位于右上 y=6..118；按钮位于小地图下方，天然不相交。
+                    assert!(lay.y > 118.0, "button overlaps vitals band: {ctx} {lay:?}");
+                    let measured = crate::ui::measure_ui_text_width(label, lay.font_px);
+                    assert!(
+                        measured + SAVE_EXIT_PAD_X_UI * 2.0 <= lay.w + 0.01,
+                        "button label clipped: {ctx} text={measured:.1} lay={lay:?}"
+                    );
+                    assert!(lay.font_px >= SAVE_EXIT_FONT_MIN_UI, "font below minimum: {ctx}");
+                }
+            }
+        }
+    }
 }

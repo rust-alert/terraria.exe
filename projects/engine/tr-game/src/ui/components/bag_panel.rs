@@ -14,8 +14,9 @@ use crate::hud_chrome::FancyTex;
 use crate::palette::HUD_TEXT_MAIN;
 use crate::ui::hud_textures::asset_fancy;
 use crate::render::hud::{
-    CONTAINER_SCALE, CRAFT_X, CRAFT_Y, EQUIP_MAP_AVOID, INV_SCALE, LAYOUT_INV_ROWS, container_slot_pos_ui,
-    craft_adj_middle, craft_row_layout, inv_slot_pos_ui,
+    CONTAINER_SCALE, CRAFT_X, CRAFT_Y, EQUIP_MAP_AVOID, INV_SCALE, INV_TEX, LAYOUT_INV_ROWS,
+    TRASH_CHEST_DX, TRASH_CHEST_DY, TRASH_CHEST_SCALE, TRASH_SCALE, TRASH_X, TRASH_Y,
+    container_slot_pos_ui, craft_adj_middle, craft_row_layout, inv_slot_pos_ui,
 };
 use crate::ui::item_icon::{ITEMSTACK_FONT, ItemIconSnap};
 
@@ -52,13 +53,6 @@ const COIN_AMMO_TITLE_GAP: f32 = 6.0;
 const COIN_AMMO_TITLE_FONT: f32 = 0.85 * ITEMSTACK_FONT;
 const COIN_AMMO_TOP_Y: f32 = 85.0;
 const COIN_AMMO_SCALE: f32 = 0.6;
-/// 原版 `Main.DrawTrashItemSlot`：默认 `(448, 258)` scale 0.85；箱子/商店打开时 `+5,+168` scale 0.755。
-const TRASH_X: f32 = 448.0;
-const TRASH_Y: f32 = 258.0;
-const TRASH_SCALE: f32 = 0.85;
-const TRASH_CHEST_DX: f32 = 5.0;
-const TRASH_CHEST_DY: f32 = 168.0;
-const TRASH_CHEST_SCALE: f32 = 0.755;
 
 /// 钱币/弹药标题的 UI 像素布局（与 widget 文本测量器一致，按当前语言实测宽度排布）。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -71,23 +65,19 @@ pub struct CoinAmmoTitleLayout {
     pub font_px: f32,
 }
 
-std::thread_local! {
-    static TITLE_MEASURER: std::cell::RefCell<Box<dyn spark_widget::TextMeasurer>> =
-        std::cell::RefCell::new(match spark_widget::FontMeasurer::try_system() {
-            Some(font) => Box::new(font) as Box<dyn spark_widget::TextMeasurer>,
-            None => Box::new(spark_widget::EstimateMeasurer) as Box<dyn spark_widget::TextMeasurer>,
-        });
-}
-
 /// 用与 `UiRuntime` 默认一致的测量器测标签宽度；失败/空文本时回退估算。
 pub fn measure_title_width(text: &str, font_px: f32) -> f32 {
-    TITLE_MEASURER.with(|cell| {
-        let style = spark_widget::TextStyle {
-            size: font_px,
-            ..Default::default()
-        };
-        cell.borrow_mut().measure(text, &style, None).size.x
-    })
+    crate::ui::measure_ui_text_width(text, font_px)
+}
+
+/// 装备三列最右侧（UI 像素）边界，供 HUD 其他控件避让。
+pub(crate) fn equip_columns_right_ui(ui_w: f32) -> f32 {
+    ui_w - EQUIP_X_INSETS[0] - EQUIP_MAP_AVOID + INV_TEX * INV_SCALE
+}
+
+/// 装备三列最下侧（UI 像素）边界。
+pub(crate) fn equip_columns_bottom_ui() -> f32 {
+    equip_row_y(EQUIP_ROWS - 1) + INV_TEX * INV_SCALE
 }
 
 /// 原版位置 `(496, 84)`/`(532, 84)` 在英文/德文下会粘连；
@@ -161,7 +151,7 @@ pub struct BagPanelSnap<'a> {
     pub coins: &'a [Option<ItemIconSnap>],
     /// 原版主背包槽 54..57 的弹药。
     pub ammo: &'a [Option<ItemIconSnap>],
-    /// 原版 `Player.trashItem`（当前存档加载器尚未读入，占位空槽底）。
+    /// 原版 `Player.trashItem`：运行期丢弃槽（不写入 `.plr`，死亡/离开世界清空）。
     pub trash: Option<ItemIconSnap>,
 }
 
@@ -656,7 +646,7 @@ fn place_label(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::hud::{hud_ui_k, minimap_screen_rect, INV_SCALE, INV_TEX};
+    use crate::render::hud::{hud_ui_k, minimap_screen_rect, INV_SCALE};
 
     fn overlaps(a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)) -> bool {
         a.0 < b.0 + b.2 && a.0 + a.2 > b.0 && a.1 < b.1 + b.3 && a.1 + a.3 > b.1

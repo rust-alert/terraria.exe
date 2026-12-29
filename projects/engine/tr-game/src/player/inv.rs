@@ -83,6 +83,8 @@ pub struct Inventory {
     /// 饰品槽（当前单格）。
     pub accessory: Option<ItemStack>,
     pub bag: Vec<Option<ItemStack>>,
+    /// 原版 `Player.trashItem`：仅运行期存在的丢弃槽（不写入 `.plr`，死亡/离开世界清空）。
+    pub trash: Option<ItemStack>,
     /// 当前界面语言，用于装备提示等用户可见文案。
     pub lang: GameLang,
 }
@@ -95,6 +97,7 @@ impl Default for Inventory {
             armor: std::array::from_fn(|_| None),
             accessory: None,
             bag: Vec::new(),
+            trash: None,
             lang: GameLang::default(),
         };
         inv.sync_bag_len();
@@ -459,6 +462,7 @@ impl Inventory {
         self.armor = std::array::from_fn(|_| None);
         self.accessory = None;
         self.bag.clear();
+        self.trash = None;
         self.sync_bag_len();
     }
 
@@ -676,6 +680,9 @@ impl Inventory {
             map(s);
         }
         if let Some(s) = self.accessory.as_mut() {
+            map(s);
+        }
+        if let Some(s) = self.trash.as_mut() {
             map(s);
         }
     }

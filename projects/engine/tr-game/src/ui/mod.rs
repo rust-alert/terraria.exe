@@ -32,6 +32,26 @@ pub(crate) fn transparent_image() -> WidgetBuilder {
     })
 }
 
+std::thread_local! {
+    /// 与 `UiRuntime` 默认字体测量器同源；用于按当前语言真实文本宽度排布 UI。
+    static UI_TEXT_MEASURER: std::cell::RefCell<Box<dyn spark_widget::TextMeasurer>> =
+        std::cell::RefCell::new(match spark_widget::FontMeasurer::try_system() {
+            Some(font) => Box::new(font) as Box<dyn spark_widget::TextMeasurer>,
+            None => Box::new(spark_widget::EstimateMeasurer) as Box<dyn spark_widget::TextMeasurer>,
+        });
+}
+
+/// 实测 UI 文本宽度（像素/UI 单位与传入字号同尺度）；用于替代按语言硬编码的框宽。
+pub(crate) fn measure_ui_text_width(text: &str, font_px: f32) -> f32 {
+    UI_TEXT_MEASURER.with(|cell| {
+        let style = spark_widget::TextStyle {
+            size: font_px,
+            ..Default::default()
+        };
+        cell.borrow_mut().measure(text, &style, None).size.x
+    })
+}
+
 use menus::build_menu_scene;
 use components::{
     ACT_BACK, ACT_CHAR_CLOUD, ACT_CHAR_DELETE, ACT_CHAR_FAV, ACT_CHAR_OPT, ACT_CHAR_PLAY, ACT_CHAR_RENAME,
