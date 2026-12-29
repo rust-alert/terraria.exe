@@ -41,39 +41,9 @@ pub fn view_extent(screen_px: f32) -> f32 {
     screen_px / DISPLAY_SCALE as f32
 }
 
-/// 世界宽度（世界单位）。
-pub fn world_pixel_w() -> f32 {
-    WORLD_W as f32 * TILE
-}
-
-/// 世界高度（世界单位）。
-pub fn world_pixel_h() -> f32 {
-    WORLD_H as f32 * TILE
-}
-
-/// 格坐标 X 是否在世界内。
-pub fn x_in_bounds(x: i32) -> bool {
-    x >= 0 && x < WORLD_W
-}
-
-/// 格坐标 X 钳到 `[0, WORLD_W)`。仅用于已知需合法下标的路径。
-pub fn wrap_tx(x: i32) -> i32 {
-    x.clamp(0, WORLD_W - 1)
-}
-
-/// 世界坐标 X 钳到世界内（给碰撞盒左缘用，调用方再减宽度）。
-pub fn wrap_xf(x: f32) -> f32 {
-    x.clamp(0.0, (WORLD_W as f32 * TILE - 1.0).max(0.0))
-}
-
 /// 水平有符号距离（有限边界，不再跨缝取最短）。
 pub fn wrap_delta_x(from: f32, to: f32) -> f32 {
     to - from
-}
-
-/// 方块左缘世界 X（有限边界，无周期像）。
-pub fn tile_x_near(tx: i32, _near_x: f32) -> f32 {
-    wrap_tx(tx) as f32 * TILE
 }
 
 /// 与 `player::HIT_H` 同式，避免循环依赖。
@@ -481,7 +451,7 @@ impl World {
                     continue;
                 }
                 let fill = self.fluid_level(tx, ty).fill_ratio();
-                let bx = tile_x_near(tx, px + pw * 0.5);
+                let bx = self.wrap_tx(tx) as f32 * TILE;
                 let by = ty as f32 * TILE;
                 let water_top = by + TILE * (1.0 - fill);
                 let ix0 = px.max(bx);

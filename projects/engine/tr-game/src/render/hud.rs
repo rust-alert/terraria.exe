@@ -8,7 +8,7 @@ use spark_renderer::HudCanvas;
 use tr_types::ItemId;
 
 use crate::craft::{CraftStation, recipes};
-use tr_world::{TILE, wrap_tx};
+use tr_world::TILE;
 
 use crate::resources::TerrariaState;
 

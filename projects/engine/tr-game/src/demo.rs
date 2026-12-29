@@ -7,7 +7,7 @@ use tr_types::ItemId;
 
 use crate::enemy::try_melee;
 use crate::save::{SessionExtra, save_session};
-use tr_world::{TILE, WORLD_H, WORLD_W, wrap_tx};
+use tr_world::TILE;
 
 use crate::resources::{Screen, TerrariaState};
 
@@ -59,7 +59,7 @@ impl TerrariaState {
             player.select_item(ItemId::WORKBENCH);
             let mut wb_placed = false;
             for dx in 4..20 {
-                let wb_tx = wrap_tx(tx + dx);
+                let wb_tx = world.wrap_tx(tx + dx);
                 let wb_ty = world.surface_at(wb_tx) - 1;
                 if world.get(wb_tx, wb_ty).solid() {
                     continue;
@@ -78,7 +78,7 @@ impl TerrariaState {
             }
             if !wb_placed {
                 // 兜底：直接写入世界（demo 不依赖放置重叠判定）
-                let wb_tx = wrap_tx(tx + 8);
+                let wb_tx = world.wrap_tx(tx + 8);
                 let wb_ty = world.surface_at(wb_tx) - 1;
                 if player.inv.try_take(ItemId::WORKBENCH, 1) {
                     world.set(wb_tx, wb_ty, tr_types::BlockId::WORKBENCH);
@@ -104,7 +104,7 @@ impl TerrariaState {
             player.select_item(ItemId::SAPLING);
             let mut planted = false;
             for dx in 0..12 {
-                let plant_tx = wrap_tx(tx + dx);
+                let plant_tx = world.wrap_tx(tx + dx);
                 let plant_ty = world.surface_at(plant_tx) - 1;
                 if !world.can_plant_sapling(plant_tx, plant_ty) {
                     continue;
@@ -157,7 +157,7 @@ impl TerrariaState {
             }
             player.select_item(ItemId::TORCH);
             let (px, _, _, _) = player.hitbox();
-            let ptx = wrap_tx((px / TILE).floor() as i32) + 2;
+            let ptx = world.wrap_tx((px / TILE).floor() as i32) + 2;
             let pty = world.surface_at(ptx) - 2;
             if let Some(msg) = player.try_place(world, ptx, pty) {
                 tracing::info!(msg, "demo place torch");
@@ -183,7 +183,7 @@ impl TerrariaState {
             // 绳索（原版由商人出售，演示直接发放）。
             player.inv.add(ItemId::ROPE, 8);
             player.select_item(ItemId::ROPE);
-            let ltx = wrap_tx(ptx + 1);
+            let ltx = world.wrap_tx(ptx + 1);
             let lty = world.surface_at(ltx) - 1;
             player.x = (ltx - 2) as f32 * TILE + 2.0;
             if let Some(msg) = player.try_place(world, ltx, lty) {
@@ -203,9 +203,9 @@ impl TerrariaState {
                 .position(|r| r.key == "terraria:wood_bow")
                 .unwrap_or(0);
             // 回工作台搓甲
-            if let Some((wbx, wby)) = (0..WORLD_W).find_map(|x| {
-                let x = wrap_tx(x);
-                (0..WORLD_H)
+            if let Some((wbx, wby)) = (0..world.width()).find_map(|x| {
+                let x = world.wrap_tx(x);
+                (0..world.height())
                     .find(|&y| world.get(x, y) == tr_types::BlockId::WORKBENCH)
                     .map(|y| (x, y))
             }) {
@@ -216,7 +216,7 @@ impl TerrariaState {
                 tracing::info!(msg, def = player.defense(), "demo armor");
             }
             // 群系 / 矿物 / 熔炉 / 床
-            let bx = wrap_tx(((player.x) / TILE).floor() as i32);
+            let bx = world.wrap_tx(((player.x) / TILE).floor() as i32);
             let biome = world.biome_at_x(bx).name();
             tracing::info!(biome, "demo biome");
             player.inv.add(ItemId::COPPER_ORE, 6);
@@ -233,7 +233,7 @@ impl TerrariaState {
             }
             // 强制放熔炉
             if player.inv.get(ItemId::FURNACE) > 0 {
-                let ftx = wrap_tx(bx + 4);
+                let ftx = world.wrap_tx(bx + 4);
                 let fty = world.surface_at(ftx) - 1;
                 if player.inv.try_take(ItemId::FURNACE, 1) {
                     world.set(ftx, fty, tr_types::BlockId::FURNACE);
@@ -252,7 +252,7 @@ impl TerrariaState {
             // 床的原版配方需要锯木机与丝绸，当前未登记该站与材料；演示直接发放。
             player.inv.add(ItemId::BED, 1);
             if player.inv.get(ItemId::BED) > 0 {
-                let btx = wrap_tx(((player.x) / TILE).floor() as i32 + 3);
+                let btx = world.wrap_tx(((player.x) / TILE).floor() as i32 + 3);
                 let bty = world.surface_at(btx) - 1;
                 player.select_item(ItemId::BED);
                 player.x = (btx - 2) as f32 * TILE + 2.0;
@@ -287,9 +287,9 @@ impl TerrariaState {
                 .unwrap_or(0);
             player.inv.add(ItemId::IRON_BAR, 2);
             // 回到工作台旁搓箱
-            if let Some((wbx, wby)) = (0..WORLD_W).find_map(|x| {
-                let x = wrap_tx(x);
-                (0..WORLD_H)
+            if let Some((wbx, wby)) = (0..world.width()).find_map(|x| {
+                let x = world.wrap_tx(x);
+                (0..world.height())
                     .find(|&y| world.get(x, y) == tr_types::BlockId::WORKBENCH)
                     .map(|y| (x, y))
             }) {
@@ -302,7 +302,7 @@ impl TerrariaState {
             player.select_item(ItemId::CHEST);
             let mut chest_ok = false;
             for dx in 3..12 {
-                let ctx = wrap_tx(((player.x) / TILE).floor() as i32 + dx);
+                let ctx = world.wrap_tx(((player.x) / TILE).floor() as i32 + dx);
                 let cty = world.surface_at(ctx) - 1;
                 if world.get(ctx, cty).solid() {
                     continue;
@@ -320,7 +320,7 @@ impl TerrariaState {
             }
             if !chest_ok {
                 if player.inv.try_take(ItemId::CHEST, 1) {
-                    let ctx = wrap_tx(((player.x) / TILE).floor() as i32 + 3);
+                    let ctx = world.wrap_tx(((player.x) / TILE).floor() as i32 + 3);
                     let cty = world.surface_at(ctx) - 1;
                     world.set(ctx, cty, tr_types::BlockId::CHEST);
                     player.x = ctx as f32 * TILE + 2.0;

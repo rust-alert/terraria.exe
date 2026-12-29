@@ -440,7 +440,7 @@ mod tests {
         tr_content::register_play_content();
         let mut world = World::generate(7);
         let mut before = 0;
-        for x in 0..tr_world::WORLD_W {
+        for x in 0..world.width() {
             if let Some(t) = trunk_at(&world, x) {
                 for y in t.top..t.soil {
                     assert!(world.frame(x, y).is_some(), "生成后树干应有帧");
@@ -452,7 +452,7 @@ mod tests {
         tr_world::stamp_terrain_all(&mut world);
         let mut after = 0;
         let mut tops = [0u32; 3];
-        for x in 0..tr_world::WORLD_W {
+        for x in 0..world.width() {
             if let Some(t) = trunk_at(&world, x) {
                 for y in t.top..t.soil {
                     let (fx, fy) = world.frame(x, y).expect("地形 stamp 后树帧仍在");
@@ -471,7 +471,7 @@ mod tests {
                 }
             }
         }
-        for x in 0..tr_world::WORLD_W {
+        for x in 0..world.width() {
             if let Some(t) = trunk_at(&world, x) {
                 for y in t.top..t.soil {
                     let _ = world.frame(x, y).expect("地形 stamp 后树帧仍在");
@@ -479,7 +479,7 @@ mod tests {
                 }
             }
         }
-        let branches = (0..tr_world::WORLD_W)
+        let branches = (0..world.width())
             .flat_map(|x| (0..world.height()).map(move |y| (x, y)))
             .filter(|&(x, y)| {
                 matches!(

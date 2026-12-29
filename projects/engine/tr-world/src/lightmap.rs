@@ -151,13 +151,14 @@ impl LightMap {
         sky_amb: f32,
         dayness: f32,
     ) -> Self {
-        // 世界固定为 420×180，直接求全图，使同一格读数与调用方传入的视口无关。
-        // （旧的 14 格 padding 视区解会让水下同一格随 y0 变化，且顶边界从 y=0 只检查
-        // 实心块、把水柱上方的空气源丢在视区外。）
-        let bx0 = 0;
+        // 天光柱必须从 y=0 开始，否则同一格的水下读数会随视口上沿改变；水平/下沿
+        // 各留足最大传播半径（空气衰减 0.91^33 < 0.045 停止阈值），使重叠视区
+        // 与全图求解一致，同时避免中/大世界每帧为整张图分配 RGB 缓冲。
+        const LIGHT_VIEW_PAD: i32 = 36;
+        let bx0 = (x0.min(x1) - LIGHT_VIEW_PAD).max(0);
+        let bx1 = (x0.max(x1) + LIGHT_VIEW_PAD).min(world.width() - 1);
         let by0 = 0;
-        let bx1 = world.width() - 1;
-        let by1 = world.height() - 1;
+        let by1 = (y1.max(y0) + LIGHT_VIEW_PAD).min(world.height() - 1);
         let w = bx1 - bx0 + 1;
         let h = by1 - by0 + 1;
         let n = (w * h) as usize;
