@@ -125,7 +125,10 @@ impl TerrariaState {
                 };
                 match save_session(world, player, &self.play.enemies, extra) {
                     Ok(p) => self.set_toast(fmt(lang, "snapshot_saved", &[&p.display().to_string()])),
-                    Err(e) => self.set_toast(fmt(lang, "snapshot_failed", &[&e.to_string()])),
+                    Err(e) => {
+                        tracing::error!(error = %e, "开发会话快照写入失败");
+                        self.set_toast(text::text(lang, "snapshot_failed"));
+                    }
                 }
             }
         }
@@ -141,7 +144,10 @@ impl TerrariaState {
                         self.play.survived_night = extra.survived_night;
                         self.set_toast(text::text(lang, "snapshot_loaded"));
                     }
-                    Err(e) => self.set_toast(fmt(lang, "snapshot_load_failed", &[&e.to_string()])),
+                    Err(e) => {
+                        tracing::error!(error = %e, "读取开发会话快照失败");
+                        self.set_toast(text::text(lang, "snapshot_load_failed"));
+                    }
                 }
             }
         }

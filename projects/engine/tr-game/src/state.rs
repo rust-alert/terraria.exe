@@ -8,7 +8,7 @@ use tr_types::ItemId;
 use crate::npc::TownNpc;
 use crate::player::Player;
 use crate::resources::{Screen, TerrariaState};
-use crate::text::{self, GameLang, fmt};
+use crate::text::{self, GameLang};
 use tr_world::view_extent;
 
 impl TerrariaState {
@@ -56,7 +56,7 @@ impl TerrariaState {
         let loaded = match tr_world::load_world_from_wld(&wld_path) {
             Ok(v) => v,
             Err(e) => {
-                self.set_toast(fmt(lang, "world_load_failed", &[&e.to_string()]));
+                self.set_toast(text::text(lang, "world_load_failed"));
                 tracing::error!(error = %e, path = %wld_path.display(), ".wld 读入失败");
                 return;
             }
