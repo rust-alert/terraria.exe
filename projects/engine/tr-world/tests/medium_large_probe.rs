@@ -22,10 +22,10 @@ fn props(world: &World, title: &str) -> WldProperties {
         game_mode: 0,
         seeds: Default::default(),
         creation_ticks: 0,
-        spawn_x: w / 2,
-        spawn_y: h / 3,
-        ground_level: h as f64 * 0.35,
-        rock_level: h as f64 * 0.55,
+        spawn_x: world.spawn_tx,
+        spawn_y: world.spawn_ty,
+        ground_level: world.surface_level as f64,
+        rock_level: world.rock_level as f64,
         time: 0.0,
         day_time: true,
         crimson: false,
@@ -55,6 +55,11 @@ fn generate_rle_save_reload_medium_and_large() {
         let loaded = load_world_from_wld(&path).unwrap();
         let load_ms = t.elapsed().as_millis();
         assert_eq!((loaded.world.width(), loaded.world.height()), (w, h));
+        assert_eq!(
+            (loaded.world.spawn_tx, loaded.world.spawn_ty),
+            (world.spawn_tx, world.spawn_ty),
+            "{name} 落盘出生点必须与真实地表坐标一致"
+        );
         for gx in 0..20 {
             for gy in 0..10 {
                 let x = (gx * (w - 1) / 19).clamp(0, w - 1);
