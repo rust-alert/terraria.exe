@@ -184,94 +184,118 @@ pub(crate) fn tile_important(world: &World, id: u32) -> bool {
     world.type_frame_important(tr_types::BlockId(id))
 }
 
+fn current_cell(world: &World, base: &[crate::wld::WldCell], x: i32, y: i32) -> crate::wld::WldCell {
+    let h = world.height();
+    let idx = (x * h + y) as usize;
+    let orig = base.get(idx).copied().unwrap_or_default();
+    let id = world.get(x, y);
+    let wall_now = world.get_wall(x, y).0 as u16;
+    let (slope, half) = world.shape(x, y);
+    let lvl = world.fluid_level(x, y);
+    let frame_now = world.frame(x, y);
+
+    let mut c = orig;
+    // 前景：保留原空气但处于 inactive 的方块；当前为空则移除。
+    let cur_tile_type = if id.0 == tr_types::BlockId::AIR.0
+        || id.0 == tr_types::BlockId::WATER.0
+        || id.0 == tr_types::BlockId::LAVA.0
+    {
+        None
+    } else {
+        Some(id.0 as u16)
+    };
+    c.tile_type = match cur_tile_type {
+        Some(t) => Some(t),
+        None => {
+            if orig.inactive && orig.tile_type.is_some() { orig.tile_type } else { None }
+        }
+    };
+    if c.tile_type.is_some() && c.tile_type == orig.tile_type {
+        if let Some((fx, fy)) = frame_now {
+            if tile_important(world, id.0) {
+                c.frame_x = fx;
+                c.frame_y = fy;
+            }
+        }
+    } else if c.tile_type.is_some() && c.tile_type != orig.tile_type {
+        c.frame_x = 0;
+        c.frame_y = 0;
+    }
+    // 墙：保留高位（>255 的扩展墙），低位跟随当前墙面。
+    if wall_now == 0 {
+        c.wall = 0;
+    } else {
+        c.wall = (orig.wall & 0xff00) | wall_now;
+    }
+    if wall_now == 0 {
+        c.wall_paint = 0;
+    }
+    // 形状
+    c.slope = slope;
+    c.half_block = half;
+    // 液体：当前引擎只模拟水。原版带水/熔岩/微光，若当前仍为同种液体则沿用；
+    // 当前无水则清除；当前为水则更新液量。
+    if id.0 == tr_types::BlockId::WATER.0 {
+        c.liquid_kind = LiquidKind::Water;
+        c.liquid_amount = (((8 - lvl.clamp_valid().0.min(8)) as f32 / 8.0) * 255.0).round().clamp(1.0, 255.0) as u8;
+    } else if id.0 == tr_types::BlockId::LAVA.0 {
+        c.liquid_kind = LiquidKind::Lava;
+        c.liquid_amount = 255;
+    } else {
+        c.liquid_amount = 0;
+    }
+    // 若该格原本有非水液体而当前没有对应玩法液块，保留原液体，避免静默丢失。
+    if id.0 != tr_types::BlockId::WATER.0
+        && id.0 != tr_types::BlockId::LAVA.0
+        && orig.liquid_amount > 0
+        && orig.liquid_kind != LiquidKind::Water
+    {
+        c.liquid_amount = orig.liquid_amount;
+        c.liquid_kind = orig.liquid_kind;
+    }
+    if lvl.0 == 0 && id.0 == tr_types::BlockId::WATER.0 {
+        c.liquid_amount = 255;
+    }
+    c
+}
+
+/// 按列写 tile：同一列中连续相同的 cell 写成一条 RLE（TEdit `World.FileV2.cs`
+/// 的 0 / u8 / u16 重复计数语义），重复数达到 u16::MAX 后另起一条。
 fn write_tiles(b: &mut Vec<u8>, world: &World, base: &[crate::wld::WldCell], header: &WldFileHeader) {
     let w = world.width();
     let h = world.height();
     for x in 0..w {
+        let mut pending: Option<(crate::wld::WldCell, u16)> = None;
         for y in 0..h {
-            let idx = (x * h + y) as usize;
-            let orig = base.get(idx).copied().unwrap_or_default();
-            let id = world.get(x, y);
-            let wall_now = world.get_wall(x, y).0 as u16;
-            let (slope, half) = world.shape(x, y);
-            let lvl = world.fluid_level(x, y);
-            let frame_now = world.frame(x, y);
-
-            let mut c = orig;
-            // 前景：保留原空气但处于 inactive 的方块；当前为空则移除。
-            let cur_tile_type = if id.0 == tr_types::BlockId::AIR.0
-                || id.0 == tr_types::BlockId::WATER.0
-                || id.0 == tr_types::BlockId::LAVA.0
-            {
-                None
-            } else {
-                Some(id.0 as u16)
-            };
-            c.tile_type = match cur_tile_type {
-                Some(t) => Some(t),
-                None => {
-                    if orig.inactive && orig.tile_type.is_some() { orig.tile_type } else { None }
+            let c = current_cell(world, base, x, y);
+            match pending {
+                Some((prev, extra)) if prev == c && extra < u16::MAX => {
+                    pending = Some((prev, extra + 1));
                 }
-            };
-            if c.tile_type.is_some() && c.tile_type == orig.tile_type {
-                if let Some((fx, fy)) = frame_now {
-                    if tile_important(world, id.0) {
-                        c.frame_x = fx;
-                        c.frame_y = fy;
-                    }
+                Some((prev, extra)) => {
+                    encode_cell(b, &prev, header, extra);
+                    pending = Some((c, 0));
                 }
-            } else if c.tile_type.is_some() && c.tile_type != orig.tile_type {
-                c.frame_x = 0;
-                c.frame_y = 0;
+                None => pending = Some((c, 0)),
             }
-            // 墙：保留高位（>255 的扩展墙），低位跟随当前墙面。
-            if wall_now == 0 {
-                c.wall = 0;
-            } else {
-                c.wall = (orig.wall & 0xff00) | wall_now;
-            }
-            if wall_now == 0 {
-                c.wall_paint = 0;
-            }
-            // 形状
-            c.slope = slope;
-            c.half_block = half;
-            // 液体：当前引擎只模拟水。原版带水/熔岩/微光，若当前仍为同种液体则沿用；
-            // 当前无水则清除；当前为水则更新液量。
-            if id.0 == tr_types::BlockId::WATER.0 {
-                c.liquid_kind = LiquidKind::Water;
-                c.liquid_amount = (((8 - lvl.clamp_valid().0.min(8)) as f32 / 8.0) * 255.0).round().clamp(1.0, 255.0) as u8;
-            } else if id.0 == tr_types::BlockId::LAVA.0 {
-                c.liquid_kind = LiquidKind::Lava;
-                c.liquid_amount = 255;
-            } else {
-                c.liquid_amount = 0;
-            }
-            if c.tile_type.is_none() && !orig.inactive {
-                // 无前景时保留电线/执行器/涂料等原字段，不清零。
-            }
-            // 若该格原本有非水液体而当前没有对应玩法液块，保留原液体，避免静默丢失。
-            if id.0 != tr_types::BlockId::WATER.0
-                && id.0 != tr_types::BlockId::LAVA.0
-                && orig.liquid_amount > 0
-                && orig.liquid_kind != LiquidKind::Water
-            {
-                c.liquid_amount = orig.liquid_amount;
-                c.liquid_kind = orig.liquid_kind;
-            }
-            if lvl.0 == 0 && id.0 == tr_types::BlockId::WATER.0 {
-                c.liquid_amount = 255;
-            }
-
-            encode_cell(b, world, &c, header);
+        }
+        if let Some((prev, extra)) = pending {
+            encode_cell(b, &prev, header, extra);
         }
     }
 }
 
-fn encode_cell(b: &mut Vec<u8>, _world: &World, c: &crate::wld::WldCell, header: &WldFileHeader) {
+fn encode_cell(b: &mut Vec<u8>, c: &crate::wld::WldCell, header: &WldFileHeader, rle_extra: u16) {
     let mut h1 = 0u8;
     let mut h2 = 0u8;
     let mut h3 = 0u8;
+    if rle_extra > 0 {
+        if rle_extra <= u8::MAX as u16 {
+            h1 |= 1 << 6;
+        } else {
+            h1 |= 3 << 6;
+        }
+    }
     let wall = c.wall;
     let tile = c.tile_type;
     if tile.is_some() { h1 |= 1 << 1; }
@@ -332,6 +356,11 @@ fn encode_cell(b: &mut Vec<u8>, _world: &World, c: &crate::wld::WldCell, header:
     }
     if h1 & 0b0001_1000 != 0 { b.push(c.liquid_amount); }
     if h3 & (1 << 6) != 0 { b.push((wall >> 8) as u8); }
+    match rle_extra {
+        0 => {}
+        1..=255 => b.push(rle_extra as u8),
+        n => u16b(b, n),
+    }
 }
 
 fn net_string_bytes(s: &str) -> Vec<u8> {
@@ -674,5 +703,111 @@ mod tests {
         let cells = read_tiles(&after[ha.tile_section_offset().unwrap()..], ha.version, pb.tiles_wide, pb.tiles_high, &ha.frame_important).unwrap();
         assert_eq!(cells[(sx * pb.tiles_high + sy) as usize].tile_type, Some(BlockId::DIRT.0 as u16));
         let _ = std::fs::remove_file(&path);
+    }
+
+    fn header_with_frame_important(v: bool) -> WldFileHeader {
+        WldFileHeader {
+            version: WORLD_VERSION_1_4_5_8,
+            magic: *b"relogic",
+            file_revision: 0,
+            favorite: false,
+            section_pointers: vec![0; 11],
+            frame_important: vec![v; 754],
+        }
+    }
+
+    #[test]
+    fn rle_count_width_switches_at_255_and_256() {
+        let header = header_with_frame_important(false);
+        let one = crate::wld::WldCell::default();
+        let mut b1 = Vec::new();
+        encode_cell(&mut b1, &one, &header, 255);
+        assert_eq!(b1[0] & 0b1100_0000, 0b0100_0000, "255 应使用 u8 计数");
+        assert_eq!(*b1.last().unwrap(), 255);
+
+        let mut b2 = Vec::new();
+        encode_cell(&mut b2, &one, &header, 256);
+        assert_eq!(b2[0] & 0b1100_0000, 0b1100_0000, "256 应使用 u16 计数");
+        assert_eq!(&b2[b2.len() - 2..], &[0x00, 0x01]);
+
+        let mut b0 = Vec::new();
+        encode_cell(&mut b0, &one, &header, 0);
+        assert_eq!(b0, vec![0u8], "单格无重复不写计数");
+    }
+
+    #[test]
+    fn rle_roundtrip_handles_run_boundaries_and_breaks() {
+        // 3 列 × 400 行：col0 256 空 + 144 土；col1 257 空 + 143 石；col2 逐格交替。
+        let mut world = World::blank_sized(7, "RleWorld", 3, 400);
+        for y in 256..400 {
+            world.set(0, y, BlockId::DIRT);
+        }
+        for y in 257..400 {
+            world.set(1, y, BlockId::STONE);
+        }
+        for y in 0..400 {
+            world.set(2, y, if y % 2 == 0 { BlockId::DIRT } else { BlockId::STONE });
+        }
+        let base = vec![crate::wld::WldCell::default(); (3 * 400) as usize];
+        let header = header_with_frame_important(false);
+        let mut bytes = Vec::new();
+        write_tiles(&mut bytes, &world, &base, &header);
+        let cells = read_tiles(&bytes, header.version, 3, 400, &header.frame_important).unwrap();
+        for y in 0..400 {
+            let expect0 = if y >= 256 { Some(BlockId::DIRT.0 as u16) } else { None };
+            let expect1 = if y >= 257 { Some(BlockId::STONE.0 as u16) } else { None };
+            let expect2 = if y % 2 == 0 { Some(BlockId::DIRT.0 as u16) } else { Some(BlockId::STONE.0 as u16) };
+            assert_eq!(cells[y].tile_type, expect0, "col0 y={y}");
+            assert_eq!(cells[400 + y].tile_type, expect1, "col1 y={y}");
+            assert_eq!(cells[800 + y].tile_type, expect2, "col2 y={y}");
+        }
+        // 前两列长 run 极度压缩；第三列逐格交替仍有 400 条 ~2 字节记录，总长必须远小于朴素逐格编码。
+        assert!(bytes.len() < 900, "RLE 后体积异常: {}", bytes.len());
+    }
+
+    #[test]
+    fn rle_does_not_cross_column_and_breaks_on_frame_change() {
+        let mut world = World::blank_sized(9, "RleCol", 2, 3);
+        for y in 0..3 {
+            for x in 0..2 {
+                world.set(x, y, BlockId::DIRT);
+            }
+        }
+        let base = vec![crate::wld::WldCell::default(); 6];
+        let header = header_with_frame_important(false);
+        let mut bytes = Vec::new();
+        write_tiles(&mut bytes, &world, &base, &header);
+        let cells = read_tiles(&bytes, header.version, 2, 3, &header.frame_important).unwrap();
+        assert!(cells.iter().all(|c| c.tile_type == Some(BlockId::DIRT.0 as u16)));
+        assert!(bytes.len() < 20, "跨列不应合并成一条 run: {}", bytes.len());
+
+        // 同 tile 仅 frame 不同也必须拆 run。
+        let header = header_with_frame_important(true);
+        let a = crate::wld::WldCell { tile_type: Some(BlockId::DIRT.0 as u16), frame_x: 0, frame_y: 0, ..Default::default() };
+        let mut b_cell = a;
+        b_cell.frame_x = 18;
+        let mut raw = Vec::new();
+        encode_cell(&mut raw, &a, &header, 0);
+        encode_cell(&mut raw, &b_cell, &header, 0);
+        let cells = read_tiles(&raw, header.version, 1, 2, &header.frame_important).unwrap();
+        assert_eq!(cells[0].frame_x, 0);
+        assert_eq!(cells[1].frame_x, 18);
+    }
+
+    #[test]
+    fn rle_run_over_u16_max_splits_without_loss() {
+        let rows = 70_000;
+        let mut world = World::blank_sized(11, "RleLong", 1, rows);
+        // blank 默认不是 DIRT；逐格设置以形成单一长 run。
+        for y in 0..rows {
+            world.set(0, y, BlockId::DIRT);
+        }
+        let base = vec![crate::wld::WldCell::default(); rows as usize];
+        let header = header_with_frame_important(false);
+        let mut bytes = Vec::new();
+        write_tiles(&mut bytes, &world, &base, &header);
+        let cells = read_tiles(&bytes, header.version, 1, rows, &header.frame_important).unwrap();
+        assert!(cells.iter().all(|c| c.tile_type == Some(BlockId::DIRT.0 as u16)));
+        assert!(bytes.len() < 32, "超长 run 应拆成两段: {}", bytes.len());
     }
 }
