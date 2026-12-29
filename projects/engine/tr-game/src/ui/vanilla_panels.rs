@@ -6,7 +6,7 @@
 //! 对应反编译 `UIPanel._cornerSize = 12` / `_barSize = 4`），文字与图标仍由
 //! retained 控件树叠在上层。
 
-use spark_renderer::{TextureId, UiRenderBatch};
+use spark_renderer::{HudCanvas, TextureId, UiRenderBatch};
 use spark_types::{Color, Rect};
 use spark_widget::tree::WidgetTree;
 use spark_widget::WidgetId;
@@ -107,16 +107,16 @@ fn paint_node(
 
 /// 原版 `UICharacterListItem.DrawPanel` / `UIWorldListItem.DrawPanel`：
 /// 24×27 贴图横向三段（左 8、中 8 拉伸、右 8），高度保持 27。
-fn three_slice_h(batch: &mut UiRenderBatch, (tex, tex_w, _tex_h): Tex, rect: Rect, cap: f32) {
+fn three_slice_h<C: HudCanvas>(canvas: &mut C, (tex, tex_w, _tex_h): Tex, rect: Rect, cap: f32) {
     if rect.w <= 0.0 || rect.h <= 0.0 || tex_w <= 0.0 {
         return;
     }
     let c = cap.min(rect.w * 0.5);
     let u = cap / tex_w;
     let white = Color::rgb(1.0, 1.0, 1.0);
-    batch.tex_rect(tex, Rect::new(rect.x, rect.y, c, rect.h), Rect::new(0.0, 0.0, u, 1.0), white);
-    batch.tex_rect(tex, Rect::new(rect.x + c, rect.y, rect.w - c * 2.0, rect.h), Rect::new(u, 0.0, u, 1.0), white);
-    batch.tex_rect(tex, Rect::new(rect.x + rect.w - c, rect.y, c, rect.h), Rect::new(u * 2.0, 0.0, u, 1.0), white);
+    canvas.tex_rect(tex, Rect::new(rect.x, rect.y, c, rect.h), Rect::new(0.0, 0.0, u, 1.0), white);
+    canvas.tex_rect(tex, Rect::new(rect.x + c, rect.y, rect.w - c * 2.0, rect.h), Rect::new(u, 0.0, u, 1.0), white);
+    canvas.tex_rect(tex, Rect::new(rect.x + rect.w - c, rect.y, c, rect.h), Rect::new(u * 2.0, 0.0, u, 1.0), white);
 }
 
 fn subtree_hovered(tree: &WidgetTree, id: WidgetId) -> bool {
@@ -129,8 +129,8 @@ fn subtree_hovered(tree: &WidgetTree, id: WidgetId) -> bool {
     node.children.iter().any(|&c| subtree_hovered(tree, c))
 }
 
-fn draw_panel(
-    batch: &mut UiRenderBatch,
+pub(crate) fn draw_panel<C: HudCanvas>(
+    canvas: &mut C,
     rect: Rect,
     background_tex: (TextureId, f32, f32),
     border_tex: (TextureId, f32, f32),
@@ -140,20 +140,26 @@ fn draw_panel(
     if rect.w <= 0.0 || rect.h <= 0.0 {
         return;
     }
-    nine_slice(batch, background_tex, rect, fill);
-    nine_slice(batch, border_tex, rect, edge);
+    nine_slice(canvas, background_tex, rect, fill);
+    nine_slice(canvas, border_tex, rect, edge);
 }
 
 /// 把 28×28 的 9-slice 贴图铺到 `rect`：四角 12×12、四边中段 4px、中心 4×4。
-fn nine_slice(batch: &mut UiRenderBatch, (tex, tex_w, tex_h): (TextureId, f32, f32), rect: Rect, tint: Color) {
+/// 右/下角源矩形必须从 `tex - CORNER`（16/28）起，否则会与中段条重叠产生接缝。
+pub(crate) fn nine_slice<C: HudCanvas>(
+    canvas: &mut C,
+    (tex, tex_w, tex_h): (TextureId, f32, f32),
+    rect: Rect,
+    tint: Color,
+) {
     if tex_w <= 0.0 || tex_h <= 0.0 {
         return;
     }
     let c = CORNER.min(rect.w * 0.5).min(rect.h * 0.5);
     let sx = CORNER / tex_w;
     let sy = CORNER / tex_h;
-    let ex = (tex_w - (CORNER + BAR)) / tex_w;
-    let ey = (tex_h - (CORNER + BAR)) / tex_h;
+    let ex = (tex_w - CORNER) / tex_w;
+    let ey = (tex_h - CORNER) / tex_h;
     let bx = BAR / tex_w;
     let by = BAR / tex_h;
     let mid_w = (rect.w - c * 2.0).max(0.0);
@@ -166,23 +172,23 @@ fn nine_slice(batch: &mut UiRenderBatch, (tex, tex_w, tex_h): (TextureId, f32, f
     let y2 = rect.y + rect.h - c;
 
     // 四角。
-    batch.tex_rect(tex, Rect::new(x0, y0, c, c), Rect::new(0.0, 0.0, sx, sy), tint);
-    batch.tex_rect(tex, Rect::new(x2, y0, c, c), Rect::new(ex, 0.0, sx, sy), tint);
-    batch.tex_rect(tex, Rect::new(x0, y2, c, c), Rect::new(0.0, ey, sx, sy), tint);
-    batch.tex_rect(tex, Rect::new(x2, y2, c, c), Rect::new(ex, ey, sx, sy), tint);
+    canvas.tex_rect(tex, Rect::new(x0, y0, c, c), Rect::new(0.0, 0.0, sx, sy), tint);
+    canvas.tex_rect(tex, Rect::new(x2, y0, c, c), Rect::new(ex, 0.0, sx, sy), tint);
+    canvas.tex_rect(tex, Rect::new(x0, y2, c, c), Rect::new(0.0, ey, sx, sy), tint);
+    canvas.tex_rect(tex, Rect::new(x2, y2, c, c), Rect::new(ex, ey, sx, sy), tint);
 
     // 四边中段。
     if mid_w > 0.0 {
-        batch.tex_rect(tex, Rect::new(x1, y0, mid_w, c), Rect::new(sx, 0.0, bx, sy), tint);
-        batch.tex_rect(tex, Rect::new(x1, y2, mid_w, c), Rect::new(sx, ey, bx, sy), tint);
+        canvas.tex_rect(tex, Rect::new(x1, y0, mid_w, c), Rect::new(sx, 0.0, bx, sy), tint);
+        canvas.tex_rect(tex, Rect::new(x1, y2, mid_w, c), Rect::new(sx, ey, bx, sy), tint);
     }
     if mid_h > 0.0 {
-        batch.tex_rect(tex, Rect::new(x0, y1, c, mid_h), Rect::new(0.0, sy, sx, by), tint);
-        batch.tex_rect(tex, Rect::new(x2, y1, c, mid_h), Rect::new(ex, sy, sx, by), tint);
+        canvas.tex_rect(tex, Rect::new(x0, y1, c, mid_h), Rect::new(0.0, sy, sx, by), tint);
+        canvas.tex_rect(tex, Rect::new(x2, y1, c, mid_h), Rect::new(ex, sy, sx, by), tint);
     }
 
     // 中心。
     if mid_w > 0.0 && mid_h > 0.0 {
-        batch.tex_rect(tex, Rect::new(x1, y1, mid_w, mid_h), Rect::new(sx, sy, bx, by), tint);
+        canvas.tex_rect(tex, Rect::new(x1, y1, mid_w, mid_h), Rect::new(sx, sy, bx, by), tint);
     }
 }

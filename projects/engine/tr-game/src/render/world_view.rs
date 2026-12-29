@@ -114,6 +114,17 @@ fn draw_lit_rect_inner(
         Some(b) => srgb_space_light(c, b),
         None => c,
     };
+    // 所有分片共享同一组整数屏幕边。浮点矩形各自计算宽高时，0.25 分片与相邻瓦片
+    // 会在边界留下 1px 漏底或重叠；原版 `TileBatch` 按像素栅格绘制，这里同样先对齐
+    // 到整数边，再由相邻分片共用该边。
+    let x_edge = |k: usize| -> i32 {
+        let f = k as f32 / SUBDIV as f32;
+        (dest.x + dest.w * f).round() as i32
+    };
+    let y_edge = |k: usize| -> i32 {
+        let f = k as f32 / SUBDIV as f32;
+        (dest.y + dest.h * f).round() as i32
+    };
     let min_r = corners.iter().map(|c| c.r).fold(f32::INFINITY, f32::min);
     let max_r = corners.iter().map(|c| c.r).fold(f32::NEG_INFINITY, f32::max);
     let min_g = corners.iter().map(|c| c.g).fold(f32::INFINITY, f32::min);
@@ -127,7 +138,13 @@ fn draw_lit_rect_inner(
             (tile_u0 + tile_u1) * 0.5,
             (tile_v0 + tile_v1) * 0.5,
         ));
-        draw.tex_rect(tex, dest, uv, shade(base, light));
+        let snapped = Rect::new(
+            x_edge(0) as f32,
+            y_edge(0) as f32,
+            (x_edge(SUBDIV) - x_edge(0)) as f32,
+            (y_edge(SUBDIV) - y_edge(0)) as f32,
+        );
+        draw.tex_rect(tex, snapped, uv, shade(base, light));
         return;
     }
     let inv = 1.0 / SUBDIV as f32;
@@ -138,11 +155,14 @@ fn draw_lit_rect_inner(
             let fv0 = gy as f32 * inv;
             let fv1 = (gy + 1) as f32 * inv;
             let sub_dest = Rect::new(
-                dest.x + dest.w * fu0,
-                dest.y + dest.h * fv0,
-                dest.w * inv,
-                dest.h * inv,
+                x_edge(gx) as f32,
+                y_edge(gy) as f32,
+                (x_edge(gx + 1) - x_edge(gx)) as f32,
+                (y_edge(gy + 1) - y_edge(gy)) as f32,
             );
+            if sub_dest.w <= 0.0 || sub_dest.h <= 0.0 {
+                continue;
+            }
             let sub_uv = Rect::new(
                 uv.x + uv.w * fu0,
                 uv.y + uv.h * fv0,
@@ -449,11 +469,18 @@ fn paint_cave_band(
         while x0 < sw {
             for row in 0..rows {
                 for col in 0..cols {
-                    let dx = x0 + col as f32 * tile_px;
-                    let dy = y0 + row as f32 * tile_px;
-                    if dx + tile_px <= 0.0 || dx >= sw || dy >= sh || dy + tile_px <= clip_top {
+                    // 每块背景图集格与相邻格共享同一条整数屏幕边（原版 `TileBatch`
+                    // 像素栅格对齐）。不使用 +0.5px 叠画：重叠会在放大/线性采样时把
+                    // 邻格边缘多画一遍，形成亮暗接缝。
+                    let left = (x0 + col as f32 * tile_px).round();
+                    let right = (x0 + (col + 1) as f32 * tile_px).round();
+                    let top = (y0 + row as f32 * tile_px).round();
+                    let bottom = (y0 + (row + 1) as f32 * tile_px).round();
+                    if right <= 0.0 || left >= sw || top >= sh || bottom <= clip_top {
                         continue;
                     }
+                    let dx = left;
+                    let dy = top;
                     let tx = ((dx + cam_x * scale) / tile_px).floor() as i32;
                     let ty = fixed_light_ty
                         .unwrap_or_else(|| ((dy + cam_y * scale) / tile_px).floor() as i32);
@@ -464,13 +491,12 @@ fn paint_cave_band(
                         1.0 / cols as f32,
                         1.0 / rows as f32,
                     );
-                    // 相邻瓦片多画 0.5px 防 2× 放大下的接缝漏底。
-                    draw.tex_rect(
-                        layer.tex,
-                        Rect::new(dx, dy, tile_px + 0.5, tile_px + 0.5),
-                        uv,
-                        tint,
-                    );
+                    let w = right - left;
+                    let h = bottom - top;
+                    if w <= 0.0 || h <= 0.0 {
+                        continue;
+                    }
+                    draw.tex_rect(layer.tex, Rect::new(left, top, w, h), uv, tint);
                 }
             }
             x0 += block_w;

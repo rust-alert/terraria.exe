@@ -11,7 +11,8 @@ mod replay;
 pub mod sprite;
 
 pub use inv::{
-    BAG_POCKET_SLOTS, EquipResult, HOTBAR_LEN, Inventory, ItemStack, UnequipResult,
+    AMMO_SLOTS, BAG_POCKET_SLOTS, COIN_SLOTS, EquipResult, HOTBAR_LEN, Inventory, ItemStack,
+    MAIN_INV_SLOTS, TOTAL_INV_SLOTS, UnequipResult,
 };
 pub use sprite::PlayerAtlas;
 

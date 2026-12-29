@@ -229,9 +229,7 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
             if let Some(p) = state.play.player.as_ref() {
                 let mut nets: Vec<u32> = p
                     .inv
-                    .hotbar
-                    .iter()
-                    .chain(p.inv.bag.iter())
+                    .all_slots()
                     .chain(p.inv.armor.iter())
                     .chain(std::iter::once(&p.inv.accessory))
                     .flatten()
@@ -408,16 +406,19 @@ fn playing_bag_owned(state: &TerrariaState, _sw: f32, _sh: f32) -> Option<BagOwn
         .accessory
         .as_ref()
         .map(|s| crate::ui::ItemIconSnap::from_stack(atlas, s));
-    // `.plr` 主背包 58 槽：0..9 热栏、10..49 口袋（`bag[0..40]`）、50..53 钱币、54..57 弹药
-    // （`bag[40..48]` 尾部，原版界面从主网格移出后单独画在右侧钱币/弹药列）。
-    let tail = player.inv.bag.get(40..).unwrap_or(&[]);
-    let tail_icon = |i: usize| {
-        tail.get(i)
-            .and_then(|s| s.as_ref())
-            .map(|s| crate::ui::ItemIconSnap::from_stack(atlas, s))
-    };
-    let coins = (0..4).map(tail_icon).collect();
-    let ammo = (4..8).map(tail_icon).collect();
+    // 原版固定 4 钱币槽 `inventory[50..54]` + 4 弹药槽 `inventory[54..58]`。
+    let coins: Vec<_> = player
+        .inv
+        .coins
+        .iter()
+        .map(|s| s.as_ref().map(|s| crate::ui::ItemIconSnap::from_stack(atlas, s)))
+        .collect();
+    let ammo: Vec<_> = player
+        .inv
+        .ammo
+        .iter()
+        .map(|s| s.as_ref().map(|s| crate::ui::ItemIconSnap::from_stack(atlas, s)))
+        .collect();
 
     Some(BagOwned {
         bag_n,

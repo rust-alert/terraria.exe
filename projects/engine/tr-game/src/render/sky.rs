@@ -455,6 +455,32 @@ fn upload_path(draw: &mut DrawList, path: Option<&std::path::Path>) -> Option<Sk
         .map(|tex_id| SkyLayer { tex: tex_id, w: tex.width, h: tex.height })
 }
 
+fn tiled_layer_span(
+    layer_w: f32,
+    layer_h: f32,
+    sw: f32,
+    cam_x: f32,
+    top_y: f32,
+    scale: f32,
+    parallax: f32,
+) -> Option<(f32, f32, f32, f32, i32)> {
+    let width_scaled = (layer_w * scale).trunc();
+    // 原版 `bgW = (int)(backgroundWidth * bgScale)`、`bgTop = (int)(...)`、
+    // `bgStart = (int)(...)`：整张背景按整数像素步长平铺。Spark 使用线性过滤，
+    // 若步长取截断值而四边形宽取浮点值，每块会重叠 0.3~0.6px 形成竖直接缝；
+    // 按同一整数宽高绘制，相邻块共享同一条像素边。
+    let height_scaled = (layer_h * scale).trunc();
+    if width_scaled < 1.0 || height_scaled < 1.0 {
+        return None;
+    }
+    let displaced = cam_x * parallax;
+    let rem = displaced - (displaced / width_scaled).round() * width_scaled;
+    let start = (-rem - width_scaled * 0.5).trunc();
+    let top = top_y.trunc();
+    let loops = (sw / width_scaled).floor() as i32 + 2;
+    Some((start, top, width_scaled, height_scaled, loops))
+}
+
 /// 原版背景平铺：`bgStartX = -IEEERemainder(camX * parallax, widthScaled) - widthScaled / 2`，
 /// 贴图左上角锚定 `bgTopY`，按 `bgScale` 放大，循环 `screenWidth / widthScaled + 2` 次。
 #[allow(clippy::too_many_arguments)]
@@ -469,20 +495,15 @@ fn paint_tiled_layer(
     tint: Color,
 ) {
     let Some(l) = layer else { return };
-    let width_scaled = (l.w as f32 * scale).trunc();
-    if width_scaled < 1.0 {
+    let Some((start, top, dw, dh, loops)) =
+        tiled_layer_span(l.w as f32, l.h as f32, sw, cam_x, top_y, scale, parallax)
+    else {
         return;
-    }
-    let displaced = cam_x * parallax;
-    let rem = displaced - (displaced / width_scaled).round() * width_scaled;
-    let start = -rem - width_scaled * 0.5;
-    let loops = (sw / width_scaled).floor() as i32 + 2;
-    let dw = l.w as f32 * scale;
-    let dh = l.h as f32 * scale;
+    };
     for i in 0..loops {
         draw.tex_rect(
             l.tex,
-            Rect::new(start + width_scaled * i as f32, top_y, dw, dh),
+            Rect::new(start + dw * i as f32, top, dw, dh),
             Rect::new(0.0, 0.0, 1.0, 1.0),
             tint,
         );
@@ -671,7 +692,7 @@ pub fn paint_sky_parallax(
         if w >= 1.0 {
             let displaced = cam_x * 0.1;
             let rem = displaced - (displaced / w).round() * w;
-            let start = -rem - w * 0.5;
+            let start = (-rem - w * 0.5).trunc();
             let h = sh.max(sky.h as f32);
             let loops = (sw / w).floor() as i32 + 2;
             for i in 0..loops {
@@ -812,8 +833,38 @@ pub fn paint_sky_parallax(
 #[cfg(test)]
 mod star_field_tests {
     use super::{
-        celestial_time_ticks, cloud_parallax, day_time_for_phase, spawn_star_field, CloudField,
+        celestial_time_ticks, cloud_parallax, day_time_for_phase, spawn_star_field, tiled_layer_span,
+        CloudField,
     };
+
+    #[test]
+    fn tiled_background_blocks_are_integer_and_share_edges_without_overlap_or_gap() {
+        // 原版 `bgW=(int)(w*scale)`、`bgStart=(int)(...)`、`bgTop=(int)(...)`。
+        // 旧实现按浮点宽高绘制却以截断宽步进，相邻块在 2.3/2.5/2.62/2.68 等倍率下
+        // 重叠 0.3~0.6px 出现竖直接缝；这里锁定所有倍率下的整数共享边几何。
+        for (w, h) in [(1024.0_f32, 512.0_f32), (1280.0, 720.0), (1680.0, 760.0)] {
+            for scale in [1.0_f32, 1.5, 1.85, 2.3, 2.5, 2.62, 2.68] {
+                for (sw, cam_x, parallax) in [
+                    (1280.0_f32, 0.0_f32, 0.3_f32),
+                    (1920.0, 537.25, 0.88),
+                    (2560.0, -303.7, 0.2),
+                ] {
+                    let (start, top, dw, dh, loops) =
+                        tiled_layer_span(w, h, sw, cam_x, -13.37, scale, parallax).expect("span");
+                    assert_eq!(dw, dw.trunc(), "宽必须整数 scale={scale}");
+                    assert_eq!(dh, dh.trunc(), "高必须整数 scale={scale}");
+                    assert_eq!(top, top.trunc());
+                    assert_eq!(start, start.trunc());
+                    assert!(loops >= 2);
+                    for i in 0..loops - 1 {
+                        let right = start + dw * i as f32 + dw;
+                        let next_left = start + dw * (i + 1) as f32;
+                        assert_eq!(right, next_left, "相邻块必须共享整数边 scale={scale} i={i}");
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn cloud_wind_follows_vanilla_target_smoothing_and_bounds() {

@@ -98,6 +98,8 @@ fn load_world_from_wld_bytes(
         }
     }
 
+    // 早期写出的世界树帧全为 (0,0)；原版存档的有效树列保持原帧。
+    crate::tree_frame::repair_invalid_tree_frames(&mut world);
     // 只精修出生点附近地表，并预分帧镜头起步区域。
     let sx = world.spawn_tx;
     let sy = world.spawn_ty;

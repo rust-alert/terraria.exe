@@ -23,6 +23,10 @@ pub(crate) enum HudPointer {
     Chrome,
     Hotbar(usize),
     BagSlot(usize),
+    /// 原版钱币槽 `inventory[50..54]`。
+    Coins(usize),
+    /// 原版弹药槽 `inventory[54..58]`。
+    Ammo(usize),
     /// 原版运行期丢弃槽 `Player.trashItem`。
     TrashSlot,
     /// 木箱格子（按排序条目下标；末格可空用于存入）。
@@ -35,9 +39,25 @@ pub(crate) enum HudPointer {
     AccessorySlot,
 }
 
-/// 布局允许的最小 UI 像素高度（原版 1080p@150% 对应 720；720p@150% 仅 480，
-/// 装备列会越界）。低于该高度时统一收缩 `k`，绘制与命中必须使用同一个值。
-pub(crate) const MIN_UI_H: f32 = 600.0;
+/// 由原版几何反推的最小 UI 逻辑高度：小地图边框底边以下完整排下 8 行装备列，
+/// 且装备列底边仍留出底部点击边距。替代旧的手写 `600` 下限（该值会让矮屏
+/// `mH` 被夹到 0，装备列直接压在小地图上）。
+pub(crate) fn min_layout_ui_height() -> f32 {
+    let map_bottom = MINIMAP_Y_UI - MINIMAP_FRAME_DY_UI
+        + crate::hud_chrome::FancyTex::MinimapFrame.size().1;
+    const BOTTOM_MARGIN: f32 = 8.0;
+    let mut h = 600usize;
+    while h <= 900 {
+        let hf = h as f32;
+        let top = equip_row_y_ui(0, hf);
+        let bottom = equip_row_y_ui(EQUIP_ROWS - 1, hf) + INV_TEX * INV_SCALE;
+        if top >= map_bottom && bottom <= hf - BOTTOM_MARGIN {
+            return hf;
+        }
+        h += 1;
+    }
+    900.0
+}
 
 /// 由物理高度与 DPI 得到本帧实际使用的 UI 像素换算系数。
 pub(crate) fn hud_ui_k(screen_h: f32, dpi_scale: f32) -> f32 {
@@ -45,14 +65,18 @@ pub(crate) fn hud_ui_k(screen_h: f32, dpi_scale: f32) -> f32 {
     if screen_h <= 0.0 {
         return k;
     }
-    k.min((screen_h / MIN_UI_H).max(0.01))
+    k.min((screen_h / min_layout_ui_height()).max(0.01))
 }
 
-/// 小地图（黑底 244×244）物理矩形；背包/商店打开时小地图隐藏，不再参与命中。
+/// 原版 `DrawMap` 小地图位置与 `MinimapFrame` 偏移（`Main.cs:27050`）。
+const MINIMAP_Y_UI: f32 = 90.0;
+const MINIMAP_FRAME_DY_UI: f32 = 11.0;
+
+/// 小地图（黑底 244×244）物理矩形。
 pub(crate) fn minimap_screen_rect(screen_w: f32, k: f32) -> Rect {
     let ui_w = screen_w / k.max(0.01);
     let map_x = ui_w - (52.0 + crate::minimap::MINIMAP_SIZE * crate::minimap::MAP_SCALE);
-    let map_y = 90.0;
+    let map_y = MINIMAP_Y_UI;
     Rect::new((map_x - 6.0) * k, (map_y - 6.0) * k, 244.0 * k, 244.0 * k)
 }
 
@@ -138,45 +162,120 @@ pub(crate) fn trash_slot_rect(k: f32, chest_open: bool) -> Rect {
     Rect::new(x * k, y * k, s, s)
 }
 
-/// 装备页行 y：原版 `(int)(174 + row*56*0.85) + (row > 2 ? 4 : 0)`。
-pub(crate) fn equip_row_y_ui(row: usize) -> f32 {
-    let base = (174.0 + (row * 56) as f32 * INV_SCALE) as i32 as f32;
+/// 原版 `Main.DrawInventory` 装备区三列相对屏幕右缘的偏移：
+/// 主装备 `screenWidth-64-28`，社交再 -47，染料再 -47（Main.cs:17080 起 / 1.4 ItemSlot）。
+pub(crate) const EQUIP_X_INSETS: [f32; 3] = [92.0, 139.0, 186.0];
+/// 原版装备页三列 × 8 行（3 护甲 + 5 饰品；默认无 DemonHeart/Master 解锁）。
+pub(crate) const EQUIP_COLS: usize = 3;
+pub(crate) const EQUIP_ROWS: usize = 8;
+
+/// 原版 `Main.DrawInventory` 的 `mH`：小地图占用高度，`mH=256`，
+/// 并夹紧到 `screenHeight - 600`（`Main.cs:20395`）；`ui_h` 为 UI 逻辑高度。
+pub(crate) fn equip_map_height_ui(ui_h: f32) -> f32 {
+    let mh = if ui_h >= 856.0 { 256.0 } else { (ui_h - 600.0).max(0.0) };
+    mh as i32 as f32
+}
+
+/// 原版装备行 y：`(int)(174 + mH + row*56*0.85) + (row > 2 ? 4 : 0)`（行间距偏移保留）。
+pub(crate) fn equip_row_y_ui(row: usize, ui_h: f32) -> f32 {
+    let base = (174.0 + equip_map_height_ui(ui_h) + (row * 56) as f32 * INV_SCALE) as i32 as f32;
     base + if row > 2 { 4.0 } else { 0.0 }
 }
 
-/// 护甲格（原版 `Main.cs:42302` 起 `EquipPage==0`：`x = screenWidth-64-28`，
-/// `y = (int)(174 + row*56*0.85) + (row > 2 ? 4 : 0)`，主装备列第 0..2 行）。
-/// 背包打开时装备列/配装按钮整体左移，让出右上角小地图（约 292 UI 宽）避免遮挡；
-/// 绘制与命中都使用同一偏移。
-pub(crate) const EQUIP_MAP_AVOID: f32 = 300.0;
-
-pub(crate) fn equip_armor_rect(screen_w: f32, k: f32, slot: usize) -> Rect {
-    let ui_w = screen_w / k.max(0.01);
-    let s = INV_TEX * INV_SCALE * k;
-    let y = equip_row_y_ui(slot);
-    Rect::new((ui_w - 92.0) * k, y * k, s, s)
+/// 原版装备列左上角 x（UI 像素）；`col=0` 主装备、`1` 社交、`2` 染料。
+pub(crate) fn equip_slot_x_ui(ui_w: f32, col: usize) -> f32 {
+    ui_w - EQUIP_X_INSETS[col.min(EQUIP_COLS - 1)]
 }
 
-pub(crate) fn equip_armor_rect_bag(screen_w: f32, k: f32, slot: usize) -> Rect {
+/// 原版装备槽物理矩形；绘制与命中共用。
+pub(crate) fn equip_slot_rect(
+    screen_w: f32,
+    screen_h: f32,
+    k: f32,
+    col: usize,
+    row: usize,
+) -> Rect {
     let ui_w = screen_w / k.max(0.01);
+    let ui_h = screen_h / k.max(0.01);
     let s = INV_TEX * INV_SCALE * k;
-    let y = equip_row_y_ui(slot);
-    Rect::new((ui_w - 92.0 - EQUIP_MAP_AVOID) * k, y * k, s, s)
+    Rect::new(
+        equip_slot_x_ui(ui_w, col) * k,
+        equip_row_y_ui(row, ui_h) * k,
+        s,
+        s,
+    )
 }
 
-/// 饰品格（主装备列第 3 行起，`y = (int)(174 + 3*56*0.85) + 4 = 320`）。
-pub(crate) fn equip_acc_rect(screen_w: f32, k: f32) -> Rect {
-    let ui_w = screen_w / k.max(0.01);
-    let s = INV_TEX * INV_SCALE * k;
-    let y = equip_row_y_ui(3);
-    Rect::new((ui_w - 92.0) * k, y * k, s, s)
+/// 护甲格（主装备列第 `slot` 行 0..3）。
+pub(crate) fn equip_armor_rect(screen_w: f32, screen_h: f32, k: f32, slot: usize) -> Rect {
+    equip_slot_rect(screen_w, screen_h, k, 0, slot)
 }
 
-pub(crate) fn equip_acc_rect_bag(screen_w: f32, k: f32) -> Rect {
-    let ui_w = screen_w / k.max(0.01);
-    let s = INV_TEX * INV_SCALE * k;
-    let y = equip_row_y_ui(3);
-    Rect::new((ui_w - 92.0 - EQUIP_MAP_AVOID) * k, y * k, s, s)
+/// 饰品格（主装备列第 3 行起）。
+pub(crate) fn equip_acc_rect(screen_w: f32, screen_h: f32, k: f32) -> Rect {
+    equip_slot_rect(screen_w, screen_h, k, 0, 3)
+}
+
+/// 装备三列最右侧与最下侧边界（UI 像素），供布局校验使用。
+pub(crate) fn equip_columns_right_ui(ui_w: f32) -> f32 {
+    equip_slot_x_ui(ui_w, 0) + INV_TEX * INV_SCALE
+}
+
+pub(crate) fn equip_columns_bottom_ui(ui_h: f32) -> f32 {
+    equip_row_y_ui(EQUIP_ROWS - 1, ui_h) + INV_TEX * INV_SCALE
+}
+
+/// 原版 `Main.DrawInventory` 钱币/弹药槽（Main.cs:42683–42718）：
+/// 钱币 `(497, 85+i*56*0.6+20)`、弹药 `(534, ...)`，`inventoryScale=0.6`。
+pub(crate) const COIN_X: f32 = 497.0;
+pub(crate) const AMMO_X: f32 = 534.0;
+pub(crate) const COIN_AMMO_TOP_Y: f32 = 85.0;
+pub(crate) const COIN_AMMO_SCALE: f32 = 0.6;
+
+pub(crate) fn coin_ammo_row_y_ui(i: usize) -> f32 {
+    (COIN_AMMO_TOP_Y + (i * 56) as f32 * COIN_AMMO_SCALE + 20.0) as i32 as f32
+}
+
+pub(crate) fn coin_ammo_slot_rect(x_ui: f32, i: usize, k: f32) -> Rect {
+    let s = INV_TEX * COIN_AMMO_SCALE * k;
+    Rect::new(x_ui * k, coin_ammo_row_y_ui(i) * k, s, s)
+}
+
+/// 背包内“保存并退出”按钮布局（UI 逻辑像素）：底部居中，宽度按当前语言实测字号自适应。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct SaveExitLayout {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub font_px: f32,
+}
+
+pub(crate) fn save_exit_layout_ui(ui_w: f32, ui_h: f32, label: &str) -> SaveExitLayout {
+    // 原版按钮文字沿用 MouseText/ItemStack 基准字级，34px 面板内上下留白。
+    const FONT: f32 = crate::ui::item_icon::ITEMSTACK_FONT;
+    const FONT_MIN: f32 = 13.0;
+    const HEIGHT: f32 = 34.0;
+    const PAD_X: f32 = 12.0;
+    const MIN_W: f32 = 104.0;
+    const MARGIN: f32 = 8.0;
+    let max_w = (ui_w - MARGIN * 2.0).max(MIN_W);
+    let mut font = FONT;
+    let mut text_w = crate::ui::measure_ui_text_width(label, font);
+    while text_w + PAD_X * 2.0 > max_w && font > FONT_MIN {
+        font = (font - 0.5).max(FONT_MIN);
+        text_w = crate::ui::measure_ui_text_width(label, font);
+    }
+    let w = (text_w + PAD_X * 2.0).max(MIN_W).min(max_w);
+    let x = ((ui_w - w) * 0.5).max(MARGIN);
+    let y = (ui_h - HEIGHT - MARGIN).max(MARGIN);
+    SaveExitLayout {
+        x,
+        y,
+        w,
+        h: HEIGHT,
+        font_px: font,
+    }
 }
 
 
@@ -233,9 +332,10 @@ pub(crate) fn craft_row_rect(i: usize, focus: usize, screen_h: f32, k: f32) -> O
 /// 背包界面整体命中区域（网格 + 容器 + 装备列；制作列表行单独命中）。
 pub(crate) fn inv_bounds_rect(screen_w: f32, screen_h: f32, k: f32) -> Rect {
     let ui_w = screen_w / k.max(0.01);
-    let _ = screen_h;
+    let ui_h = screen_h / k.max(0.01);
     let grid_r = (INV_ORIGIN, INV_ORIGIN, 560.0 * INV_SCALE, 280.0 * INV_SCALE);
-    let equip_r = (ui_w - 210.0, 0.0, 210.0, 400.0);
+    let equip_l = equip_slot_x_ui(ui_w, 2);
+    let equip_r = (equip_l, equip_row_y_ui(0, ui_h), ui_w - equip_l, equip_columns_bottom_ui(ui_h) - equip_row_y_ui(0, ui_h));
     let left = grid_r.0.min(CONTAINER_X).min(equip_r.0);
     let top = grid_r.1.min(equip_r.1);
     let right = (grid_r.0 + grid_r.2)
@@ -342,16 +442,30 @@ impl TerrariaState {
                     return HudPointer::BagSlot(i);
                 }
             }
+            for i in 0..crate::player::COIN_SLOTS {
+                if coin_ammo_slot_rect(COIN_X, i, k).contains(p) {
+                    return HudPointer::Coins(i);
+                }
+            }
+            for i in 0..crate::player::AMMO_SLOTS {
+                if coin_ammo_slot_rect(AMMO_X, i, k).contains(p) {
+                    return HudPointer::Ammo(i);
+                }
+            }
             if trash_slot_rect(k, chest).contains(p) {
                 return HudPointer::TrashSlot;
             }
-            for i in 0..3 {
-                if equip_armor_rect_bag(self.view.screen_w, k, i).contains(p) {
-                    return HudPointer::ArmorSlot(i);
+            for col in 0..EQUIP_COLS {
+                for row in 0..EQUIP_ROWS {
+                    if equip_slot_rect(self.view.screen_w, self.view.screen_h, k, col, row).contains(p) {
+                        if col == 0 && row <= 2 {
+                            return HudPointer::ArmorSlot(row);
+                        }
+                        if col == 0 && row == 3 {
+                            return HudPointer::AccessorySlot;
+                        }
+                    }
                 }
-            }
-            if equip_acc_rect_bag(self.view.screen_w, k).contains(p) {
-                return HudPointer::AccessorySlot;
             }
             if chest {
                 let entries_n = self.play.world
@@ -463,6 +577,14 @@ impl TerrariaState {
                 };
                 self.container_click(crate::container::SlotRef::Bag(i), left, shift);
                 (true, equip_msg)
+            }
+            HudPointer::Coins(i) => {
+                self.container_click(crate::container::SlotRef::Coins(i), left, shift);
+                (true, None)
+            }
+            HudPointer::Ammo(i) => {
+                self.container_click(crate::container::SlotRef::Ammo(i), left, shift);
+                (true, None)
             }
             HudPointer::ChestSlot(i) => {
                 self.container_click(crate::container::SlotRef::Chest(i), left, shift);
@@ -606,7 +728,35 @@ impl TerrariaState {
 
         // 迷你地形刻度条非原版默认 HUD，移除；坐标芯片已由 retained 层隐藏。
 
-        
+        // 原版 `UIPanel` 九宫格保存退出按钮（PanelBackground + PanelBorder），
+        // 透明点击壳由 `PlayingHudUi` 提供；这里按同一 `save_exit_layout_ui` 叠加真实底图与 MouseText。
+        if self.play.bag_open {
+            let k = hud_ui_k(self.view.screen_h, self.view.dpi_scale);
+            let ui_w = self.view.screen_w / k.max(0.01);
+            let ui_h = self.view.screen_h / k.max(0.01);
+            let label = crate::text::text(player.lang, "UI.SaveExit");
+            let lay = save_exit_layout_ui(ui_w, ui_h, label);
+            let rect = Rect::new(lay.x * k, lay.y * k, lay.w * k, lay.h * k);
+            if let (Some(bg), Some(border)) = (
+                self.render.hud_chrome.panel_background_tex(),
+                self.render.hud_chrome.panel_border_tex(),
+            ) {
+                crate::ui::vanilla_panels::draw_panel(
+                    canvas,
+                    rect,
+                    bg,
+                    border,
+                    crate::ui::MENU_PANEL_FILL,
+                    crate::ui::MENU_PANEL_BORDER,
+                );
+            }
+            let font_px = lay.font_px * k;
+            let text_w = crate::ui::measure_ui_text_width(label, lay.font_px) * k;
+            let tx = lay.x * k + (lay.w * k - text_w) * 0.5;
+            let ty = lay.y * k + (lay.h * k - lay.font_px * 1.2 * k) * 0.5;
+            canvas.text(tx, ty, font_px, Color::rgba(1.0, 1.0, 1.0, 1.0), label.to_string());
+        }
+
         if self.play.shop_open {
             self.paint_shop(canvas);
         }
@@ -740,21 +890,38 @@ mod tests {
         assert!(last.y + last.h <= 258.0 + 224.0 * CONTAINER_SCALE + 0.01);
     }
 
-    /// 装备列：`screenWidth - 64 - 28`，护甲三槽 `y = (int)(174 + i*56*0.85)` = 174/221/269，
-    /// 饰品 `(int)(174+3*56*0.85)+4 = 320`（Main.cs:42302 起 `EquipPage==0`）。
+    /// 原版 `Main.DrawInventory` 装备列：`x = screenWidth-64-28`（三列右对齐），
+    /// `y = (int)(174 + mH + row*56*0.85) + (row > 2 ? 4 : 0)`；
+    /// `mH=256`（小地图）并夹紧到 `screenHeight-600`。
     #[test]
     fn equip_column_matches_vanilla_coordinates() {
-        let ys = [0, 1, 2].map(|i| equip_armor_rect(1920.0, 1.0, i).y);
-        assert_eq!(ys, [174.0, 221.0, 269.0]);
+        assert_eq!(equip_map_height_ui(1080.0), 256.0);
+        assert_eq!(equip_map_height_ui(720.0), 120.0);
+        assert_eq!(equip_map_height_ui(600.0), 0.0);
+        let ys = [0, 1, 2].map(|i| equip_armor_rect(1920.0, 1080.0, 1.0, i).y);
+        assert_eq!(ys, [430.0, 477.0, 525.0]);
         for i in 0..3 {
-            let armor = equip_armor_rect(1920.0, 1.0, i);
+            let armor = equip_armor_rect(1920.0, 1080.0, 1.0, i);
             assert_eq!(armor.x, 1828.0);
         }
-        let acc = equip_acc_rect(1920.0, 1.0);
-        assert_eq!((acc.x, acc.y), (1828.0, 320.0));
-        // dpi 2.0：UI 坐标乘 2。
-        let armor2 = equip_armor_rect(3840.0, 2.0, 0);
-        assert_eq!((armor2.x, armor2.y), (3656.0, 348.0));
+        let acc = equip_acc_rect(1920.0, 1080.0, 1.0);
+        assert_eq!((acc.x, acc.y), (1828.0, 576.0));
+        let last = equip_slot_rect(1280.0, 720.0, 1.0, 0, 7);
+        assert_eq!(last.y, 631.0);
+        assert!(last.y + last.h <= 720.0);
+        let armor2 = equip_armor_rect(3840.0, 2160.0, 2.0, 0);
+        assert_eq!((armor2.x, armor2.y), (3656.0, 860.0));
+    }
+
+    #[test]
+    fn nine_slice_uses_non_overlapping_vanilla_uv_regions() {
+        let tex_w = 28.0;
+        let corner = 12.0;
+        let bar = 4.0;
+        let ex = (tex_w - corner) / tex_w;
+        let bx = bar / tex_w;
+        assert_eq!(corner / tex_w + bx, ex);
+        assert_eq!((ex + corner / tex_w) * tex_w, tex_w);
     }
 
     /// 原版 `CraftingUI.DrawRecipesList`：600 高时 `adjY=0, middleY=250`；rows 步进 65，
@@ -787,11 +954,17 @@ mod tests {
         // 聚焦第 2 条时它移到列表中央（dy=0），其他行按 (i-focus)*65 排布。
         let centered = craft_row_layout(2, 2, 600.0).unwrap();
         assert_eq!((centered.x, centered.y, centered.scale), (20.0, 426.0, 1.0));
+        // 物理矩形 = 布局坐标 × 本帧实际 UI 系数（低矮视口会由最小 UI 高度反推收缩）。
+        let kk1 = hud_ui_k(600.0, 1.0);
+        let l1 = craft_row_layout(2, 2, 600.0 / kk1).unwrap();
         let r = craft_row_rect(2, 2, 600.0, 1.0).unwrap();
-        assert_eq!((r.x, r.y, r.w, r.h), (20.0, 426.0, 52.0, 52.0));
-        // 2 倍 dpi 下物理矩形乘 k（UI 高度仍为 600，故 adjY/middleY 不变）。
+        assert!((r.x - l1.x * kk1).abs() < 1e-3 && (r.y - l1.y * kk1).abs() < 1e-3);
+        assert!((r.w - 52.0 * l1.scale * kk1).abs() < 1e-3);
+        let kk2 = hud_ui_k(1200.0, 2.0);
+        let l2 = craft_row_layout(2, 2, 1200.0 / kk2).unwrap();
         let r2 = craft_row_rect(2, 2, 1200.0, 2.0).unwrap();
-        assert_eq!((r2.x, r2.y, r2.w, r2.h), (40.0, 852.0, 104.0, 104.0));
+        assert!((r2.x - l2.x * kk2).abs() < 1e-3 && (r2.y - l2.y * kk2).abs() < 1e-3);
+        assert!((r2.w - 52.0 * l2.scale * kk2).abs() < 1e-3);
     }
 
     /// 背包界面命中区必须覆盖 10×5 网格但不吞掉屏幕右下大片世界。
@@ -802,7 +975,9 @@ mod tests {
         assert!(b.x <= 20.0 && b.y <= 20.0);
         assert!(b.x + b.w >= last.x + last.w);
         assert!(b.y + b.h >= last.y + last.h);
-        // 右下区域不吞。
-        assert!(!b.contains(Vec2::new(1500.0, 900.0)));
+        // 包含右对齐装备区，但不吞屏幕左下/右下大片世界。
+        assert!(b.x + b.w >= 1828.0 + 44.2);
+        assert!(!b.contains(Vec2::new(100.0, 900.0)));
+        assert!(!b.contains(Vec2::new(1000.0, 900.0)));
     }
 }

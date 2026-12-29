@@ -45,7 +45,8 @@ pub enum SlotLook {
 impl SlotLook {
     pub(crate) fn face_tex(self) -> FancyTex {
         match self {
-            SlotLook::Inventory { hotbar_row: true, .. } => FancyTex::InvBack9,
+            SlotLook::Inventory { hotbar_row: true, selected: true } => FancyTex::InvBack14,
+            SlotLook::Inventory { hotbar_row: true, selected: false } => FancyTex::InvBack9,
             SlotLook::Inventory { hotbar_row: false, .. } => FancyTex::InvBack,
             SlotLook::Chest => FancyTex::InvBack5,
             SlotLook::Shop => FancyTex::InvBack6,

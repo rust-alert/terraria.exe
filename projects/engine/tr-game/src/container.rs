@@ -12,6 +12,10 @@ use tr_world::World;
 pub enum SlotRef {
     Hotbar(usize),
     Bag(usize),
+    /// 原版钱币槽 `inventory[50..54]`。
+    Coins(usize),
+    /// 原版弹药槽 `inventory[54..58]`。
+    Ammo(usize),
     /// 木箱列表行（按当前排序后的条目下标）。
     Chest(usize),
     /// 原版 `Player.trashItem` 运行期丢弃槽。
@@ -27,10 +31,9 @@ pub fn click_left(
     cursor: &mut Option<ItemStack>,
 ) {
     match slot {
-        SlotRef::Hotbar(i) | SlotRef::Bag(i) => {
+        SlotRef::Hotbar(i) | SlotRef::Bag(i) | SlotRef::Coins(i) | SlotRef::Ammo(i) => {
             let cell = slot_mut(inv, slot, i);
             left_on_cell(cursor, cell);
-            inv.sync_bag_len();
         }
         SlotRef::Trash => {
             // 原版 `Main.DrawTrashItemSlot`：空手取回垃圾；手持物品放入时先清空旧垃圾
@@ -89,10 +92,9 @@ pub fn click_right(
     cursor: &mut Option<ItemStack>,
 ) {
     match slot {
-        SlotRef::Hotbar(i) | SlotRef::Bag(i) => {
+        SlotRef::Hotbar(i) | SlotRef::Bag(i) | SlotRef::Coins(i) | SlotRef::Ammo(i) => {
             let cell = slot_mut(inv, slot, i);
             right_on_cell(cursor, cell);
-            inv.sync_bag_len();
         }
         // 原版垃圾槽没有右键拆分/放入语义（右键不触发丢弃）。
         SlotRef::Trash => {}
@@ -143,7 +145,7 @@ pub fn click_shift(
             };
             if let Some((cx, cy)) = chest {
                 if let Some(map) = world.chest_at(cx, cy) {
- *map.entry(stack.id).or_insert(0) += stack.count;
+                    *map.entry(stack.id).or_insert(0) += stack.count;
                 } else {
                     inv.hotbar[hi] = Some(stack);
                 }
@@ -154,7 +156,6 @@ pub fn click_shift(
                     inv.hotbar[hi] = Some(ItemStack::new(id, left));
                 }
             }
-            inv.sync_bag_len();
         }
         SlotRef::Bag(i) => {
             if i >= inv.bag.len() {
@@ -165,7 +166,7 @@ pub fn click_shift(
             };
             if let Some((cx, cy)) = chest {
                 if let Some(map) = world.chest_at(cx, cy) {
- *map.entry(stack.id).or_insert(0) += stack.count;
+                    *map.entry(stack.id).or_insert(0) += stack.count;
                 } else {
                     inv.bag[i] = Some(stack);
                 }
@@ -174,7 +175,37 @@ pub fn click_shift(
             } else {
                 inv.bag[i] = Some(stack);
             }
-            inv.sync_bag_len();
+        }
+        SlotRef::Coins(i) | SlotRef::Ammo(i) => {
+            let stack = match slot {
+                SlotRef::Coins(j) if j < inv.coins.len() => inv.coins[j].take(),
+                SlotRef::Ammo(j) if j < inv.ammo.len() => inv.ammo[j].take(),
+                _ => return,
+            };
+            let Some(stack) = stack else {
+                return;
+            };
+            if let Some((cx, cy)) = chest {
+                if let Some(map) = world.chest_at(cx, cy) {
+                    *map.entry(stack.id).or_insert(0) += stack.count;
+                } else {
+                    match slot {
+                        SlotRef::Coins(j) => inv.coins[j] = Some(stack),
+                        SlotRef::Ammo(j) => inv.ammo[j] = Some(stack),
+                        _ => {}
+                    }
+                }
+            } else {
+                let left = inv.add(stack.id, stack.count);
+                if left > 0 {
+                    match slot {
+                        SlotRef::Coins(j) => inv.coins[j] = Some(ItemStack::new(stack.id, left)),
+                        SlotRef::Ammo(j) => inv.ammo[j] = Some(ItemStack::new(stack.id, left)),
+                        _ => {}
+                    }
+                }
+            }
+            let _ = i;
         }
         SlotRef::Trash => {}
         SlotRef::Chest(row) => {
@@ -193,10 +224,9 @@ pub fn click_shift(
             let left = inv.add(id, n);
             if left > 0 {
                 if let Some(map) = world.chest_at(cx, cy) {
- *map.entry(id).or_insert(0) += left;
+                    *map.entry(id).or_insert(0) += left;
                 }
             }
-            inv.sync_bag_len();
         }
     }
 }
@@ -232,9 +262,17 @@ fn slot_mut(inv: &mut Inventory, slot: SlotRef, i: usize) -> &mut Option<ItemSta
         }
         SlotRef::Bag(_) => {
             if i >= inv.bag.len() {
-                inv.bag.resize(i + 1, None);
+                return &mut inv.trash;
             }
             &mut inv.bag[i]
+        }
+        SlotRef::Coins(_) => {
+            let ci = i.min(inv.coins.len() - 1);
+            &mut inv.coins[ci]
+        }
+        SlotRef::Ammo(_) => {
+            let ai = i.min(inv.ammo.len() - 1);
+            &mut inv.ammo[ai]
         }
         SlotRef::Chest(_) | SlotRef::Trash => unreachable!("chest/trash handled separately"),
     }

@@ -103,9 +103,7 @@ pub const MERCHANT_OFFERS: &[ShopOffer] = &[
 
 /// 快捷栏与背包中所有硬币的总价值（铜币）。原版 `Utils.CoinsCount` 只数背包钱币槽。
 pub fn coins_total(inv: &Inventory) -> u64 {
-    inv.hotbar
-        .iter()
-        .chain(inv.bag.iter())
+    inv.all_slots()
         .flatten()
         .filter_map(|s| coin_value(s.id).map(|v| v.saturating_mul(s.count as u64)))
         .fold(0u64, u64::saturating_add)
@@ -115,12 +113,14 @@ pub fn coins_total(inv: &Inventory) -> u64 {
 enum CoinSlot {
     Hotbar(usize),
     Bag(usize),
+    Coins(usize),
 }
 
 fn clear_slot(inv: &mut Inventory, slot: CoinSlot) {
     match slot {
         CoinSlot::Hotbar(i) => inv.hotbar[i] = None,
         CoinSlot::Bag(i) => inv.bag[i] = None,
+        CoinSlot::Coins(i) => inv.coins[i] = None,
     }
 }
 
@@ -128,6 +128,7 @@ fn set_slot(inv: &mut Inventory, slot: CoinSlot, stack: ItemStack) {
     match slot {
         CoinSlot::Hotbar(i) => inv.hotbar[i] = Some(stack),
         CoinSlot::Bag(i) => inv.bag[i] = Some(stack),
+        CoinSlot::Coins(i) => inv.coins[i] = Some(stack),
     }
 }
 
@@ -135,6 +136,7 @@ fn empty_slot(inv: &mut Inventory, slot: CoinSlot) -> bool {
     match slot {
         CoinSlot::Hotbar(i) => inv.hotbar[i].is_none(),
         CoinSlot::Bag(i) => inv.bag[i].is_none(),
+        CoinSlot::Coins(i) => inv.coins[i].is_none(),
     }
 }
 
@@ -160,6 +162,11 @@ pub fn pay_coins(inv: &mut Inventory, price: u64) -> bool {
             coin_slots.push(CoinSlot::Bag(i));
         }
     }
+    for (i, slot) in inv.coins.iter().enumerate() {
+        if slot.as_ref().is_some_and(|s| coin_value(s.id).is_some()) {
+            coin_slots.push(CoinSlot::Coins(i));
+        }
+    }
     for &slot in &coin_slots {
         clear_slot(inv, slot);
     }
@@ -180,9 +187,18 @@ pub fn pay_coins(inv: &mut Inventory, price: u64) -> bool {
         }
     }
 
-    // 先放回原来的硬币格；不够再找空格（原版也要空格才能找零）。
+    // 找零：优先放回原钱币槽/钱币列，再占用其余空格（原版也要空格才能找零）。
     let mut write_slots = coin_slots;
     if stacks.len() > write_slots.len() {
+        for i in 0..inv.coins.len() {
+            if write_slots.len() >= stacks.len() {
+                break;
+            }
+            let s = CoinSlot::Coins(i);
+            if empty_slot(inv, s) {
+                write_slots.push(s);
+            }
+        }
         for i in 0..inv.hotbar.len() {
             if write_slots.len() >= stacks.len() {
                 break;
@@ -233,7 +249,6 @@ pub fn pay_coins(inv: &mut Inventory, price: u64) -> bool {
             );
         }
     }
-    inv.sync_bag_len();
     true
 }
 

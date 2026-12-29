@@ -11,7 +11,9 @@ use spark_widget::{
 
 use crate::hud_chrome::FancyTex;
 use crate::minimap::{MAP_SCALE, MINIMAP_SIZE};
-use crate::render::hud::{HOTBAR_SLOTS, hud_ui_k};
+use crate::render::hud::{
+    HOTBAR_SLOTS, SaveExitLayout, hud_ui_k, save_exit_layout_ui,
+};
 use tr_content::queries::ItemQueries;
 
 use super::components::{
@@ -27,59 +29,6 @@ const ITEM_NAME_FONT: f32 = 20.0;
 const ITEM_NAME_CENTER_X: f32 = 236.0;
 /// `hotbarScale` 每 tick 逼近步进（原版 `+= 0.05` / `-= 0.05`）。
 const HOTBAR_SCALE_STEP: f32 = 0.05;
-
-/// 背包打开时的“保存并退出”按钮版式（UI 逻辑像素，不含 `hud_ui_k`）。
-const SAVE_EXIT_FONT_UI: f32 = 20.0;
-const SAVE_EXIT_FONT_MIN_UI: f32 = 13.0;
-const SAVE_EXIT_HEIGHT_UI: f32 = 34.0;
-const SAVE_EXIT_PAD_X_UI: f32 = 12.0;
-const SAVE_EXIT_MIN_W_UI: f32 = 104.0;
-const SAVE_EXIT_MARGIN_UI: f32 = 8.0;
-/// 小地图外框右缘距屏幕右缘的距离（与 `place_minimap` 的 frame_x + 256 一致）。
-const MINIMAP_RIGHT_INSET_UI: f32 = 40.0;
-const SAVE_EXIT_MINIMAP_GAP_UI: f32 = 8.0;
-
-/// “保存并退出”按钮在 UI 逻辑像素空间的矩形与字号。
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct SaveExitLayout {
-    x: f32,
-    y: f32,
-    w: f32,
-    h: f32,
-    font_px: f32,
-}
-
-fn minimap_frame_bottom_ui() -> f32 {
-    90.0 - 11.0 + FancyTex::MinimapFrame.size().1
-}
-
-/// 按当前语言实测标签宽度，放在小地图下方、装备列右侧，避免压住生命/魔力星与小地图。
-fn save_exit_layout_ui(ui_w: f32, ui_h: f32, label: &str) -> SaveExitLayout {
-    let right = (ui_w - MINIMAP_RIGHT_INSET_UI).max(SAVE_EXIT_MARGIN_UI);
-    let equip_right = super::components::bag_panel::equip_columns_right_ui(ui_w);
-    let left_guard = (equip_right + SAVE_EXIT_MARGIN_UI).max(SAVE_EXIT_MARGIN_UI);
-    let max_w = (right - left_guard).max(SAVE_EXIT_MIN_W_UI);
-    let mut font = SAVE_EXIT_FONT_UI;
-    let mut text_w = crate::ui::measure_ui_text_width(label, font);
-    while text_w + SAVE_EXIT_PAD_X_UI * 2.0 > max_w && font > SAVE_EXIT_FONT_MIN_UI {
-        font = (font - 0.5).max(SAVE_EXIT_FONT_MIN_UI);
-        text_w = crate::ui::measure_ui_text_width(label, font);
-    }
-    let w = (text_w + SAVE_EXIT_PAD_X_UI * 2.0)
-        .max(SAVE_EXIT_MIN_W_UI)
-        .min(max_w);
-    let x = (right - w).max(SAVE_EXIT_MARGIN_UI);
-    let h = SAVE_EXIT_HEIGHT_UI;
-    let y = (minimap_frame_bottom_ui() + SAVE_EXIT_MINIMAP_GAP_UI)
-        .min((ui_h - h - SAVE_EXIT_MARGIN_UI).max(SAVE_EXIT_MARGIN_UI));
-    SaveExitLayout {
-        x,
-        y,
-        w,
-        h,
-        font_px: font,
-    }
-}
 
 /// Playing 轻量 chrome。
 pub struct PlayingHudUi {
@@ -238,23 +187,24 @@ impl PlayingHudUi {
             })
             .child(BrandToast::build_toast())
             .child(build_hotbar_name())
-            .child(BagPanel::build())
-            .child(ShopPanel::build())
+            // 原版 `Main.DrawMap` 在背包界面之前绘制：小地图先画，背包/装备列后画覆盖其上方。
             .child(build_minimap_bg())
             .child(build_minimap_map())
             .child(build_minimap_frame())
+            .child(BagPanel::build())
+            .child(ShopPanel::build())
             .child(
+                // 透明点击壳：底板与文字由 `paint_hud` 按原版 `UIPanel` 九宫格绘制。
                 spark_widget::button_widget()
                     .key("save-exit-btn")
                     .text("")
                     .on_click(UiCommand::action(ACT_SAVE_EXIT))
                     .style(Style {
-                        background: Some(Color::rgba(0.05, 0.09, 0.32, 0.9)),
-                        foreground: Some(Color::rgb(0.96, 0.97, 1.0)),
-                        font_size: Some(24.0),
-                        corner_radius: Some(4.0),
-                        border_width: Some(1.0),
-                        border_color: Some(Color::rgb(0.25, 0.35, 0.65)),
+                        background: Some(Color::rgba(0.0, 0.0, 0.0, 0.0)),
+                        foreground: Some(Color::rgba(0.0, 0.0, 0.0, 0.0)),
+                        font_size: Some(20.0),
+                        corner_radius: Some(0.0),
+                        border_width: Some(0.0),
                         ..Style::default()
                     }),
             )
@@ -455,7 +405,7 @@ impl PlayingHudUi {
             self.minimap_frame,
             snap.screen_w,
             k,
-            // 小地图始终显示；背包打开时装备列与配装按钮左移避让（见 EQUIP_MAP_AVOID）。
+            // 原版小地图始终显示并先于背包绘制；装备列按原版 mH 垂直排布，不做水平避让。
             true,
         );
         self.runtime.invalidate_layout();
@@ -499,19 +449,15 @@ impl PlayingHudUi {
     }
 }
 
-/// 物品名宽度估算（CJK 约 1 em，其余约 0.55 em），仅用于原版 `236 - width/2` 居中。
+/// 与 `UiRuntime` 同源测量器，按原版 `236 - width/2` 居中选中物品名。
 fn item_name_width(name: &str, font: f32) -> f32 {
-    name.chars()
-        .map(|c| if (c as u32) >= 0x2E80 { 1.0 } else { 0.55 })
-        .sum::<f32>()
-        * font
+    crate::ui::measure_ui_text_width(name, font)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::render::hud::hud_ui_k;
-    use crate::ui::components::bag_panel::{equip_columns_bottom_ui, equip_columns_right_ui};
 
     fn overlaps(a: (f32, f32, f32, f32), b: (f32, f32, f32, f32)) -> bool {
         a.0 < b.0 + b.2 && a.0 + a.2 > b.0 && a.1 < b.1 + b.3 && a.1 + a.3 > b.1
@@ -541,29 +487,29 @@ mod tests {
                     let lay = save_exit_layout_ui(ui_w, ui_h, label);
                     let btn = (lay.x, lay.y, lay.w, lay.h);
                     let map = (ui_w - 296.0, 79.0, frame.0, frame.1);
+                    let grid = (20.0, 20.0, 560.0 * 0.85, 280.0 * 0.85);
                     let equip = (
-                        ui_w - 186.0 - 300.0,
+                        ui_w - 186.0,
                         174.0,
-                        equip_columns_right_ui(ui_w) - (ui_w - 186.0 - 300.0),
-                        equip_columns_bottom_ui() - 174.0,
+                        186.0 - 48.0,
+                        crate::render::hud::equip_columns_bottom_ui(ui_h) - 174.0,
                     );
                     assert!(lay.x >= 8.0, "button left margin: {ctx} {lay:?}");
                     assert!(lay.x + lay.w <= ui_w - 8.0, "button right bound: {ctx} {lay:?}");
-                    assert!(lay.y >= map.1 + map.3, "button above minimap bottom: {ctx} {lay:?}");
-                    assert!(lay.y + lay.h <= ui_h - 8.0, "button bottom bound: {ctx} {lay:?}");
+                    assert!(lay.y + lay.h <= ui_h - 8.0 + 0.01, "button bottom bound: {ctx} {lay:?}");
                     assert!(!overlaps(btn, map), "button overlaps minimap: {ctx} {lay:?}");
+                    assert!(!overlaps(btn, grid), "button overlaps inventory grid: {ctx} {lay:?}");
                     assert!(
                         !overlaps(btn, equip),
                         "button overlaps equipment columns: {ctx} {lay:?} equip={equip:?}"
                     );
-                    // 生命/魔力条位于右上 y=6..118；按钮位于小地图下方，天然不相交。
                     assert!(lay.y > 118.0, "button overlaps vitals band: {ctx} {lay:?}");
                     let measured = crate::ui::measure_ui_text_width(label, lay.font_px);
                     assert!(
-                        measured + SAVE_EXIT_PAD_X_UI * 2.0 <= lay.w + 0.01,
+                        measured + 12.0 * 2.0 <= lay.w + 0.01,
                         "button label clipped: {ctx} text={measured:.1} lay={lay:?}"
                     );
-                    assert!(lay.font_px >= SAVE_EXIT_FONT_MIN_UI, "font below minimum: {ctx}");
+                    assert!(lay.font_px >= 13.0, "font below minimum: {ctx}");
                 }
             }
         }

@@ -57,8 +57,12 @@ impl UnequipResult {
 
 /// 快捷栏固定格数。
 pub const HOTBAR_LEN: usize = 10;
-/// 无背包道具时的口袋底数。
-pub const BAG_POCKET_SLOTS: usize = 8;
+/// 原版 `Main.realInventory = 50`：热栏 10 格 + 口袋 40 格；另有钱币 4 格、弹药 4 格，共 58 槽。
+pub const BAG_POCKET_SLOTS: usize = 40;
+pub const COIN_SLOTS: usize = 4;
+pub const AMMO_SLOTS: usize = 4;
+pub const MAIN_INV_SLOTS: usize = HOTBAR_LEN + BAG_POCKET_SLOTS;
+pub const TOTAL_INV_SLOTS: usize = MAIN_INV_SLOTS + COIN_SLOTS + AMMO_SLOTS;
 
 /// 单格物品堆。原版没有耐久度，这里只保留物品身份和数量。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,7 +86,12 @@ pub struct Inventory {
     pub armor: [Option<ItemStack>; 3],
     /// 饰品槽（当前单格）。
     pub accessory: Option<ItemStack>,
-    pub bag: Vec<Option<ItemStack>>,
+    /// 原版主背包口袋格 `inventory[10..50]`，固定 40 格，不随背包道具扩容。
+    pub bag: [Option<ItemStack>; BAG_POCKET_SLOTS],
+    /// 原版钱币槽 `inventory[50..54]`，固定 4 格。
+    pub coins: [Option<ItemStack>; COIN_SLOTS],
+    /// 原版弹药槽 `inventory[54..58]`，固定 4 格。
+    pub ammo: [Option<ItemStack>; AMMO_SLOTS],
     /// 原版 `Player.trashItem`：仅运行期存在的丢弃槽（不写入 `.plr`，死亡/离开世界清空）。
     pub trash: Option<ItemStack>,
     /// 当前界面语言，用于装备提示等用户可见文案。
@@ -91,43 +100,62 @@ pub struct Inventory {
 
 impl Default for Inventory {
     fn default() -> Self {
-        let mut inv = Self {
+        Self {
             hotbar: std::array::from_fn(|_| None),
             hotbar_sel: 0,
             armor: std::array::from_fn(|_| None),
             accessory: None,
-            bag: Vec::new(),
+            bag: std::array::from_fn(|_| None),
+            coins: std::array::from_fn(|_| None),
+            ammo: std::array::from_fn(|_| None),
             trash: None,
             lang: GameLang::default(),
-        };
-        inv.sync_bag_len();
-        inv
+        }
     }
 }
 
 impl Inventory {
-    /// 当前背包容量（口袋 + 持有背包道具加成）。
-    pub fn bag_capacity(&self) -> usize {
-        let mut bonus = 0u32;
-        for slot in self.hotbar.iter().chain(self.bag.iter()) {
-            if let Some(stack) = slot {
-                bonus =
-                    bonus.saturating_add(stack.id.bag_bonus_slots().saturating_mul(stack.count));
-            }
+    /// 按原版 `.plr` 槽序读取全部 58 槽：热栏 0..10、口袋 10..50、钱币 50..54、弹药 54..58。
+    pub fn slot_ref(&self, slot: usize) -> Option<&Option<ItemStack>> {
+        match slot {
+            0..=9 => self.hotbar.get(slot),
+            10..=49 => self.bag.get(slot - HOTBAR_LEN),
+            50..=53 => self.coins.get(slot - MAIN_INV_SLOTS),
+            54..=57 => self.ammo.get(slot - MAIN_INV_SLOTS - COIN_SLOTS),
+            _ => None,
         }
-        BAG_POCKET_SLOTS.saturating_add(bonus as usize)
     }
 
-    pub fn sync_bag_len(&mut self) {
-        let cap = self.bag_capacity();
-        if self.bag.len() < cap {
-            self.bag.resize(cap, None);
-        } else if self.bag.len() > cap {
-            // 只在尾部空格时收缩；有物则保持，等腾空后再缩。
-            while self.bag.len() > cap && self.bag.last().is_some_and(|s| s.is_none()) {
-                self.bag.pop();
-            }
+    pub fn slot_mut_at(&mut self, slot: usize) -> Option<&mut Option<ItemStack>> {
+        match slot {
+            0..=9 => self.hotbar.get_mut(slot),
+            10..=49 => self.bag.get_mut(slot - HOTBAR_LEN),
+            50..=53 => self.coins.get_mut(slot - MAIN_INV_SLOTS),
+            54..=57 => self.ammo.get_mut(slot - MAIN_INV_SLOTS - COIN_SLOTS),
+            _ => None,
         }
+    }
+
+    /// 主栏（热栏 + 口袋）迭代器，不含钱币/弹药专用槽。
+    pub fn main_slots(&self) -> impl Iterator<Item = &Option<ItemStack>> {
+        self.hotbar.iter().chain(self.bag.iter())
+    }
+
+    /// 全部 58 槽（热栏 + 口袋 + 钱币 + 弹药）。
+    pub fn all_slots(&self) -> impl Iterator<Item = &Option<ItemStack>> {
+        self.hotbar
+            .iter()
+            .chain(self.bag.iter())
+            .chain(self.coins.iter())
+            .chain(self.ammo.iter())
+    }
+
+    fn all_slots_mut(&mut self) -> impl Iterator<Item = &mut Option<ItemStack>> {
+        self.hotbar
+            .iter_mut()
+            .chain(self.bag.iter_mut())
+            .chain(self.coins.iter_mut())
+            .chain(self.ammo.iter_mut())
     }
 
     /// 原版新建角色初始快捷栏：铜短剑、铜镐、铜斧。已有物品时不覆盖。
@@ -147,7 +175,7 @@ impl Inventory {
 
     pub fn get(&self, id: ItemId) -> u32 {
         let mut n = 0u32;
-        for slot in self.hotbar.iter().chain(self.bag.iter()) {
+        for slot in self.all_slots() {
             if let Some(s) = slot {
                 if s.id == id {
                     n = n.saturating_add(s.count);
@@ -169,7 +197,7 @@ impl Inventory {
 
     /// 热键栏优先，再背包：第一个带 `heal_amount` 的物品。
     pub fn first_heal_item(&self) -> Option<ItemId> {
-        for slot in self.hotbar.iter().chain(self.bag.iter()) {
+        for slot in self.all_slots() {
             if let Some(s) = slot {
                 if s.count > 0 && s.id.heal_amount().is_some() {
                     return Some(s.id);
@@ -181,7 +209,7 @@ impl Inventory {
 
     /// 热键栏优先，再背包：第一个带 `mana_amount` 的物品。
     pub fn first_mana_item(&self) -> Option<ItemId> {
-        for slot in self.hotbar.iter().chain(self.bag.iter()) {
+        for slot in self.all_slots() {
             if let Some(s) = slot {
                 if s.count > 0 && s.id.mana_amount().is_some() {
                     return Some(s.id);
@@ -239,23 +267,18 @@ impl Inventory {
         if crate::coin::coin_value(id).is_some() {
             return self.add_coins(id, n);
         }
-        self.sync_bag_len();
         n = self.merge_into_existing(id, n);
         if n == 0 {
-            self.sync_bag_len();
             return 0;
         }
-        // 工具优先空快捷栏，材料优先空背包。
+        // 工具优先空快捷栏，材料优先空背包（原版固定 10+40 主栏）。
         if id.is_tool() || id.weapon().is_some() {
             n = fill_empty_slots(&mut self.hotbar, id, n);
-            self.sync_bag_len();
             n = fill_empty_slots(&mut self.bag, id, n);
         } else {
-            self.sync_bag_len();
             n = fill_empty_slots(&mut self.bag, id, n);
             n = fill_empty_slots(&mut self.hotbar, id, n);
         }
-        self.sync_bag_len();
         n
     }
 
@@ -270,12 +293,12 @@ impl Inventory {
         if n == 0 {
             return 0;
         }
-        self.sync_bag_len();
 
         #[derive(Clone, Copy)]
         enum CoinSlotLoc {
             Hotbar(usize),
             Bag(usize),
+            Coins(usize),
         }
         let mut coin_slots = Vec::new();
         let mut empty_slots = Vec::new();
@@ -304,6 +327,24 @@ impl Inventory {
                 _ => {}
             }
         }
+        // 原版钱币槽 `inventory[50..54]` 优先接收自动拾取的钱币并参与进位。
+        for i in 0..COIN_SLOTS {
+            match &self.coins[i] {
+                Some(s) if coin_value(s.id).is_some() => {
+                    current = current.saturating_add(
+                        coin_value(s.id).unwrap_or(0).saturating_mul(s.count as u64),
+                    );
+                    coin_slots.push(CoinSlotLoc::Coins(i));
+                }
+                None => empty_slots.push(CoinSlotLoc::Coins(i)),
+                _ => {}
+            }
+        }
+        // 钱币槽先写，其余空格只在钱币槽不够时作为溢出目标。
+        empty_slots.sort_by_key(|loc| match loc {
+            CoinSlotLoc::Coins(_) => 0,
+            _ => 1,
+        });
         let available = coin_slots.len() + empty_slots.len();
         let incoming = unit.saturating_mul(n as u64);
         let accepted_units = if coin_stacks_needed(current + incoming, COIN_STACK_MAX) <= available {
@@ -332,6 +373,7 @@ impl Inventory {
             match loc {
                 CoinSlotLoc::Hotbar(i) => self.hotbar[i] = None,
                 CoinSlotLoc::Bag(i) => self.bag[i] = None,
+                CoinSlotLoc::Coins(i) => self.coins[i] = None,
             }
         }
         // 规范面额：铂金/金/银/铜，每格最多 100。
@@ -359,14 +401,14 @@ impl Inventory {
             match loc {
                 CoinSlotLoc::Hotbar(i) => self.hotbar[i] = Some(stack),
                 CoinSlotLoc::Bag(i) => self.bag[i] = Some(stack),
+                CoinSlotLoc::Coins(i) => self.coins[i] = Some(stack),
             }
         }
-        self.sync_bag_len();
         n - accepted_units
     }
 
     fn merge_into_existing(&mut self, id: ItemId, mut n: u32) -> u32 {
-        for slot in self.hotbar.iter_mut().chain(self.bag.iter_mut()) {
+        for slot in self.all_slots_mut() {
             if n == 0 {
                 break;
             }
@@ -387,6 +429,8 @@ impl Inventory {
         // 先背包后快捷栏，护甲最后（一般不从护甲扣材料）。
         n = Self::take_from_slots(&mut self.bag, id, n);
         n = Self::take_from_slots(&mut self.hotbar, id, n);
+        n = Self::take_from_slots(&mut self.coins, id, n);
+        n = Self::take_from_slots(&mut self.ammo, id, n);
         for slot in self.armor.iter_mut() {
             if n == 0 {
                 break;
@@ -415,7 +459,6 @@ impl Inventory {
             }
         }
         debug_assert!(n == 0);
-        self.sync_bag_len();
         true
     }
 
@@ -461,9 +504,10 @@ impl Inventory {
         self.hotbar = std::array::from_fn(|_| None);
         self.armor = std::array::from_fn(|_| None);
         self.accessory = None;
-        self.bag.clear();
+        self.bag = std::array::from_fn(|_| None);
+        self.coins = std::array::from_fn(|_| None);
+        self.ammo = std::array::from_fn(|_| None);
         self.trash = None;
-        self.sync_bag_len();
     }
 
     pub fn set_language(&mut self, lang: GameLang) {
@@ -477,9 +521,7 @@ impl Inventory {
         };
         let idx = slot.index();
         let carried = self
-            .hotbar
-            .iter()
-            .chain(self.bag.iter())
+            .all_slots()
             .flatten()
             .filter(|s| s.id == id)
             .map(|s| s.count)
@@ -491,6 +533,8 @@ impl Inventory {
         let mut need = 1u32;
         need = Self::take_from_slots(&mut self.bag, id, need);
         need = Self::take_from_slots(&mut self.hotbar, id, need);
+        need = Self::take_from_slots(&mut self.coins, id, need);
+        need = Self::take_from_slots(&mut self.ammo, id, need);
         if need > 0 {
             return EquipResult::MissingItem(id);
         }
@@ -590,18 +634,17 @@ impl Inventory {
     /// 快捷栏与背包格互换。
     pub fn swap_hotbar_bag(&mut self, hot_i: usize, bag_i: usize) {
         let hi = hot_i % HOTBAR_LEN;
-        if bag_i >= self.bag.len() {
+        if bag_i >= BAG_POCKET_SLOTS {
             return;
         }
         let tmp = self.hotbar[hi].take();
         self.hotbar[hi] = self.bag[bag_i].take();
         self.bag[bag_i] = tmp;
-        self.sync_bag_len();
     }
 
     pub fn entries(&self) -> Vec<(ItemId, u32)> {
         let mut map = std::collections::BTreeMap::new();
-        for slot in self.hotbar.iter().chain(self.bag.iter()) {
+        for slot in self.all_slots() {
             if let Some(s) = slot {
  *map.entry(s.id.0).or_insert(0u32) += s.count;
             }
@@ -635,9 +678,12 @@ impl Inventory {
             .join(",")
     }
 
+    /// 会话快照 `bag=`：保持原 48 项格式（口袋 40 + 钱币 4 + 弹药 4），与旧快照兼容。
     pub fn encode_bag(&self) -> String {
         self.bag
             .iter()
+            .chain(self.coins.iter())
+            .chain(self.ammo.iter())
             .map(|s| match s {
                 None => "-".into(),
                 Some(s) => format!("{}:{}", s.id.0, s.count),
@@ -670,10 +716,7 @@ impl Inventory {
         let map = |s: &mut ItemStack| {
             s.id = ItemId::from_fixture_id(s.id.0);
         };
-        for slot in self.hotbar.iter_mut().flatten() {
-            map(slot);
-        }
-        for slot in self.bag.iter_mut().flatten() {
+        for slot in self.all_slots_mut().flatten() {
             map(slot);
         }
         for s in self.armor.iter_mut().flatten() {
@@ -698,11 +741,17 @@ impl Inventory {
     }
 
     pub fn load_bag(&mut self, raw: &str) {
-        self.bag.clear();
-        for part in raw.split(',').filter(|s| !s.is_empty()) {
-            self.bag.push(parse_stack(part));
+        self.bag = std::array::from_fn(|_| None);
+        self.coins = std::array::from_fn(|_| None);
+        self.ammo = std::array::from_fn(|_| None);
+        for (i, part) in raw.split(',').filter(|s| !s.is_empty()).enumerate() {
+            match i {
+                0..=39 => self.bag[i] = parse_stack(part),
+                40..=43 => self.coins[i - 40] = parse_stack(part),
+                44..=47 => self.ammo[i - 44] = parse_stack(part),
+                _ => break,
+            }
         }
-        self.sync_bag_len();
     }
 
     /// 读取护甲槽：新格式为头/胸/腿三格；旧单件格式按物品部位自动落槽。
@@ -800,13 +849,13 @@ mod tests {
     #[test]
     fn coins_consolidate_mixed_stacks_with_vanilla_stacking() {
         let mut inv = Inventory::default();
-        inv.hotbar[2] = Some(ItemStack::new(ItemId::COPPER_COIN, 60));
+        inv.coins[0] = Some(ItemStack::new(ItemId::COPPER_COIN, 60));
         // 60 + 90 = 150 铜币 → 1 银币 + 50 铜币。
         assert_eq!(inv.add(ItemId::COPPER_COIN, 90), 0);
         assert_eq!(inv.get(ItemId::SILVER_COIN), 1);
         assert_eq!(inv.get(ItemId::COPPER_COIN), 50);
         assert_eq!(crate::shop::coins_total(&inv), 150);
-        for slot in inv.hotbar.iter().chain(inv.bag.iter()).flatten() {
+        for slot in inv.all_slots().flatten() {
             if crate::coin::coin_value(slot.id).is_some() {
                 assert!(slot.count <= crate::coin::COIN_STACK_MAX);
             }
@@ -816,16 +865,47 @@ mod tests {
     #[test]
     fn coin_add_returns_unstored_remainder_when_slots_are_full() {
         let mut inv = Inventory::default();
-        for slot in inv.hotbar.iter_mut().chain(inv.bag.iter_mut()) {
+        for slot in inv.all_slots_mut() {
             *slot = Some(ItemStack::new(ItemId::DIRT, 1));
         }
         assert_eq!(inv.add_coins(ItemId::COPPER_COIN, 150), 150);
         assert_eq!(crate::shop::coins_total(&inv), 0);
 
-        inv.hotbar[0] = None;
-        assert_eq!(inv.add_coins(ItemId::COPPER_COIN, 150), 50);
+        inv.coins[0] = None;
+        // 只剩 1 个钱币槽：原版按面额规范进位后需要 2 个槽（4 银 + 50 铜），
+        // 单槽最多容纳 100 铜币等值（此处即 1 银），450 枚收 100 退 350。
+        assert_eq!(inv.add_coins(ItemId::COPPER_COIN, 450), 350);
         assert_eq!(inv.get(ItemId::SILVER_COIN), 1);
         assert_eq!(inv.get(ItemId::COPPER_COIN), 0);
         assert_eq!(crate::shop::coins_total(&inv), 100);
+    }
+
+    #[test]
+    fn inventory_layout_matches_vanilla_58_slots() {
+        let mut inv = Inventory::default();
+        assert_eq!(inv.bag.len(), BAG_POCKET_SLOTS);
+        assert_eq!(inv.coins.len(), 4);
+        assert_eq!(inv.ammo.len(), 4);
+        assert_eq!(TOTAL_INV_SLOTS, 58);
+        inv.hotbar[9] = Some(ItemStack::new(ItemId::COPPER_SWORD, 1));
+        inv.bag[0] = Some(ItemStack::new(ItemId::DIRT, 2));
+        inv.bag[39] = Some(ItemStack::new(ItemId::STONE, 3));
+        inv.coins[3] = Some(ItemStack::new(ItemId::GOLD_COIN, 4));
+        inv.ammo[2] = Some(ItemStack::new(ItemId::WOOD_ARROW, 5));
+        assert_eq!(inv.slot_ref(9).unwrap().as_ref().unwrap().id, ItemId::COPPER_SWORD);
+        assert_eq!(inv.slot_ref(10).unwrap().as_ref().unwrap().id, ItemId::DIRT);
+        assert_eq!(inv.slot_ref(49).unwrap().as_ref().unwrap().id, ItemId::STONE);
+        assert_eq!(inv.slot_ref(53).unwrap().as_ref().unwrap().id, ItemId::GOLD_COIN);
+        assert_eq!(inv.slot_ref(52), Some(&None));
+        assert_eq!(inv.slot_ref(56).unwrap().as_ref().unwrap().id, ItemId::WOOD_ARROW);
+        assert_eq!(inv.slot_ref(58), None);
+        // 快照编码仍保留 40+4+4=48 项旧格式，能无损还原。
+        let raw = inv.encode_bag();
+        assert_eq!(raw.split(',').count(), 48);
+        let mut loaded = Inventory::default();
+        loaded.load_bag(&raw);
+        assert_eq!(loaded.bag, inv.bag);
+        assert_eq!(loaded.coins, inv.coins);
+        assert_eq!(loaded.ammo, inv.ammo);
     }
 }

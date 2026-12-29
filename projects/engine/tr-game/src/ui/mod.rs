@@ -6,13 +6,14 @@ mod hud_textures;
 mod hud_ui;
 pub(crate) mod item_icon;
 mod menus;
-mod vanilla_panels;
+pub(crate) mod vanilla_panels;
 
 pub use components::{
     BagPanelSnap, ShopPanelSnap, VitalsSnap, CRAFT_ROW_CAP, heart_rows_for, vitals_from_player,
     ACT_SAVE_EXIT,
 };
 pub use hud_ui::{PlayingHudSnap, PlayingHudUi};
+pub(crate) use components::chrome::{MENU_PANEL_BORDER, MENU_PANEL_FILL};
 pub use item_icon::ItemIconSnap;
 
 use spark_types::{Color, Vec2};
@@ -49,6 +50,39 @@ pub(crate) fn measure_ui_text_width(text: &str, font_px: f32) -> f32 {
             ..Default::default()
         };
         cell.borrow_mut().measure(text, &style, None).size.x
+    })
+}
+
+std::thread_local! {
+    /// 与渲染端 `GlyphCache` 同源，用于查询字形墨迹在 `pos.y + size` 基线上方的真实顶端。
+    static UI_INK_MEASURER: std::cell::RefCell<Option<spark_widget::FontMeasurer>> =
+        std::cell::RefCell::new(spark_widget::FontMeasurer::try_system());
+}
+
+/// 文本以 `pos.y` 为行顶、`pos.y + font_px` 为基线绘制时，字形墨迹越过 `pos.y`
+/// 上边界的最大像素数。中文等 CJK 回退字形的墨迹高度可超过 em 框，直接放在 y=0
+/// 会被屏幕边缘裁掉；调用方用该实测值下移文本，不按语言硬编码偏移。
+pub(crate) fn ui_text_top_overflow(text: &str, font_px: f32) -> f32 {
+    UI_INK_MEASURER.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let Some(measurer) = slot.as_mut() else {
+            return 0.0;
+        };
+        let px = font_px.max(1.0);
+        let mut min_top = f32::INFINITY;
+        for ch in text.chars().filter(|c| !c.is_whitespace()) {
+            if let Some(glyph) = measurer.cache_mut().glyph(ch, px) {
+                // 与 spark-renderer-wgpu `push_text_glyphs` 同一公式：
+                // `y0 = (pos.y + size) - bearing_y - height`。
+                let top = px - glyph.bearing_y - glyph.height;
+                min_top = min_top.min(top);
+            }
+        }
+        if min_top.is_finite() {
+            (-min_top).max(0.0)
+        } else {
+            0.0
+        }
     })
 }
 

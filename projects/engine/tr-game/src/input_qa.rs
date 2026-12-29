@@ -47,7 +47,7 @@ fn aim_left(){
 
 #[test]
 fn hud_layout_matrix_is_consistent_across_sizes_and_dpi() {
-    use crate::render::hud::{equip_armor_rect_bag, hud_ui_k, minimap_screen_rect, trash_slot_rect, HudPointer};
+    use crate::render::hud::{equip_armor_rect, hud_ui_k, minimap_screen_rect, trash_slot_rect, HudPointer};
     let mut n = 0;
     for (w, h) in [(1920., 1080.), (1600., 900.), (1280., 720.)] {
         for dpi in [1.0_f32, 1.25, 1.5] {
@@ -67,11 +67,11 @@ fn hud_layout_matrix_is_consistent_across_sizes_and_dpi() {
                     let cp = (cr.x + cr.w * 0.5, cr.y + cr.h * 0.5);
                     assert!(matches!(s.hud_pointer_at(cp.0, cp.1), HudPointer::BagCraft(0)),
                         "craft {w}x{h} dpi={dpi} k={k}");
-                    // 装备槽绘制/命中同一偏移，且 8 行装备在 720p 也完整落在屏内。
-                    let ar = equip_armor_rect_bag(w, k, 0);
+                    // 装备槽绘制/命中同一布局函数，且所有尺寸 8 行装备完整落在屏内。
+                    let ar = equip_armor_rect(w, h, k, 0);
                     let ap = (ar.x + ar.w * 0.5, ar.y + ar.h * 0.5);
                     assert_eq!(s.hud_pointer_at(ap.0, ap.1), HudPointer::ArmorSlot(0));
-                    let last = equip_armor_rect_bag(w, k, 7);
+                    let last = equip_armor_rect(w, h, k, 7);
                     assert!(last.y + last.h <= h + 0.01, "equip row7 off-screen {w}x{h} dpi={dpi} bottom={}", last.y + last.h);
                     assert!(ar.x >= 0.0 && ar.x + ar.w <= w);
                     // 原版丢弃槽绘制/命中同源：背包打开时可命中运行期垃圾桶。

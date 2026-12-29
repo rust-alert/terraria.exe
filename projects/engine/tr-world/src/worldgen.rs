@@ -948,7 +948,10 @@ fn tile_runner(
                         world.set_raw(tx, ty, BlockId::AIR);
                     }
                     Some(id) => {
-                        if world.get(tx, ty).frame_important() {
+                        let cur = world.get(tx, ty);
+                        // 原版 `WorldGen.TileRunner` 只替换已有的实心物块（矿脉/石块只长在
+                        // 地层里），不会把空气格改成石块；`frame_important` 家具等也不覆盖。
+                        if !cur.solid() || cur.frame_important() {
                             continue;
                         }
                         world.set_raw(tx, ty, id);
@@ -974,5 +977,27 @@ fn box_lo(v: f64) -> i32 {
 fn box_hi(v: f64, limit: i32) -> i32 {
     let t = v as i32;
     if t > limit { limit } else { t }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tile_runner_does_not_place_rocks_in_open_air() {
+        tr_content::register_play_content();
+        let world = World::generate(20261229);
+        for x in 0..world.width() {
+            let surface = world.surface_at(x);
+            for y in 0..surface.max(0) {
+                let b = world.get(x, y);
+                assert!(
+                    !matches!(b, BlockId::STONE | BlockId::IRON_ORE | BlockId::COPPER_ORE),
+                    "地表以上不应出现石/矿脉，({x},{y})={} surface={surface}",
+                    b.0
+                );
+            }
+        }
+    }
 }
 

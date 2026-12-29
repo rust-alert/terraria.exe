@@ -13,8 +13,9 @@ use tr_types::BlockId;
 use crate::fx::DustParticle;
 use tr_world::{TILE, World, screen_len, screen_of};
 
-/// 树图集帧步长（`Tiles_5`）：16 画面 + 6 间距。
-const TREE_STRIDE: u32 = 22;
+/// 原版普通树干（type 5）实际采样宽高：`Tiles_5` 的 `frameX/frameY` 刻度是 22，
+/// 但源矩形只取 `20×20`。
+const TRUNK_SRC: u32 = 20;
 /// `Tree_Tops_0`：三帧，步长 82，可画 80。
 const TOP_STRIDE: u32 = 82;
 const TOP_CELL: u32 = 80;
@@ -111,35 +112,39 @@ impl TreeAtlas {
                     continue;
                 }
                 let tint = tint_at(tx, ty);
-                if let Some(trunks) = &self.trunks {
-                    paint_trunk_cell_22(
-                        draw,
-                        trunks,
-                        fx as u32,
-                        fy as u32,
-                        tx,
-                        ty,
-                        cam_x,
-                        cam_y,
-                        tint,
-                    );
-                }
-                if fy >= FOLIAGE_FRAME_Y && fy <= FOLIAGE_FRAME_Y + 44 {
-                    let frame = ((fy - FOLIAGE_FRAME_Y) / 22) as u32;
-                    let cycle = wind_cycle(tx, ty, tree_wind_counter, wind, surface_y);
-                    if fx == 22 {
-                        if let Some(tops) = &self.tops {
-                            // 原版 `DrawTrees` case 22：位置偏移 `(cycle*2, |cycle|*2)`，旋转 `cycle*0.08`。
-                            paint_top(draw, tops, frame, tx, ty, cam_x, cam_y, cycle, tint);
-                        }
-                    } else if (fx == 44 || fx == 66) && frame < 3 {
-                        if let Some(branches) = &self.branches {
-                            paint_branch(
-                                draw, branches, fx == 44, frame, tx, ty, cam_x, cam_y, cycle,
+                match tree_cell_kind(fx, fy) {
+                    TreeCellKind::Trunk => {
+                        if let Some(trunks) = &self.trunks {
+                            paint_trunk_cell_22(
+                                draw,
+                                trunks,
+                                fx as u32,
+                                fy as u32,
+                                tx,
+                                ty,
+                                cam_x,
+                                cam_y,
                                 tint,
                             );
                         }
                     }
+                    TreeCellKind::Top(frame) => {
+                        let cycle = wind_cycle(tx, ty, tree_wind_counter, wind, surface_y);
+                        if let Some(tops) = &self.tops {
+                            // 原版 `DrawTrees` frameX=22：位置偏移 `(cycle*2, |cycle|*2)`，旋转 `cycle*0.08`。
+                            paint_top(draw, tops, frame, tx, ty, cam_x, cam_y, cycle, tint);
+                        }
+                    }
+                    TreeCellKind::Branch { is_left, frame } => {
+                        let cycle = wind_cycle(tx, ty, tree_wind_counter, wind, surface_y);
+                        if let Some(branches) = &self.branches {
+                            paint_branch(
+                                draw, branches, is_left, frame, tx, ty, cam_x, cam_y, cycle,
+                                tint,
+                            );
+                        }
+                    }
+                    TreeCellKind::None => {}
                 }
             }
         }
@@ -165,6 +170,37 @@ fn upload(draw: &mut DrawList, path: &std::path::Path) -> Option<Sheet> {
             tracing::warn!(?e, "树贴图上传失败");
             None
         }
+    }
+}
+
+/// 原版 `TileDrawing.DrawTrees` 的树格帧分派：
+/// 普通格走 `Tiles_5`；`frameY >= 198 && frameX >= 22` 是独立树冠/侧枝贴图，
+/// 绝不能再采样 `Tiles_5` 的无效区域。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TreeCellKind {
+    Trunk,
+    Top(u32),
+    Branch { is_left: bool, frame: u32 },
+    None,
+}
+
+fn tree_cell_kind(fx: i16, fy: i16) -> TreeCellKind {
+    if fy < FOLIAGE_FRAME_Y || fx < 22 {
+        return TreeCellKind::Trunk;
+    }
+    let frame = ((fy - FOLIAGE_FRAME_Y) / 22) as u32;
+    let aligned = (fy - FOLIAGE_FRAME_Y) % 22 == 0 && frame < 3;
+    match (fx, aligned) {
+        (22, true) => TreeCellKind::Top(frame),
+        (44, true) => TreeCellKind::Branch {
+            is_left: true,
+            frame,
+        },
+        (66, true) => TreeCellKind::Branch {
+            is_left: false,
+            frame,
+        },
+        _ => TreeCellKind::None,
     }
 }
 
@@ -210,7 +246,9 @@ fn wind_cycle(x: i32, y: i32, counter: f32, wind: f32, surface_y: i32) -> f32 {
     sway * lerp
 }
 
-/// `Tiles_5` 每格 22×22（内含 16×16 图元及边距）：按 `.wld` 像素 `fx/fy` 采样，22×22 居中绘制。
+/// `Tiles_5` 每格步长 22，但原版 `DrawTile` 对 type 5 只取 `20×20` 源矩形：
+/// 目标 `(x*16 - 2, y*16)`，不把右侧/下侧的 2px 间隔采样进去，否则相邻树干格
+/// 会出现重复边线/接缝。
 fn paint_trunk_cell_22(
     draw: &mut DrawList,
     sheet: &Sheet,
@@ -223,14 +261,14 @@ fn paint_trunk_cell_22(
     tint: Color,
 ) {
     let scale = screen_len(TILE) / 16.0;
-    let box_px = TREE_STRIDE as f32 * scale;
-    let sx = screen_of(tx as f32 * TILE, cam_x) - 3.0 * scale;
-    let sy = screen_of(ty as f32 * TILE, cam_y) - 3.0 * scale;
+    let box_px = TRUNK_SRC as f32 * scale;
+    let sx = screen_of(tx as f32 * TILE, cam_x) - 2.0 * scale;
+    let sy = screen_of(ty as f32 * TILE, cam_y);
     let uv = Rect::new(
         fx as f32 / sheet.w.max(1) as f32,
         fy as f32 / sheet.h.max(1) as f32,
-        TREE_STRIDE as f32 / sheet.w.max(1) as f32,
-        TREE_STRIDE as f32 / sheet.h.max(1) as f32,
+        TRUNK_SRC as f32 / sheet.w.max(1) as f32,
+        TRUNK_SRC as f32 / sheet.h.max(1) as f32,
     );
     draw.tex_rect(sheet.tex, Rect::new(sx, sy, box_px, box_px), uv, tint);
 }
@@ -424,6 +462,28 @@ mod tests {
         let half = wind_cycle(10, 10, 0.25, 0.13, 40);
         let full = wind_cycle(10, 10, 0.25, 0.18, 40);
         assert!(half.abs() < full.abs());
+    }
+
+    #[test]
+    fn tree_frame_dispatch_matches_vanilla_tiledrawing() {
+        // 普通树干格走 Tiles_5。
+        assert_eq!(tree_cell_kind(0, 0), TreeCellKind::Trunk);
+        assert_eq!(tree_cell_kind(0, 176), TreeCellKind::Trunk);
+        // 198/220/242 三帧树冠。
+        for (i, fy) in [198, 220, 242].into_iter().enumerate() {
+            assert_eq!(tree_cell_kind(22, fy), TreeCellKind::Top(i as u32));
+            assert_eq!(
+                tree_cell_kind(44, fy),
+                TreeCellKind::Branch { is_left: true, frame: i as u32 }
+            );
+            assert_eq!(
+                tree_cell_kind(66, fy),
+                TreeCellKind::Branch { is_left: false, frame: i as u32 }
+            );
+        }
+        // 特殊帧范围外的非 22/44/66 帧不存在有效图元，不能退回 Tiles_5 基础格。
+        assert_eq!(tree_cell_kind(44, 264), TreeCellKind::None);
+        assert_eq!(tree_cell_kind(88, 220), TreeCellKind::None);
     }
 
     #[test]

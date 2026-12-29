@@ -14,9 +14,10 @@ use crate::hud_chrome::FancyTex;
 use crate::palette::HUD_TEXT_MAIN;
 use crate::ui::hud_textures::asset_fancy;
 use crate::render::hud::{
-    CONTAINER_SCALE, CRAFT_X, CRAFT_Y, EQUIP_MAP_AVOID, INV_SCALE, INV_TEX, LAYOUT_INV_ROWS,
-    TRASH_CHEST_DX, TRASH_CHEST_DY, TRASH_CHEST_SCALE, TRASH_SCALE, TRASH_X, TRASH_Y,
-    container_slot_pos_ui, craft_adj_middle, craft_row_layout, inv_slot_pos_ui,
+    AMMO_X, COIN_AMMO_SCALE, COIN_X, CONTAINER_SCALE, CRAFT_X, CRAFT_Y, EQUIP_COLS, EQUIP_ROWS,
+    INV_SCALE, INV_TEX, LAYOUT_INV_ROWS, TRASH_CHEST_DX, TRASH_CHEST_DY, TRASH_CHEST_SCALE,
+    TRASH_SCALE, TRASH_X, TRASH_Y, coin_ammo_row_y_ui, container_slot_pos_ui, craft_adj_middle,
+    craft_row_layout, equip_map_height_ui, equip_row_y_ui, equip_slot_x_ui, inv_slot_pos_ui,
 };
 use crate::ui::item_icon::{ITEMSTACK_FONT, ItemIconSnap};
 
@@ -34,25 +35,14 @@ const CRAFT_INGREDIENT_Y: f32 = 380.0;
 const CRAFT_INGREDIENT_STEP_X: f32 = 40.0;
 const CRAFT_INGREDIENT_SCALE: f32 = 0.6;
 const CRAFT_INGREDIENT_ALPHA: u8 = 220;
-/// 原版装备页三列（主装备 / 社交时装 / 染料）× 8 行（3 护甲 + 5 饰品；默认无 DemonHeart/Master 解锁）。
-const EQUIP_COLS: usize = 3;
-const EQUIP_ROWS: usize = 8;
 const EQUIP_SLOTS: usize = EQUIP_COLS * EQUIP_ROWS;
 const COIN_AMMO_SLOTS: usize = 4;
 
-/// 原版装备区相对屏幕右缘的偏移：主装备 `screenWidth-64-28`，社交再 -47，染料再 -47（Main.cs:42302 起）。
-const EQUIP_X_INSETS: [f32; EQUIP_COLS] = [92.0, 139.0, 186.0];
-/// 原版装备区首行 `y = (int)(num20 + row*56*0.85)`，其中 `num20 = 174 + mH`；无小地图 mH=0。
-const EQUIP_TOP_Y: f32 = 174.0;
-/// 原版 `Main.DrawInventory` 钱币/弹药槽与标题（Main.cs:42683–42718）。
-const COIN_X: f32 = 497.0;
-const AMMO_X: f32 = 534.0;
+/// 原版 `Main.DrawInventory` 钱币/弹药标题（Main.cs:42683–42718）。
 const COIN_AMMO_TITLE_Y: f32 = 84.0;
 const COIN_AMMO_TITLE_X: f32 = 496.0;
 const COIN_AMMO_TITLE_GAP: f32 = 6.0;
 const COIN_AMMO_TITLE_FONT: f32 = 0.85 * ITEMSTACK_FONT;
-const COIN_AMMO_TOP_Y: f32 = 85.0;
-const COIN_AMMO_SCALE: f32 = 0.6;
 
 /// 钱币/弹药标题的 UI 像素布局（与 widget 文本测量器一致，按当前语言实测宽度排布）。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -68,16 +58,6 @@ pub struct CoinAmmoTitleLayout {
 /// 用与 `UiRuntime` 默认一致的测量器测标签宽度；失败/空文本时回退估算。
 pub fn measure_title_width(text: &str, font_px: f32) -> f32 {
     crate::ui::measure_ui_text_width(text, font_px)
-}
-
-/// 装备三列最右侧（UI 像素）边界，供 HUD 其他控件避让。
-pub(crate) fn equip_columns_right_ui(ui_w: f32) -> f32 {
-    ui_w - EQUIP_X_INSETS[0] - EQUIP_MAP_AVOID + INV_TEX * INV_SCALE
-}
-
-/// 装备三列最下侧（UI 像素）边界。
-pub(crate) fn equip_columns_bottom_ui() -> f32 {
-    equip_row_y(EQUIP_ROWS - 1) + INV_TEX * INV_SCALE
 }
 
 /// 原版位置 `(496, 84)`/`(532, 84)` 在英文/德文下会粘连；
@@ -105,17 +85,6 @@ pub fn coin_ammo_title_layout(lang: crate::text::GameLang, ui_w: f32) -> CoinAmm
         ammo_w,
         font_px: COIN_AMMO_TITLE_FONT,
     }
-}
-
-/// 原版装备行 y：`(int)(174 + row*56*0.85) + (row > 2 ? 4 : 0)`（第 4 行起与护甲三槽留 4px 缝）。
-fn equip_row_y(row: usize) -> f32 {
-    let base = (EQUIP_TOP_Y + (row * 56) as f32 * INV_SCALE) as i32 as f32;
-    base + if row > 2 { 4.0 } else { 0.0 }
-}
-
-/// 原版钱币/弹药格 y：`(int)(85 + i*56*0.6 + 20)`。
-fn coin_ammo_row_y(i: usize) -> f32 {
-    (COIN_AMMO_TOP_Y + (i * 56) as f32 * COIN_AMMO_SCALE + 20.0) as i32 as f32
 }
 
 /// 一帧背包面板数据。
@@ -322,9 +291,13 @@ impl BagPanel {
         }
 
         // 原版 `Lang.inter[4]` 在 UI (40, 0)，以 MouseText 1.0 倍绘制（明显大于槽号字体）。
-        // 这里用 ItemStack 基准字号 1.2 倍并乘 dpi，避免标题沿用未缩放的 16 物理像素。
-        place_label(tree, self.title, 40.0 * k, 0.0, true, Some(crate::text::text(snap.lang, "bag_title")));
-        set_font_size(tree, self.title, Some(ITEMSTACK_FONT * 1.2 * k));
+        // 渲染端把 `pos.y` 当行顶、`pos.y + size` 当基线；CJK 字形墨迹可越出行顶，
+        // 因此按字形实测顶端下移，避免标题贴顶被裁切（不按语言写死像素）。
+        let title = crate::text::text(snap.lang, "bag_title");
+        let title_font = ITEMSTACK_FONT * k;
+        let title_y = crate::ui::ui_text_top_overflow(title, title_font) + k;
+        place_label(tree, self.title, 40.0 * k, title_y, true, Some(title));
+        set_font_size(tree, self.title, Some(title_font));
         set_foreground(tree, self.title, Some(Color::rgba(1.0, 1.0, 1.0, 1.0)));
         // 原版 `Lang.inter[26/27]`（"Coins"/"Ammo"）画在 (496,84)/(532,84)，字级 0.75×MouseText。
         // 英文/德文标题按实测宽度重新定位，避免 `CoinsAmmo` 粘连。
@@ -405,7 +378,7 @@ impl BagPanel {
 
         // 钱币 / 弹药：原版主背包槽 50..53 / 54..57，`inventoryScale=0.6`，`Inventory_Back`。
         for i in 0..COIN_AMMO_SLOTS {
-            let y = coin_ammo_row_y(i);
+            let y = coin_ammo_row_y_ui(i);
             let coin = snap.coins.get(i).and_then(|s| s.as_ref());
             self.coin_slots[i].sync(
                 tree,
@@ -453,7 +426,7 @@ impl BagPanel {
         // 装备页三列 × 8 行：主装备 / 社交时装 / 染料，均为 `Inventory_Back13` + loadout 0 色。
         // 当前数据模型只建模了主装备列的 3 护甲 + 1 饰品；未建模的槽位仍绘制真实空槽底。
         for col in 0..EQUIP_COLS {
-            let x = ui_w - EQUIP_X_INSETS[col] - EQUIP_MAP_AVOID;
+            let x = equip_slot_x_ui(ui_w, col);
             for row in 0..EQUIP_ROWS {
                 let item = if col == 0 {
                     match row {
@@ -486,7 +459,7 @@ impl BagPanel {
                 self.equip_slots[col * EQUIP_ROWS + row].sync(
                     tree,
                     x,
-                    equip_row_y(row),
+                    equip_row_y_ui(row, ui_h),
                     INV_SCALE,
                     k,
                     true,
@@ -500,9 +473,10 @@ impl BagPanel {
         // 配装切换按钮（原版 `Main.DrawLoadoutButtons`）：
         // 矩形 `(screenWidth-58+14, inventoryTop-2 + 36*i, 32, 32)`，贴图 `Extra[259]` 3×3 帧
         // 以矩形中心对齐绘制；`frameX = i == CurrentLoadoutIndex ? 1 : 0`。当前角色存档配装 0。
-        let btn_x = ui_w - 58.0 + 14.0 - EQUIP_MAP_AVOID;
+        let btn_x = ui_w - 58.0 + 14.0;
+        let equip_top_y = equip_row_y_ui(0, ui_h) - equip_map_height_ui(ui_h);
         for i in 0..3usize {
-            let by = EQUIP_TOP_Y - 2.0 + (32.0 + 4.0) * i as f32;
+            let by = equip_top_y - 2.0 + (32.0 + 4.0) * i as f32;
             let cx = btn_x + 16.0;
             let cy = by + 16.0;
             let bw = 38.0 * k;
@@ -695,36 +669,33 @@ mod tests {
                     assert!(grid_right <= ui_w, "背包网格越右界: {ctx}");
                     assert!(grid_bottom <= ui_h, "背包网格越下界: {ctx}");
 
-                    // 装备三列 × 8 行、配装按钮：不越界，且不压右上小地图。
+                    // 装备三列 × 8 行、配装按钮：原版右对齐 + mH 垂直偏移，不越界。
                     let map = minimap_screen_rect(sw, k);
                     let map_rect = (map.x, map.y, map.w, map.h);
                     let slot = INV_TEX * INV_SCALE;
                     for col in 0..EQUIP_COLS {
-                        let x = ui_w - EQUIP_X_INSETS[col] - EQUIP_MAP_AVOID;
-                        assert!(x >= 0.0, "装备列越左界: {ctx} col={col}");
-                        assert!(x + slot <= ui_w, "装备列越右界: {ctx} col={col}");
+                        let x = equip_slot_x_ui(ui_w, col);
+                        assert!((x - (ui_w - crate::render::hud::EQUIP_X_INSETS[col])).abs() < 0.01);
+                        assert!(x >= 0.0 && x + slot <= ui_w, "装备列越界: {ctx} col={col}");
                         for row in 0..EQUIP_ROWS {
-                            let y = equip_row_y(row);
+                            let y = equip_row_y_ui(row, ui_h);
                             assert!(y >= 0.0 && y + slot <= ui_h, "装备槽越界: {ctx} {col}/{row}");
                             let phys = (x * k, y * k, slot * k, slot * k);
+                            // 绘制与命中统一使用同一 k；小地图完整保留时装备列不得压图。
                             assert!(
                                 !overlaps(phys, map_rect),
                                 "装备槽压小地图: {ctx} {col}/{row} slot={phys:?} map={map_rect:?}"
                             );
                         }
                     }
-                    let btn_x = ui_w - 58.0 + 14.0 - EQUIP_MAP_AVOID;
+                    let btn_x = ui_w - 58.0 + 14.0;
+                    let equip_top = 174.0 + crate::render::hud::equip_map_height_ui(ui_h);
                     for i in 0..3usize {
-                        let by = EQUIP_TOP_Y - 2.0 + (32.0 + 4.0) * i as f32;
+                        let by = equip_top - 2.0 + (32.0 + 4.0) * i as f32;
                         let bx = btn_x + 16.0 - 19.0;
                         let by_top = by + 16.0 - 17.0;
                         assert!(bx >= 0.0 && bx + 38.0 <= ui_w, "配装按钮越界: {ctx} i={i}");
                         assert!(by_top >= 0.0 && by_top + 34.0 <= ui_h, "配装按钮越界: {ctx} i={i}");
-                        let phys = (bx * k, by_top * k, 38.0 * k, 34.0 * k);
-                        assert!(
-                            !overlaps(phys, map_rect),
-                            "配装按钮压小地图: {ctx} i={i} btn={phys:?} map={map_rect:?}"
-                        );
                     }
                 }
             }

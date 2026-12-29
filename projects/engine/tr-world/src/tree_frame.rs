@@ -70,6 +70,54 @@ pub fn branch_cells(seed: u64, tx: i32, run_top: i32, run_bottom: i32) -> Vec<(i
     out
 }
 
+/// 修复读档时发现的全列无效树帧。
+///
+/// 原版 `.wld` 的 `Tile` 只给 `frameImportant` 块保存帧；本仓早期写出的世界与
+/// 未落帧的存档里树列所有格都是 `(0,0)`，而 `(0,0)` 本身是合法的普通树干帧，
+/// 不能按单格判坏。按整列检查：树干顶格必须是原版特殊冠帧
+/// `fx=22, fy∈{198,220,242}`，否则清掉整列及其孤立侧枝的帧后按世界规则重写。
+/// 原版存档的有效树列保持原帧不变。
+pub fn repair_invalid_tree_frames(world: &mut World) {
+    let mut repaired = false;
+    let mut x = 0;
+    while x < world.width() {
+        let mut y = 0;
+        while y < world.height() {
+            if !world.get(x, y).is_tree() {
+                y += 1;
+                continue;
+            }
+            let top = y;
+            while y < world.height() && world.get(x, y).is_tree() {
+                y += 1;
+            }
+            let bottom = y - 1;
+            if top == bottom {
+                continue;
+            }
+            let top_valid = world.frame(x, top).is_some_and(|(fx, fy)| {
+                fx == 22 && matches!(fy, 198 | 220 | 242)
+            });
+            if top_valid {
+                continue;
+            }
+            for cy in top..=bottom {
+                world.clear_frame(x, cy);
+                for sx in [x - 1, x + 1] {
+                    if is_side_branch(world, sx, cy) {
+                        world.clear_frame(sx, cy);
+                    }
+                }
+            }
+            repaired = true;
+        }
+        x += 1;
+    }
+    if repaired {
+        stamp_frames(world);
+    }
+}
+
 /// 给一列树写入 `frame_x` / `frame_y`，并给紧邻树干的侧枝格写帧。
 ///
 /// 只有连续 >= 2 格的树列才是树干；孤立单格是侧枝，由相邻树干列负责写帧。
@@ -207,4 +255,40 @@ pub fn is_side_branch(world: &World, tx: i32, ty: i32) -> bool {
             && world.get(tx + dx, ty - 1).is_tree()
             && world.get(tx + dx, ty + 1).is_tree()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn world_with_broken_tree() -> World {
+        let mut w = World::blank_sized(7, String::from("t"), 7, 12);
+        let mut important = vec![false; 754];
+        important[BlockId::TREES.0 as usize] = true;
+        w.set_frame_important_table(important);
+        for y in 3..=6 {
+            w.set_raw(3, y, BlockId::TREES);
+            w.set_frame(3, y, 0, 0);
+        }
+        w.set_raw(3, 7, BlockId::GRASS);
+        w
+    }
+
+    #[test]
+    fn repair_restamps_legacy_zero_tree_frames_and_preserves_valid_frames() {
+        let mut w = world_with_broken_tree();
+        repair_invalid_tree_frames(&mut w);
+        let (fx, fy) = w.frame(3, 3).expect("修复后顶格应有冠帧");
+        assert_eq!(fx, 22);
+        assert!(matches!(fy, 198 | 220 | 242));
+        let frames: Vec<(i16, i16)> = (3..=6).map(|y| w.frame(3, y).unwrap()).collect();
+        assert!(
+            frames.iter().any(|&(a, b)| (a, b) != (0, 0)),
+            "整列不应仍全是 (0,0)：{frames:?}"
+        );
+        // 幂等：再次读档/修复不能改写已经有效的树列。
+        repair_invalid_tree_frames(&mut w);
+        let again: Vec<(i16, i16)> = (3..=6).map(|y| w.frame(3, y).unwrap()).collect();
+        assert_eq!(frames, again);
+    }
 }

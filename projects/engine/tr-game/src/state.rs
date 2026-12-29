@@ -91,20 +91,13 @@ impl TerrariaState {
                 p.mp = (sum.mana as f32).clamp(0.0, p.max_mp);
                 p.appearance = crate::player::sprite::PlayerAppearance::from_loadout(load);
                 p.inv.clear();
-                // 原版 0..9 快捷栏，10..57 背包格（主背包共 58 槽）；空槽保留为 None，绝不改序或补假物品。
-                let hotbar_n = crate::player::HOTBAR_LEN;
-                let bag_need = load.inventory.len().saturating_sub(hotbar_n);
-                while p.inv.bag.len() < bag_need {
-                    p.inv.bag.push(None);
-                }
-                for (i, slot) in load.inventory.iter().enumerate() {
+                // 原版 `.plr` `inventory[0..58]`：0..10 热栏、10..50 口袋、50..54 钱币、54..58 弹药。
+                for (i, slot) in load.inventory.iter().take(crate::player::TOTAL_INV_SLOTS).enumerate() {
                     let stack = ItemId::from_net_id(slot.net_id).map(|id| {
                         crate::player::ItemStack::new(id, slot.stack.max(1) as u32)
                     });
-                    if i < hotbar_n {
-                        p.inv.hotbar[i] = stack;
-                    } else if let Some(b) = p.inv.bag.get_mut(i - hotbar_n) {
-                        *b = stack;
+                    if let Some(cell) = p.inv.slot_mut_at(i) {
+                        *cell = stack;
                     }
                 }
                 p.inv.hotbar_sel = 0;
@@ -188,22 +181,9 @@ impl TerrariaState {
         loadout.summary.mana = player.mp.round().max(0.0) as i32;
         loadout.summary.max_mana = player.max_mp.round().max(0.0) as i32;
         let mut inv = vec![tr_world::PlrItemSlot { net_id: 0, stack: 0, prefix: 0 }; 58];
-        for (i, slot) in player.inv.hotbar.iter().take(10).enumerate() {
-            if let Some(s) = slot {
+        for i in 0..crate::player::TOTAL_INV_SLOTS {
+            if let Some(s) = player.inv.slot_ref(i).and_then(|slot| slot.as_ref()) {
                 inv[i] = tr_world::PlrItemSlot {
-                    net_id: s.id.0 as i32,
-                    stack: s.count.max(1) as i32,
-                    prefix: 0,
-                };
-            }
-        }
-        for (i, slot) in player.inv.bag.iter().enumerate() {
-            let idx = 10 + i;
-            if idx >= inv.len() {
-                break;
-            }
-            if let Some(s) = slot {
-                inv[idx] = tr_world::PlrItemSlot {
                     net_id: s.id.0 as i32,
                     stack: s.count.max(1) as i32,
                     prefix: 0,
