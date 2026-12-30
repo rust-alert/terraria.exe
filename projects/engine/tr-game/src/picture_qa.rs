@@ -808,6 +808,8 @@ fn b4_special_topics_retain_before_anomaly_after_frames_and_state() {
 }
 
 /// TR-8E：共享 2D 命令批次经离屏 RGBA 读回必须包含真实纹理与字形像素，而非纯色近似。
+/// 共享 2D 参考离屏实现依赖 Windows GDI 字形光栅化，非 Windows 不启用。
+#[cfg(windows)]
 #[test]
 fn shared_2d_offscreen_renders_real_textures_and_glyphs() {
     // 1) 产品世界/UI 批次：真实纹理四边形与文本命令同路径合成，颜色数远多于旧 4 色纯色近似。

@@ -1,7 +1,7 @@
 //! 正式产品的 Boost Harness 无头场景入口（只读观察、按逻辑步排程输入）。
 
 use spark_engine::{FrameLoopConfig, FrameSnapshot, InputEventKind, SparkRuntime};
-use spark_harness::{Expectation, FramePlan, HarnessError, InputChannel, ProbeValue, Scenario, ScenarioSpec, TestMode, TestReport, Tolerance};
+use spark_harness::{Expectation, FramePlan, HarnessError, InputChannel, ProbeValue, Scenario, ScenarioId, ScenarioSpec, TestMode, TestReport, Tolerance};
 use spark_input::Input;
 
 use crate::resources::{AudioKit, Screen, TerrariaState};
@@ -124,6 +124,36 @@ pub fn run_terraria_harness_smoke() -> TestReport {
     spark_harness::run_scenario(&TerrariaHarnessScenario::new())
 }
 
+/// 故意使用错误期望的产品场景，用于验证 Harness 失败报告、`debug` 与 `replay` 闭环。
+struct TerrariaHarnessFailScenario {
+    inner: TerrariaHarnessScenario,
+}
+
+impl Scenario for TerrariaHarnessFailScenario {
+    fn spec(&self) -> &ScenarioSpec {
+        self.inner.spec()
+    }
+
+    fn build(&self) -> Result<spark_engine::Runtime, HarnessError> {
+        self.inner.build()
+    }
+
+    fn register_probes(&self, inspectors: &mut spark_harness::Inspectors) {
+        self.inner.register_probes(inspectors);
+    }
+
+    fn expectations(&self) -> Vec<Expectation> {
+        vec![
+            Expectation::NoRuntimeFailure,
+            Expectation::FieldAtEnd {
+                field: "actor.hp".to_string(),
+                expected: ProbeValue::Float(999.0),
+                tolerance: Tolerance::new(1e-3, 0.0),
+            },
+        ]
+    }
+}
+
 /// 供 Harness CLI (`test`/`debug`/`replay`) 解析 Terraria 正式产品场景的适配器。
 pub struct TerrariaHarnessResolver;
 
@@ -134,6 +164,11 @@ impl spark_harness::ScenarioResolver for TerrariaHarnessResolver {
         }
         match spec.case.as_str() {
             "product-smoke" => Ok(Box::new(TerrariaHarnessScenario::new())),
+            "product-fail" => {
+                let mut inner = TerrariaHarnessScenario::new();
+                inner.spec.case = ScenarioId::new("product-fail");
+                Ok(Box::new(TerrariaHarnessFailScenario { inner }))
+            }
             other => Err(HarnessError::InvalidSpec(format!(
                 "unsupported Terraria harness case `{other}`"
             ))),

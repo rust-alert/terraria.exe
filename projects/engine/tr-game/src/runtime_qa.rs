@@ -568,3 +568,55 @@ fn harness_cli_resolves_terraria_product_scenario() {
     assert!(outcome.output.contains("\"status\":\"passed\""), "output={}", outcome.output);
     assert!(outcome.output.contains("\"frames_completed\":30"), "output={}", outcome.output);
 }
+
+/// TR-8D：失败报告可经公开 CLI `debug` 检查字段，并经 `replay` 复跑同一产品场景。
+#[test]
+fn harness_cli_debug_and_replay_product_failure() {
+    use spark_harness::{CliCommand, CliContext, DebugCommand, ReplayCommand, TestCommand, execute_cli};
+    let resolver = crate::TerrariaHarnessResolver;
+    let work_dir = std::env::temp_dir().join("terraria-harness-cli-debug-qa");
+    let _ = std::fs::create_dir_all(&work_dir);
+    let report_path = work_dir.join("product-fail.json");
+    let ctx = CliContext { resolver: Some(&resolver), launcher: None, work_dir: &work_dir };
+    let test = execute_cli(
+        CliCommand::Test(TestCommand {
+            game: Some("terraria".to_string()),
+            case: Some("product-fail".to_string()),
+            report: Some(report_path.clone()),
+            json: true,
+            ..Default::default()
+        }),
+        &ctx,
+    )
+    .expect("CLI test 失败场景必须生成报告");
+    assert_eq!(test.exit_code, 1, "错误期望必须报告失败: {}", test.output);
+    assert!(report_path.exists(), "失败报告必须写到指定路径");
+
+    let debug = execute_cli(
+        CliCommand::Debug(DebugCommand {
+            from: report_path.clone(),
+            break_tick: Some(10),
+            break_phase: None,
+            break_event: None,
+            break_field: None,
+            break_script_error: false,
+            max_frames: 100,
+            steps: 1,
+            inspect: vec!["actor.hp".to_string()],
+            json: true,
+        }),
+        &ctx,
+    )
+    .expect("CLI debug 必须可读取失败报告并解析产品场景");
+    assert!(debug.output.contains("\"schema\":\"sparkle.harness.debug/v1\""), "output={}", debug.output);
+    assert!(debug.output.contains("\"actor.hp\""), "output={}", debug.output);
+    assert!(debug.output.contains("\"committed_step\":10") || debug.output.contains("\"committed_step\":9") || debug.output.contains("\"committed_step\":11"), "output={}", debug.output);
+
+    let replay = execute_cli(CliCommand::Replay(ReplayCommand { from: report_path, until_tick: None, json: true }), &ctx)
+        .expect("CLI replay 必须可复跑产品场景");
+    assert!(replay.output.contains("\"schema\":\"sparkle.harness.replay/v1\""), "output={}", replay.output);
+    assert!(replay.output.contains("\"steps_committed\":30"), "output={}", replay.output);
+    assert!(replay.output.contains("\"diff\":null"), "复跑必须与录制观察一致: {}", replay.output);
+    assert!(replay.output.contains("\"execution_error\":null"), "复跑不得出现执行错误: {}", replay.output);
+    assert_eq!(replay.exit_code, 0, "两次会话产品语义一致时应无差异复跑: {}", replay.output);
+}
