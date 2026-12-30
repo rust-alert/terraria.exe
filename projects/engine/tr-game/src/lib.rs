@@ -27,6 +27,7 @@ mod icons;
 mod loot;
 mod minimap;
 mod npc;
+mod observe_product;
 mod palette;
 mod play;
 mod player;
@@ -51,6 +52,7 @@ use spark_renderer::WindowConfig;
 
 pub use tr_assets::content_boot::{MOD_LOAD_STATUS, ModLoad, load_original_mods};
 pub use tr_assets::content_export::{extract_content, unpack_content};
+pub use observe_product::{PRODUCT_OBSERVER_SCHEMA, ProductSnapshot, install_product_probes, product_snapshot};
 
 use crate::resources::TerrariaState;
 use crate::runtime::TerrariaNativePlugin;

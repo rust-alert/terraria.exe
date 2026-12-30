@@ -23,6 +23,7 @@ spark-ecs = { workspace = true }
 spark-input = { workspace = true }
 spark-renderer = { workspace = true }
 spark-engine = { workspace = true }
+spark-harness = { workspace = true }
 spark-widget = { workspace = true }
 spark-audio = { workspace = true }
 spark-texture = { workspace = true }
@@ -30,3 +31,4 @@ spark-asset = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 serde_json = { workspace = true }
+

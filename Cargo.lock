@@ -1225,6 +1225,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "sparkle-harness"
+version = "0.1.0"
+dependencies = [
+ "data-binary-png",
+ "hardware-backend-dx12",
+ "sparkle-ecs",
+ "sparkle-runtime",
+ "sparkle-types",
+]
+
+[[package]]
 name = "sparkle-input"
 version = "0.1.0"
 
@@ -1762,6 +1773,7 @@ dependencies = [
  "sparkle-asset",
  "sparkle-audio",
  "sparkle-ecs",
+ "sparkle-harness",
  "sparkle-input",
  "sparkle-renderer",
  "sparkle-runtime",

@@ -3,7 +3,8 @@ use super::*;
 use crate::resources::{AudioKit, Screen};
 use spark_input::{Input, Key, ButtonState};
 use spark_renderer::{WindowPump2d, DrawList, UiRenderBatch, FrameCtx};
-use spark_engine::{FrameLoopConfig, RuntimeHost2d};
+use spark_engine::{FrameLoopConfig, FrameSnapshot, RuntimeHost2d};
+use spark_harness::{HeadlessDriver, ProbeValue};
 use spark_types::Color;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
@@ -113,6 +114,59 @@ fn six_hundred_fixed_steps_match_at_30_60_144_visual_hz() {
     }
     assert_eq!(results[0], results[1], "30/60 Hz 600 步结果不一致");
     assert_eq!(results[1], results[2], "60/144 Hz 600 步结果不一致");
+}
+
+#[test]
+fn harness_headless_drives_product_with_read_only_observer() {
+    let mut runtime = SparkRuntime::new().with_loop_config(FrameLoopConfig::fixed_hz(60, 5));
+    runtime.insert_resource(fixture());
+    runtime.insert_resource(FrameSnapshot {
+        dt: 0.0,
+        dt_ns: 0,
+        screen_w: 1920.0,
+        screen_h: 1080.0,
+        dpi_scale: 1.0,
+        input: Input::default(),
+    });
+    runtime.register_native(&TerrariaNativePlugin);
+    let mut driver = HeadlessDriver::new(runtime.into_core_runtime());
+    crate::install_product_probes(driver.inspectors_mut());
+
+    let before = crate::product_snapshot(driver.runtime().world()).expect("产品快照");
+    assert_eq!(before.schema, crate::PRODUCT_OBSERVER_SCHEMA);
+    assert_eq!(before.screen, "Playing");
+    assert_eq!(before.world_width, i64::from(tr_world::World::generate(7).width() as i32));
+
+    let execution = driver.step(30).expect("Harness 无头推进产品");
+    assert!(execution.failure.is_none());
+    assert_eq!(execution.frames_run, 30);
+    assert_eq!(execution.committed_steps, 30);
+    assert_eq!(driver.runtime().counters().steps_committed, 30);
+
+    let fields_before = driver.snapshot_fields();
+    for field in [
+        "observer.schema",
+        "scene.screen",
+        "clock.day_t",
+        "actor.x",
+        "actor.y",
+        "actor.hp",
+        "inventory.hotbar_sel",
+        "inventory.filled",
+        "world.width",
+        "ui.bag_open",
+        "render.minimap_revision",
+    ] {
+        assert!(fields_before.contains_key(field), "缺少产品只读探针 {field}");
+    }
+    assert_eq!(fields_before["observer.schema"], ProbeValue::Text(crate::PRODUCT_OBSERVER_SCHEMA.to_string()));
+    let after = crate::product_snapshot(driver.runtime().world()).expect("产品快照");
+    assert!(after.day_t > before.day_t, "30 个逻辑步后权威时间必须推进: before={} after={}", before.day_t, after.day_t);
+    assert_eq!(after.inventory_filled, before.inventory_filled);
+    // 读取全部探针不得修改权威产品状态。
+    let again = driver.snapshot_fields();
+    assert_eq!(fields_before, again);
+    assert!(driver.observations().iter().all(|obs| obs.fields.contains_key("actor.x")));
 }
 
 

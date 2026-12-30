@@ -30,6 +30,7 @@ spark-input = { package = "sparkle-input", path = "E:/vmz 全栈开发/boost.rs/
 spark-localization = { package = "sparkle-localization", path = "E:/vmz 全栈开发/boost.rs/projects/sparkle/sparkle.localization" }
 spark-renderer = { package = "sparkle-renderer", path = "E:/vmz 全栈开发/boost.rs/projects/sparkle/sparkle.renderer" }
 spark-engine = { package = "sparkle-runtime", path = "E:/vmz 全栈开发/boost.rs/projects/sparkle/sparkle.runtime" }
+spark-harness = { package = "sparkle-harness", path = "E:/vmz 全栈开发/boost.rs/projects/sparkle/sparkle.harness" }
 spark-widget = { package = "sparkle-widget", path = "E:/vmz 全栈开发/boost.rs/projects/sparkle/sparkle.widget" }
 spark-audio = { package = "sparkle-audio", path = "E:/vmz 全栈开发/boost.rs/projects/sparkle/sparkle.audio" }
 spark-texture = { package = "sparkle-texture", path = "E:/vmz 全栈开发/boost.rs/projects/sparkle/sparkle.texture" }
@@ -45,6 +46,7 @@ wae-napi = { git = "https://github.com/doki-land/wae-framework.git", rev = "ddaf
 opt-level = 3
 codegen-units = 1
 lto = true
+
 
 
 
