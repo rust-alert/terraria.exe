@@ -915,6 +915,22 @@ mod tests {
         assert!((wld.props.time - 1800.0).abs() < 1e-3, "time={} day={}", wld.props.time, wld.props.day_time);
         assert!(!wld.props.day_time, "150 应为夜间");
         assert!(std::fs::read(&wld_path).unwrap().ends_with(b"UNKNOWN_WLD_TAIL"));
+
+        // S13：自动保存刚落盘后立刻退出，退出保存必须写最新状态而不是复用自动保存快照。
+        state.play.player.as_mut().unwrap().inv.hotbar[2] = Some(ItemStack::with_metadata(ItemId(14), 42, 0, false));
+        state.play.day_t = 100.0;
+        state.save_play_to_disk().unwrap();
+        assert_eq!(tr_world::load_plr_loadout(&plr_path).unwrap().inventory[2].stack, 42);
+        state.play.player.as_mut().unwrap().inv.hotbar[2] = Some(ItemStack::with_metadata(ItemId(14), 43, 0, false));
+        state.play.day_t = 101.0;
+        assert_eq!(state.save_play_and_exit_with(|_| Ok(())).unwrap(), SaveExitOutcome::Saved);
+        let after_adjacent_exit = tr_world::load_plr_loadout(&plr_path).unwrap();
+        assert_eq!(after_adjacent_exit.inventory[2].stack, 43, "自动保存紧邻退出后退出保存必须写 43 而非旧快照 42");
+        let world_after = tr_world::load_world_from_wld(&wld_path).unwrap();
+        let expected_time = (101.0 - 33.75) / 112.5 * 54000.0;
+        assert!((world_after.props.time - expected_time).abs() < 1e-3, "time={} expected={}", world_after.props.time, expected_time);
+        assert!(world_after.props.day_time, "101 应为白天");
+        assert_eq!(state.ui.screen, Screen::Title);
         let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
