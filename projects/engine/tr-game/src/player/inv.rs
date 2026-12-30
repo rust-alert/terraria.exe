@@ -309,6 +309,9 @@ impl Inventory {
         }
         let preferred_hotbar = rest.id.is_tool() || rest.id.weapon().is_some();
         let place = |slots: &mut [Option<ItemStack>], rest: &mut ItemStack| {
+            if rest.count == 0 {
+                return;
+            }
             for slot in slots.iter_mut() {
                 if slot.is_none() {
                     *slot = Some(rest.clone());

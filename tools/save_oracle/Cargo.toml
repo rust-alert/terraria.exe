@@ -1,0 +1,16 @@
+[package]
+name = "save_oracle"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "独立的 Terraria .wld/.plr 只读检查器：不复用产品 crate 的解析器与写入器。"
+license = "Apache-2.0"
+
+[workspace]
+
+[dependencies]
+aes = "0.8"
+cbc = "0.1"
+
+[profile.release]
+opt-level = 2

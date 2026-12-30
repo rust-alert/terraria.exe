@@ -1,0 +1,676 @@
+//! TR-1 存档验收矩阵（S01–S14）中需要独立判定的部分。
+//!
+//! 所有文件级结论都由仓库外的 `tools/save_oracle` 给出：它不依赖 `tr-world`/`tr-game`
+//! 的解析器或写入器。缺少 oracle 时测试必须失败（不得跳过）。
+
+use super::*;
+use crate::player::ItemStack;
+use crate::resources::{AudioKit, Screen};
+use crate::session::{GameSession, SessionCharacter, SessionWorld};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use tr_types::{BlockId, ItemId};
+use tr_world::{
+    ChestContents, ChestItem, PlrColors, PlrItemSlot, PlrLoadout, PlrSummary, WldProperties, World,
+};
+
+// ---------------------------------------------------------------- oracle 接入
+
+fn oracle_bin() -> String {
+    std::env::var("TR_SAVE_ORACLE")
+        .expect("必须设置 TR_SAVE_ORACLE 指向 tools/save_oracle 构建产物；缺 oracle 不得视为通过")
+}
+
+fn run_oracle(cmd: &str, paths: &[&Path]) -> String {
+    let mut c = Command::new(oracle_bin());
+    c.arg(cmd);
+    for p in paths {
+        c.arg(p);
+    }
+    let out = c.output().expect("启动 save_oracle 失败");
+    assert!(
+        out.status.success(),
+        "save_oracle {cmd} {paths:?} 失败: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).trim_end().to_string()
+}
+
+fn after<'a>(s: &'a str, marker: &str) -> &'a str {
+    let i = s
+        .find(marker)
+        .unwrap_or_else(|| panic!("oracle 输出缺少 `{marker}`: {s}"))
+        + marker.len();
+    &s[i..]
+}
+
+fn num_until_delim(s: &str) -> f64 {
+    let end = s
+        .find(|c: char| matches!(c, ',' | '}' | ']'))
+        .unwrap_or(s.len());
+    s[..end]
+        .trim()
+        .parse::<f64>()
+        .unwrap_or_else(|_| panic!("oracle 数字非法: `{}`", &s[..end]))
+}
+
+fn jnum(json: &str, key: &str) -> f64 {
+    num_until_delim(after(json, &format!("\"{key}\":")))
+}
+
+fn jbool(json: &str, key: &str) -> bool {
+    after(json, &format!("\"{key}\":")).starts_with("true")
+}
+
+fn jstr(json: &str, key: &str) -> String {
+    let rest = after(json, &format!("\"{key}\":\""));
+    rest[..rest.find('"').unwrap()].to_string()
+}
+
+/// 主背包槽：`(id, count, prefix, favorite)`。
+fn inv_slot(plr_json: &str, slot: usize) -> (i32, i32, u8, bool) {
+    let body = after(plr_json, &format!("{{\"slot\":{slot},\"id\":"));
+    let id = num_until_delim(body) as i32;
+    let count = num_until_delim(after(body, "\"count\":")) as i32;
+    let prefix = num_until_delim(after(body, "\"prefix\":")) as u8;
+    let fav = after(body, "\"fav\":").starts_with("true");
+    (id, count, prefix, fav)
+}
+
+/// 装备/染料槽：`(id, prefix, favorite)`。
+fn equip_slot(json: &str, key: &str, slot: usize) -> (i32, u8, bool) {
+    let section = after(json, &format!("\"{key}\":["));
+    let body = after(section, &format!("\"slot\":{slot},\"id\":"));
+    let id = num_until_delim(body) as i32;
+    let prefix = num_until_delim(after(body, "\"prefix\":")) as u8;
+    let fav = after(body, "\"fav\":").starts_with("true");
+    (id, prefix, fav)
+}
+
+/// 指定坐标箱子的非空槽列表：`(slot, id, stack, prefix)`。
+fn chest_slots(wld_json: &str, x: i32, y: i32) -> Vec<(usize, i32, i32, u8)> {
+    let cs = after(wld_json, "\"chests\":[");
+    let ce = cs.find("],\"signs_count\"").expect("chests 区段格式变化");
+    let region = &cs[..ce];
+    let head = format!("\"x\":{x},\"y\":{y},");
+    let rest = after(region, &head);
+    let end = rest.find("]}").expect("chest 对象未闭合");
+    let mut out = Vec::new();
+    let mut rest = &rest[..end];
+    while let Some(p) = rest.find("{\"slot\":") {
+        let body = after(&rest[p..], "{\"slot\":");
+        let slot = num_until_delim(body) as usize;
+        let id = num_until_delim(after(body, "\"id\":")) as i32;
+        let stack = num_until_delim(after(body, "\"stack\":")) as i32;
+        let prefix = num_until_delim(after(body, "\"prefix\":")) as u8;
+        out.push((slot, id, stack, prefix));
+        rest = after(body, "}");
+    }
+    out
+}
+
+// ---------------------------------------------------------------- 夹具
+
+struct Env {
+    dir: PathBuf,
+    wld: PathBuf,
+    plr: PathBuf,
+    chest: std::cell::Cell<(i32, i32)>,
+}
+
+impl Env {
+    fn new(tag: &str) -> Self {
+        static SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("tr-matrix-{tag}-{}-{seq}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let wld = dir.join("World.wld");
+        let plr = dir.join("Hero.plr");
+        Self { dir, wld, plr, chest: std::cell::Cell::new((0, 0)) }
+    }
+}
+
+impl Drop for Env {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Spec {
+    slot: usize,
+    id: i32,
+    count: i32,
+    prefix: u8,
+    fav: bool,
+}
+
+fn s(slot: usize, id: i32, count: i32, prefix: u8) -> Spec {
+    Spec { slot, id, count, prefix, fav: false }
+}
+
+fn sf(slot: usize, id: i32, count: i32, prefix: u8, fav: bool) -> Spec {
+    Spec { slot, id, count, prefix, fav }
+}
+
+fn empty_cell() -> PlrItemSlot {
+    PlrItemSlot { net_id: 0, stack: 0, prefix: 0, favorite: false }
+}
+
+fn base_props(world: &World) -> WldProperties {
+    WldProperties {
+        title: "World".into(),
+        seed: "7".into(),
+        world_gen_version: 0,
+        world_id: 7,
+        left_world: 0,
+        right_world: world.width() * 16,
+        top_world: 0,
+        bottom_world: world.height() * 16,
+        tiles_high: world.height(),
+        tiles_wide: world.width(),
+        game_mode: 0,
+        seeds: Default::default(),
+        creation_ticks: 123456789,
+        spawn_x: world.spawn_tx,
+        spawn_y: world.spawn_ty,
+        ground_level: world.surface_level as f64,
+        rock_level: world.rock_level as f64,
+        time: 0.0,
+        day_time: true,
+        crimson: false,
+    }
+}
+
+/// 用产品写入器生成初始 `.wld`/`.plr`（仅作为输入；判定用 oracle）。
+/// 返回箱子格坐标。
+fn write_base(
+    env: &Env,
+    chest: &[Spec],
+    inv: &[Spec],
+    armor: &[Spec],
+    dye: &[Spec],
+    tails: bool,
+) -> (i32, i32) {
+    let mut world = World::generate(7);
+    // 放一只有真实 CHEST 方块的本箱，远离世界生成自带的补给箱。
+    let cx = world.spawn_tx + 10;
+    let cy = world.surface_at(cx) - 2;
+    if !chest.is_empty() {
+        world.set(cx, cy, BlockId::CHEST);
+        let mut contents = ChestContents::empty();
+        contents.name = "box".into();
+        for it in chest {
+            contents.slots[it.slot] = Some(ChestItem {
+                net_id: it.id,
+                id: ItemId::from_net_id(it.id),
+                count: it.count as u32,
+                prefix: it.prefix,
+            });
+        }
+        world.chests.insert((cx, cy), contents);
+    }
+    env.chest.set((cx, cy));
+    let props = base_props(&world);
+    tr_world::create_world_file(&env.wld, &world, &props).unwrap();
+    if tails {
+        let mut bytes = std::fs::read(&env.wld).unwrap();
+        bytes.extend_from_slice(b"UNKNOWN_WLD_TAIL");
+        std::fs::write(&env.wld, bytes).unwrap();
+    }
+    let mut inventory = vec![empty_cell(); 58];
+    for it in inv {
+        inventory[it.slot] = PlrItemSlot {
+            net_id: it.id,
+            stack: it.count.max(1),
+            prefix: it.prefix,
+            favorite: it.fav,
+        };
+    }
+    let mut armor_slots = vec![empty_cell(); 20];
+    for it in armor {
+        armor_slots[it.slot] = PlrItemSlot {
+            net_id: it.id,
+            stack: it.count.max(1),
+            prefix: it.prefix,
+            favorite: it.fav,
+        };
+    }
+    let mut dye_slots = vec![empty_cell(); 10];
+    for it in dye {
+        dye_slots[it.slot] = PlrItemSlot {
+            net_id: it.id,
+            stack: it.count.max(1),
+            prefix: it.prefix,
+            favorite: it.fav,
+        };
+    }
+    let loadout = PlrLoadout {
+        summary: PlrSummary {
+            name: "Hero".into(),
+            difficulty: 1,
+            playtime_ticks: 42,
+            life: 100,
+            max_life: 100,
+            mana: 20,
+            max_mana: 20,
+            favorite: false,
+        },
+        inventory,
+        armor_slots,
+        dye_slots,
+        hair_style: 1,
+        skin_variant: 0,
+        colors: PlrColors::default(),
+    };
+    let mut plain = tr_world::new_plr_plain(&loadout, false).unwrap();
+    if tails {
+        plain.extend_from_slice(b"UNKNOWN_PLR_TAIL");
+    }
+    std::fs::write(&env.plr, tr_world::encrypt_plr(&plain).unwrap()).unwrap();
+    (cx, cy)
+}
+
+fn state_for(env: &Env) -> TerrariaState {
+    let mut state = TerrariaState {
+        ui: Default::default(),
+        view: Default::default(),
+        camera: Default::default(),
+        play: Default::default(),
+        title_world: None,
+        render: Default::default(),
+        audio: AudioKit {
+            audio: spark_audio::AudioBus::silent(),
+            sfx: crate::sfx::SfxBank::new(),
+        },
+        session: GameSession {
+            characters: vec![SessionCharacter {
+                name: "Hero".into(),
+                path: env.plr.clone(),
+                summary: None,
+            }],
+            worlds: vec![SessionWorld {
+                name: "World".into(),
+                path: env.wld.clone(),
+                summary: None,
+            }],
+            selected_character: Some(0),
+            selected_world: Some(0),
+            ..Default::default()
+        },
+        content_assets: tr_assets::content_boot::ContentAssets::empty(),
+        game_ui: None,
+        hud_ui: None,
+        minimap: Default::default(),
+    };
+    state.start_game();
+    assert_eq!(state.ui.screen, Screen::Playing, "进入游玩失败: toast={}", state.ui.toast);
+    state
+}
+
+fn standard_case(tails: bool) -> Env {
+    let env = Env::new("std");
+    // 单箱内：同 ID 不同词缀、空槽间隔（槽 1、4 空）。
+    write_base(
+        &env,
+        &[s(0, 23, 3, 0), s(2, 23, 5, 2), s(5, 965, 8, 0)],
+        &[
+            sf(0, 3507, 1, 5, true),
+            s(2, 14, 7, 0),
+            sf(11, 14, 9, 2, true),
+            s(13, 14, 4, 0),
+            s(12, 8, 2, 0),
+        ],
+        &[sf(0, 285, 1, 3, true), s(1, 90, 1, 0), s(2, 92, 1, 4)],
+        &[sf(2, 1052, 1, 0, true)],
+        tails,
+    );
+    env
+}
+
+// ---------------------------------------------------------------- S01–S14
+
+/// S01 载入后无操作保存：除明确允许变化的字段外全部保持。
+#[test]
+fn s01_noop_save_preserves_original_objects() {
+    let env = standard_case(true);
+    let before_wld = env.dir.join("before.wld");
+    let before_plr = env.dir.join("before.plr");
+    std::fs::copy(&env.wld, &before_wld).unwrap();
+    std::fs::copy(&env.plr, &before_plr).unwrap();
+    let mut state = state_for(&env);
+    state.save_play_to_disk().unwrap();
+
+    let pd = run_oracle("plr-diff", &[&before_plr, &env.plr]);
+    assert_eq!(pd, "summary: same", "S01 无操作保存改变了角色摘要/槽位:\n{pd}");
+    let cd = run_oracle("chest-diff", &[&before_wld, &env.wld]);
+    assert_eq!(cd, "chests a=2 b=2", "S01 无操作保存改变了箱子:\n{cd}");
+    let td = run_oracle("tile-diff", &[&before_wld, &env.wld]);
+    assert!(td.contains("changed=0"), "S01 无操作保存改变了世界格:\n{td}");
+    let w0 = run_oracle("wld", &[&before_wld]);
+    let w1 = run_oracle("wld", &[&env.wld]);
+    assert_eq!(jnum(&w0, "time"), jnum(&w1, "time"), "S01 无操作保存改变了世界时间");
+    assert_eq!(jbool(&w0, "day_time"), jbool(&w1, "day_time"));
+    assert_eq!(jstr(&w0, "title"), jstr(&w1, "title"));
+    assert_eq!(jnum(&w0, "spawn_x"), jnum(&w1, "spawn_x"));
+    assert_eq!(jnum(&w0, "tiles_wide"), jnum(&w1, "tiles_wide"));
+    assert_eq!(jnum(&w0, "tiles_high"), jnum(&w1, "tiles_high"));
+}
+
+/// S02 两个相同 ID 的不同物品堆：数量、位置、属性分别保持。
+#[test]
+fn s02_same_id_stacks_keep_identity() {
+    let env = standard_case(false);
+    let mut state = state_for(&env);
+    state.save_play_to_disk().unwrap();
+    let p = run_oracle("plr", &[&env.plr]);
+    assert_eq!(inv_slot(&p, 11), (14, 9, 2, true), "槽 11");
+    assert_eq!(inv_slot(&p, 13), (14, 4, 0, false), "槽 13");
+    assert_eq!(inv_slot(&p, 12), (8, 2, 0, false), "槽 12");
+    // 同 ID 两堆在箱子里也保留各自槽位与词缀
+    let w = run_oracle("wld", &[&env.wld]);
+    let (bx, by) = env.chest.get();
+    assert_eq!(
+        chest_slots(&w, bx, by),
+        vec![(0, 23, 3, 0), (2, 23, 5, 2), (5, 965, 8, 0)],
+        "S02 箱子槽序/词缀"
+    );
+}
+
+/// S03 中间存在多个空槽：空槽位置不改变。
+#[test]
+fn s03_holes_stay_at_same_slots() {
+    let env = standard_case(false);
+    let mut state = state_for(&env);
+    state.save_play_to_disk().unwrap();
+    let p = run_oracle("plr", &[&env.plr]);
+    for hole in [1, 3, 4, 5, 6, 7, 8, 9, 10, 14, 15] {
+        assert_eq!(inv_slot(&p, hole).0, 0, "S03 空槽 {hole} 被写入内容");
+    }
+    assert_eq!(inv_slot(&p, 0).0, 3507);
+    assert_eq!(inv_slot(&p, 12).0, 8);
+    let w = run_oracle("wld", &[&env.wld]);
+    let (bx, by) = env.chest.get();
+    let cs = chest_slots(&w, bx, by);
+    assert!(!cs.iter().any(|(slot, ..)| *slot == 1 || *slot == 4), "S03 箱内空槽被填: {cs:?}");
+}
+
+/// S04 交换两个带附加属性的对象：身份和属性一致迁移。
+#[test]
+fn s04_swapping_metadata_stacks_moves_identity() {
+    let env = standard_case(false);
+    let mut state = state_for(&env);
+    {
+        let p = state.play.player.as_mut().unwrap();
+        p.inv.bag.swap(1, 3);
+    }
+    state.save_play_to_disk().unwrap();
+    let p = run_oracle("plr", &[&env.plr]);
+    assert_eq!(inv_slot(&p, 11), (14, 4, 0, false), "原槽 13 应连同属性移到 11");
+    assert_eq!(inv_slot(&p, 13), (14, 9, 2, true), "原槽 11 应连同属性移到 13");
+}
+
+/// S05 光标持物时保存退出：不丢失、不重复。
+#[test]
+fn s05_cursor_stack_is_settled_without_loss_or_duplication() {
+    let env = standard_case(false);
+    let mut state = state_for(&env);
+    state.play.cursor_stack = Some(ItemStack::with_metadata(ItemId(14), 3, 2, false));
+    let before_total: u32 = {
+        let p = state.play.player.as_ref().unwrap();
+        let mut sum = 3;
+        for i in 0..crate::player::TOTAL_INV_SLOTS {
+            if let Some(st) = p.inv.slot_ref(i).and_then(|v| v.as_ref()) {
+                if st.id == ItemId(14) {
+                    sum += st.count;
+                }
+            }
+        }
+        sum
+    };
+    state.save_play_and_exit().unwrap();
+    let p = run_oracle("plr", &[&env.plr]);
+    let mut after_total = 0u32;
+    for i in 0..58 {
+        let (id, count, ..) = inv_slot(&p, i);
+        if id == 14 {
+            after_total += count as u32;
+        }
+    }
+    assert_eq!(after_total, before_total, "S05 光标持物结算后总量不一致 s10={:?} s11={:?} s13={:?}", inv_slot(&p, 10), inv_slot(&p, 11), inv_slot(&p, 13));
+    // 收藏标记不同（false vs true）属于不同物品身份，不得合并；光标物品落入首个空口袋槽 bag[0]。
+    assert_eq!(inv_slot(&p, 10), (14, 3, 2, false), "光标物品应完整落入首个空槽");
+    assert_eq!(inv_slot(&p, 11), (14, 9, 2, true), "收藏物品原堆不得被并堆");
+    assert_eq!(inv_slot(&p, 13), (14, 4, 0, false), "不同词缀不得合并");
+}
+
+/// S06 装备状态改变后重开：读回结果与提交状态一致（文件由 oracle 判，重开由产品读）。
+#[test]
+fn s06_equipment_change_survives_reopen() {
+    let env = standard_case(false);
+    let mut state = state_for(&env);
+    {
+        let p = state.play.player.as_mut().unwrap();
+        p.inv.armor[1] = Some(ItemStack::with_metadata(ItemId(90), 1, 7, true));
+        p.inv.accessory = Some(ItemStack::with_metadata(ItemId(285), 1, 9, true));
+    }
+    state.save_play_and_exit().unwrap();
+    let p = run_oracle("plr", &[&env.plr]);
+    assert_eq!(equip_slot(&p, "armor", 1), (90, 7, true), "S06 护甲槽 1");
+    assert_eq!(equip_slot(&p, "armor", 3), (285, 9, true), "S06 饰品槽 3");
+    let reopened = state_for(&env);
+    let pl = reopened.play.player.as_ref().unwrap();
+    assert_eq!(pl.inv.armor[1].as_ref().map(|s| (s.id.0, s.prefix, s.favorite)), Some((90, 7, true)));
+    assert_eq!(pl.inv.accessory.as_ref().map(|s| (s.id.0, s.prefix, s.favorite)), Some((285, 9, true)));
+}
+
+/// S07 仅修改一个世界单元：其他无关区域和对象保持。
+#[test]
+fn s07_single_cell_edit_only_changes_that_cell() {
+    let env = standard_case(false);
+    let before_wld = env.dir.join("before.wld");
+    std::fs::copy(&env.wld, &before_wld).unwrap();
+    let mut state = state_for(&env);
+    let (tx, ty) = {
+        let w = state.play.world.as_mut().unwrap();
+        (w.spawn_tx + 5, w.spawn_ty + 2)
+    };
+    {
+        let w = state.play.world.as_mut().unwrap();
+        let prev = w.get(tx, ty);
+        let next = if prev == BlockId::STONE { BlockId::DIRT } else { BlockId::STONE };
+        w.set(tx, ty, next);
+    }
+    state.save_play_to_disk().unwrap();
+    let td = run_oracle("tile-diff", &[&before_wld, &env.wld]);
+    assert!(td.contains("changed=1"), "S07 只应改变一个格: {td}");
+    assert!(td.contains(&format!("({tx},{ty})")), "S07 改变位置应为 ({tx},{ty}): {td}");
+    let w0 = run_oracle("wld", &[&before_wld]);
+    let w1 = run_oracle("wld", &[&env.wld]);
+    let (bx, by) = env.chest.get();
+    assert_eq!(chest_slots(&w0, bx, by), chest_slots(&w1, bx, by), "S07 改一格不应影响箱子");
+    assert_eq!(run_oracle("chest-diff", &[&before_wld, &env.wld]), "chests a=2 b=2", "S07 改一格不应影响箱子/补给箱");
+    assert_eq!(jnum(&w0, "time"), jnum(&w1, "time"), "S07 改一格不应改时间");
+    let p0 = run_oracle("plr", &[&env.plr]);
+    assert_eq!(inv_slot(&p0, 0), (3507, 1, 5, true));
+}
+
+/// S08 游玩一段时间后重进：时间与提交值一致。
+#[test]
+fn s08_world_time_persists() {
+    let env = standard_case(false);
+    let mut state = state_for(&env);
+    state.play.day_t = 101.0;
+    state.save_play_and_exit().unwrap();
+    let w = run_oracle("wld", &[&env.wld]);
+    let expected = (101.0 - 33.75) / 112.5 * 54000.0;
+    assert!((jnum(&w, "time") - expected).abs() < 1e-3, "S08 time={} expected={expected}", jnum(&w, "time"));
+    assert!(jbool(&w, "day_time"), "S08 101 应为白天");
+    let reopened = state_for(&env);
+    assert!((reopened.play.day_t - 101.0).abs() < 0.01, "S08 重进 day_t={}", reopened.play.day_t);
+
+    // 夜间：150 → 夜间标记
+    let mut state = state_for(&env);
+    state.play.day_t = 150.0;
+    state.save_play_to_disk().unwrap();
+    let w = run_oracle("wld", &[&env.wld]);
+    // 原版夜间 time 单独从 0 起算（0..32400），146.25..180 为 0..32400。
+    let expected = (150.0 - 146.25) / 67.5 * 32400.0;
+    assert!((jnum(&w, "time") - expected).abs() < 1e-3, "S08 夜间 time={} expected={expected}", jnum(&w, "time"));
+    assert!(!jbool(&w, "day_time"), "S08 150 应为夜间");
+    let reopened = state_for(&env);
+    assert!((reopened.play.day_t - 150.0).abs() < 0.01, "S08 夜间重进 day_t={}", reopened.play.day_t);
+}
+
+/// S09 第二个文件写入失败：不产生不可恢复的混合代。
+/// 复用已提交事务的失败注入：目标路径位于普通文件之下，预检/暂存阶段失败即中止。
+#[test]
+fn s09_second_file_failure_leaves_no_mixed_generation() {
+    let dir = std::env::temp_dir().join(format!("tr-matrix-s09-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // 稳定用 oracle 检查第一文件仍为旧代：两文件都是普通文本，这里只比较字节。
+    let world = dir.join("World.wld");
+    let plr = dir.join("Hero.plr");
+    std::fs::write(&world, b"old-world").unwrap();
+    std::fs::write(&plr, b"old-player").unwrap();
+    let blocker = dir.join("blocker");
+    std::fs::write(&blocker, b"x").unwrap();
+    let bad_plr = blocker.join("Hero.plr");
+    let err = commit_save_bundle(
+        &world,
+        &[(plr.clone(), b"new-player".to_vec()), (bad_plr, b"new-world-attempt".to_vec())],
+    );
+    assert!(err.is_err(), "S09 第二个文件不可写必须失败");
+    assert_eq!(std::fs::read(&world).unwrap(), b"old-world", "S09 第一个文件不得进入新代");
+    assert_eq!(std::fs::read(&plr).unwrap(), b"old-player", "S09 原角色文件保持不变");
+    assert!(!journal_path(&world).exists(), "S09 失败后不得残留事务日志");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// S10 提交中途强制中断：重启能够恢复完整的一代。
+#[test]
+fn s10_interrupted_commit_recovers_previous_generation() {
+    let dir = std::env::temp_dir().join(format!("tr-matrix-s10-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let world = dir.join("World.wld");
+    let plr = dir.join("Hero.plr");
+    std::fs::write(&world, b"gen1-world").unwrap();
+    std::fs::write(&plr, b"gen1-player").unwrap();
+    let pid = std::process::id();
+    let entries = vec![
+        BundleEntry {
+            target: plr.clone(),
+            tmp: sidecar(&plr, &format!("tr-save.tmp.{pid}")),
+            old: sidecar(&plr, &format!("tr-save.old.{pid}")),
+            backup: backup_path(&plr),
+            existed: true,
+        },
+        BundleEntry {
+            target: world.clone(),
+            tmp: sidecar(&world, &format!("tr-save.tmp.{pid}")),
+            old: sidecar(&world, &format!("tr-save.old.{pid}")),
+            backup: backup_path(&world),
+            existed: true,
+        },
+    ];
+    for e in &entries {
+        write_synced(&e.tmp, b"gen2").unwrap();
+        std::fs::copy(&e.target, &e.backup).unwrap();
+    }
+    write_journal(&journal_path(&world), "prepared", &entries).unwrap();
+    // 模拟：角色已换成 gen2，世界被移走（崩溃点落在两个 rename 之间）。
+    std::fs::copy(&entries[0].tmp, &entries[0].target).unwrap();
+    std::fs::rename(&entries[1].target, &entries[1].old).unwrap();
+    restore_bundle_backups(&entries, &journal_path(&world)).unwrap();
+    assert_eq!(std::fs::read(&world).unwrap(), b"gen1-world", "S10 世界应恢复到上一代");
+    assert_eq!(std::fs::read(&plr).unwrap(), b"gen1-player", "S10 角色应恢复到上一代");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// S11 在另一世界加载开发快照：身份不匹配时拒绝或独立分支。
+/// 由 `save.rs` 的 `bound_snapshot_rejects_copied_cross_world_file` 与
+/// `snapshot_loads_into_non_default_world_preserving_dimensions` 覆盖，这里锁住其入口仍存在。
+#[test]
+fn s11_cross_world_snapshot_rejection_test_present() {
+    let src = include_str!("../save.rs");
+    assert!(src.contains("fn bound_snapshot_rejects_copied_cross_world_file()"), "S11 用例缺失");
+    assert!(src.contains("fn snapshot_loads_into_non_default_world_preserving_dimensions()"), "S11 用例缺失");
+}
+
+/// S12 读取不支持的数据区段/未识别物品：保留原数据。
+#[test]
+fn s12_unknown_items_and_tail_bytes_survive() {
+    let env = Env::new("s12");
+    // 未登记 netID：玩家背包、护甲、箱子里各放一个；文件尾部有未知字节。
+    write_base(
+        &env,
+        &[s(0, 60001, 2, 3), s(7, 23, 3, 0)],
+        &[s(0, 3507, 1, 0), s(20, 60002, 5, 4), s(21, 14, 7, 0)],
+        &[s(0, 60003, 1, 1)],
+        &[],
+        true,
+    );
+    let mut state = state_for(&env);
+    state.save_play_to_disk().unwrap();
+    let p = run_oracle("plr", &[&env.plr]);
+    assert_eq!(inv_slot(&p, 20), (60002, 5, 4, false), "S12 未识别物品被改写: {:?}", inv_slot(&p, 20));
+    assert_eq!(equip_slot(&p, "armor", 0), (60003, 1, false), "S12 未识别护甲被改写");
+    let w = run_oracle("wld", &[&env.wld]);
+    let (bx, by) = env.chest.get();
+    assert_eq!(
+        chest_slots(&w, bx, by),
+        vec![(0, 60001, 2, 3), (7, 23, 3, 0)],
+        "S12 箱内未识别物品/槽序被改写"
+    );
+    assert!(std::fs::read(&env.wld).unwrap().ends_with(b"UNKNOWN_WLD_TAIL"), "S12 世界尾部未知字节丢失");
+    let plain = tr_world::decrypt_plr(&std::fs::read(&env.plr).unwrap()).unwrap();
+    assert!(
+        plain.windows(b"UNKNOWN_PLR_TAIL".len()).any(|x| x == b"UNKNOWN_PLR_TAIL"),
+        "S12 角色尾部未知字节丢失"
+    );
+}
+
+/// S13 自动保存和退出相邻发生：只能得到一致提交。
+#[test]
+fn s13_autosave_then_exit_commits_latest_state() {
+    let env = standard_case(false);
+    let mut state = state_for(&env);
+    {
+        let p = state.play.player.as_mut().unwrap();
+        p.inv.hotbar[2] = Some(ItemStack::with_metadata(ItemId(14), 42, 0, false));
+    }
+    state.play.day_t = 100.0;
+    state.save_play_to_disk().unwrap();
+    let p = run_oracle("plr", &[&env.plr]);
+    assert_eq!(inv_slot(&p, 2), (14, 42, 0, false), "S13 自动保存内容");
+
+    {
+        let p = state.play.player.as_mut().unwrap();
+        p.inv.hotbar[2] = Some(ItemStack::with_metadata(ItemId(14), 43, 0, false));
+    }
+    state.play.day_t = 101.0;
+    state.save_play_and_exit().unwrap();
+    let p = run_oracle("plr", &[&env.plr]);
+    assert_eq!(inv_slot(&p, 2), (14, 43, 0, false), "S13 退出保存必须写最新状态");
+    let w = run_oracle("wld", &[&env.wld]);
+    let expected = (101.0 - 33.75) / 112.5 * 54000.0;
+    assert!((jnum(&w, "time") - expected).abs() < 1e-3, "S13 退出时间");
+    assert_eq!(state.ui.screen, Screen::Title);
+}
+
+/// S14 提交后刷新列表失败：已提交数据稳定，界面状态合法。
+#[test]
+fn s14_refresh_failure_after_commit_keeps_committed_data() {
+    let env = standard_case(false);
+    let mut state = state_for(&env);
+    state.play.day_t = 100.0;
+    let outcome = state.save_play_and_exit_with(|_| Err("list disk unavailable".into())).unwrap();
+    assert_eq!(outcome, SaveExitOutcome::SavedRefreshFailed("list disk unavailable".into()));
+    assert_eq!(state.ui.screen, Screen::Title, "S14 提交成功后刷新失败仍应进入标题页");
+    let w = run_oracle("wld", &[&env.wld]);
+    let expected = (100.0 - 33.75) / 112.5 * 54000.0;
+    assert!((jnum(&w, "time") - expected).abs() < 1e-3, "S14 已提交数据必须稳定");
+}

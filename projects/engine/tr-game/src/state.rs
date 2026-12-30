@@ -959,3 +959,6 @@ mod tests {
         assert_eq!(state.save_play_and_exit_with(|_| Ok(())).unwrap(), SaveExitOutcome::Saved);
     }
 }
+#[cfg(test)]
+mod save_matrix;
+

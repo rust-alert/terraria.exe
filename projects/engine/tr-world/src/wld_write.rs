@@ -210,12 +210,13 @@ fn current_cell(world: &World, base: &[crate::wld::WldCell], x: i32, y: i32) -> 
             if orig.inactive && orig.tile_type.is_some() { orig.tile_type } else { None }
         }
     };
-    if c.tile_type.is_some() && c.tile_type == orig.tile_type {
+    if c.tile_type.is_some() && tile_important(world, id.0) {
         if let Some((fx, fy)) = frame_now {
-            if tile_important(world, id.0) {
-                c.frame_x = fx;
-                c.frame_y = fy;
-            }
+            c.frame_x = fx;
+            c.frame_y = fy;
+        } else if c.tile_type != orig.tile_type {
+            c.frame_x = 0;
+            c.frame_y = 0;
         }
     } else if c.tile_type.is_some() && c.tile_type != orig.tile_type {
         c.frame_x = 0;
