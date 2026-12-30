@@ -47,7 +47,7 @@ mod weapon;
 
 use std::path::{Path, PathBuf};
 
-use spark_engine::{run_runtime, SparkRuntime};
+use spark_engine::{FrameLoopConfig, SparkRuntime, run_runtime_with};
 use spark_renderer::WindowConfig;
 
 pub use tr_assets::content_boot::{MOD_LOAD_STATUS, ModLoad, load_original_mods};
@@ -124,7 +124,8 @@ pub fn run_emulate(opts: EmulateOptions) -> Result<(), String> {
     register_terraria_scenes(&mut runtime);
     runtime.register_native(&TerrariaNativePlugin);
 
-    run_runtime(
+    // 统一使用 Spark 固定 60 Hz 逻辑步；窗口帧率只决定每帧推进 0..=5 个子步。
+    run_runtime_with(
         WindowConfig {
             title: "Terraria".into(),
             width: 1280,
@@ -132,6 +133,7 @@ pub fn run_emulate(opts: EmulateOptions) -> Result<(), String> {
             clear_color: [0.12, 0.05, 0.18, 1.0],
         },
         runtime,
+        FrameLoopConfig::fixed(1.0 / 60.0, 5),
     )
     .map_err(|e| e.to_string())
 }

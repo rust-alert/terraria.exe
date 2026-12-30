@@ -59,6 +59,78 @@ pub struct GroundDrop {
     pub count: u32,
 }
 
+/// 原版木箱固定 40 槽；空槽位置也是存档状态。
+pub const CHEST_SLOTS: usize = 40;
+/// 木箱中的一格物品。`id=None` 表示当前内容表未登记该 netID，但原始记录仍保留。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChestItem {
+    pub net_id: i32,
+    pub id: Option<ItemId>,
+    pub count: u32,
+    pub prefix: u8,
+}
+
+impl ChestItem {
+    pub fn new(id: ItemId, count: u32, prefix: u8) -> Self {
+        Self {
+            net_id: id.0 as i32,
+            id: Some(id),
+            count,
+            prefix,
+        }
+    }
+}
+
+/// 木箱权威内容：有序槽位、空槽、独立堆、名称和词缀；按 ID 汇总只能另行派生。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChestContents {
+    pub name: String,
+    pub slots: Vec<Option<ChestItem>>,
+}
+
+impl Default for ChestContents {
+    fn default() -> Self {
+        Self::empty()
+    }
+}
+
+impl ChestContents {
+    pub fn empty() -> Self {
+        Self {
+            name: String::new(),
+            slots: vec![None; CHEST_SLOTS],
+        }
+    }
+
+    pub fn ensure_slots(&mut self) {
+        if self.slots.len() < CHEST_SLOTS {
+            self.slots.resize_with(CHEST_SLOTS, || None);
+        } else if self.slots.len() > CHEST_SLOTS {
+            self.slots.truncate(CHEST_SLOTS);
+        }
+    }
+
+    pub fn totals(&self) -> HashMap<ItemId, u32> {
+        let mut out = HashMap::new();
+        for item in self.slots.iter().flatten() {
+            if let Some(id) = item.id {
+                if item.count > 0 {
+                    *out.entry(id).or_insert(0) += item.count;
+                }
+            }
+        }
+        out
+    }
+
+    pub fn non_empty(&self) -> usize {
+        self.slots
+            .iter()
+            .flatten()
+            .filter(|it| it.count > 0 && it.id.is_some())
+            .count()
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct World {
     pub seed: u64,
@@ -74,8 +146,8 @@ pub struct World {
     wall_hp: HashMap<(i32, i32), u16>,
     /// 树苗生长倒计时（秒）；键为格坐标。
     grow_t: HashMap<(i32, i32), f32>,
-    /// 木箱内容（稀疏）。
-    pub chests: HashMap<(i32, i32), HashMap<ItemId, u32>>,
+    /// 木箱内容（稀疏）。每个箱子以 40 个有序槽位为权威。
+    pub chests: HashMap<(i32, i32), ChestContents>,
     /// 告示牌文字（稀疏，键为牌格）。
     pub signs: HashMap<(i32, i32), String>,
     pub drops: Vec<GroundDrop>,
@@ -236,10 +308,15 @@ impl World {
         if w.get(ctx, cty) == BlockId::AIR {
             w.set(ctx, cty, BlockId::CHEST);
             if let Some(chest) = w.chest_at(ctx, cty) {
-                chest.insert(ItemId::GEL, 3);
-                chest.insert(ItemId::WOOD, 6);
-                chest.insert(ItemId::TORCH, 2);
-                chest.insert(ItemId::ROPE, 8);
+                let items = [
+                    (ItemId::GEL, 3),
+                    (ItemId::WOOD, 6),
+                    (ItemId::TORCH, 2),
+                    (ItemId::ROPE, 8),
+                ];
+                for (slot, (id, count)) in chest.slots.iter_mut().zip(items) {
+                    *slot = Some(ChestItem::new(id, count, 0));
+                }
             }
         }
 
@@ -871,10 +948,12 @@ impl World {
             self.grow_t.remove(&(x, y));
         }
         if prev == BlockId::CHEST && id != BlockId::CHEST {
-            if let Some(inv) = self.chests.remove(&(x, y)) {
-                for (item, n) in inv {
-                    if n > 0 {
-                        self.spawn_drop_at_tile(x, y, item, n);
+            if let Some(contents) = self.chests.remove(&(x, y)) {
+                for item in contents.slots.into_iter().flatten() {
+                    if let Some(id) = item.id {
+                        if item.count > 0 {
+                            self.spawn_drop_at_tile(x, y, id, item.count);
+                        }
                     }
                 }
             }
@@ -887,16 +966,16 @@ impl World {
             self.grow_t.insert((x, y), secs);
         }
         if id == BlockId::CHEST && prev != BlockId::CHEST {
-            self.chests.entry((x, y)).or_default();
+            self.chests.entry((x, y)).or_insert_with(ChestContents::empty);
         }
         crate::tile_frame::stamp_terrain_around(self, x, y);
     }
 
-    pub fn chest_at(&mut self, x: i32, y: i32) -> Option<&mut HashMap<ItemId, u32>> {
+    pub fn chest_at(&mut self, x: i32, y: i32) -> Option<&mut ChestContents> {
         if !self.in_bounds(x, y) || self.get(x, y) != BlockId::CHEST {
             return None;
         }
-        Some(self.chests.entry((x, y)).or_default())
+        Some(self.chests.entry((x, y)).or_insert_with(ChestContents::empty))
     }
 
     pub fn near_chest(&self, px: f32, py: f32, pw: f32, ph: f32) -> Option<(i32, i32)> {
@@ -999,15 +1078,22 @@ impl World {
         Some(opening)
     }
 
-    /// 导出木箱（存档）。
+    /// 导出木箱（开发会话快照，不是 `.wld` 格式）。保留槽序号、netID、数量与词缀。
     pub fn encode_chests(&self) -> String {
-        self.chests
-            .iter()
-            .map(|((x, y), inv)| {
-                let body = inv
+        let mut entries: Vec<_> = self.chests.iter().collect();
+        entries.sort_by_key(|((x, y), _)| (*x, *y));
+        entries
+            .into_iter()
+            .map(|((x, y), chest)| {
+                let body = chest
+                    .slots
                     .iter()
-                    .filter(|(_, n)| **n > 0)
-                    .map(|(id, n)| format!("{}:{}", id.0, n))
+                    .enumerate()
+                    .filter_map(|(slot, item)| {
+                        let it = item.as_ref()?;
+                        (it.count > 0)
+                            .then(|| format!("{slot}:{}:{}:{}", it.net_id, it.count, it.prefix))
+                    })
                     .collect::<Vec<_>>()
                     .join("|");
                 format!("{x},{y},{body}")
@@ -1032,29 +1118,57 @@ impl World {
             let Ok(y) = ys.parse::<i32>() else {
                 continue;
             };
-            let mut inv = HashMap::new();
-            if !body.is_empty() {
-                for e in body.split('|').filter(|s| !s.is_empty()) {
-                    let Some((a, b)) = e.split_once(':') else {
+            let mut chest = ChestContents::empty();
+            let mut legacy_next = 0usize;
+            for e in body.split('|').filter(|s| !s.is_empty()) {
+                let fields: Vec<&str> = e.split(':').collect();
+                let (slot, raw_id, count, prefix) = if fields.len() >= 4 {
+                    let Ok(slot) = fields[0].parse::<usize>() else {
                         continue;
                     };
-                    let Ok(raw_id) = a.parse::<u32>() else {
+                    let Ok(net_id) = fields[1].parse::<i32>() else {
                         continue;
                     };
-                    let id = if fixture_ids {
-                        ItemId::from_fixture_id(raw_id)
-                    } else {
-                        ItemId(raw_id)
-                    };
-                    let Ok(n) = b.parse::<u32>() else {
+                    let Ok(n) = fields[2].parse::<u32>() else {
                         continue;
                     };
-                    if n > 0 {
-                        inv.insert(id, n);
-                    }
+                    let Ok(prefix) = fields[3].parse::<u8>() else {
+                        continue;
+                    };
+                    (slot, net_id, n, prefix)
+                } else if fields.len() >= 2 {
+                    let Ok(raw_id) = fields[0].parse::<i32>() else {
+                        continue;
+                    };
+                    let Ok(n) = fields[1].parse::<u32>() else {
+                        continue;
+                    };
+                    let prefix = fields
+                        .get(2)
+                        .and_then(|s| s.parse::<u8>().ok())
+                        .unwrap_or(0);
+                    let slot = legacy_next;
+                    legacy_next += 1;
+                    (slot, raw_id, n, prefix)
+                } else {
+                    continue;
+                };
+                if slot >= CHEST_SLOTS || count == 0 {
+                    continue;
                 }
+                let id = if fixture_ids {
+                    Some(ItemId::from_fixture_id(raw_id as u32))
+                } else {
+                    ItemId::from_net_id(raw_id)
+                };
+                chest.slots[slot] = Some(ChestItem {
+                    net_id: raw_id,
+                    id,
+                    count,
+                    prefix,
+                });
             }
-            self.chests.insert((self.wrap_tx(x), y), inv);
+            self.chests.insert((self.wrap_tx(x), y), chest);
         }
         true
     }

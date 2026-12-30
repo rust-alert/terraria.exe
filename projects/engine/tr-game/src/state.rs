@@ -1,5 +1,8 @@
 //! 会话级状态方法（资源上的行为，不是引擎宿主）。
 
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
 use tr_content::queries::BlockQueries;
 
 use spark_renderer::DrawList;
@@ -53,6 +56,11 @@ impl TerrariaState {
             return;
         };
         let wld_path = world_entry.path.clone();
+        if let Err(e) = recover_pending_bundle(&wld_path) {
+            self.set_toast(text::text(lang, "world_load_failed"));
+            tracing::error!(error = %e, path = %wld_path.display(), "未完成保存事务恢复失败");
+            return;
+        }
         let loaded = match tr_world::load_world_from_wld(&wld_path) {
             Ok(v) => v,
             Err(e) => {
@@ -94,11 +102,36 @@ impl TerrariaState {
                 // 原版 `.plr` `inventory[0..58]`：0..10 热栏、10..50 口袋、50..54 钱币、54..58 弹药。
                 for (i, slot) in load.inventory.iter().take(crate::player::TOTAL_INV_SLOTS).enumerate() {
                     let stack = ItemId::from_net_id(slot.net_id).map(|id| {
-                        crate::player::ItemStack::new(id, slot.stack.max(1) as u32)
+                        crate::player::ItemStack::with_metadata(
+                            id,
+                            slot.stack.max(1) as u32,
+                            slot.prefix,
+                            slot.favorite,
+                        )
                     });
                     if let Some(cell) = p.inv.slot_mut_at(i) {
                         *cell = stack;
                     }
+                }
+                for (i, slot) in load.armor_slots.iter().take(3).enumerate() {
+                    p.inv.armor[i] = ItemId::from_net_id(slot.net_id).map(|id| {
+                        crate::player::ItemStack::with_metadata(
+                            id,
+                            slot.stack.max(1) as u32,
+                            slot.prefix,
+                            slot.favorite,
+                        )
+                    });
+                }
+                if let Some(slot) = load.armor_slots.get(3) {
+                    p.inv.accessory = ItemId::from_net_id(slot.net_id).map(|id| {
+                        crate::player::ItemStack::with_metadata(
+                            id,
+                            slot.stack.max(1) as u32,
+                            slot.prefix,
+                            slot.favorite,
+                        )
+                    });
                 }
                 p.inv.hotbar_sel = 0;
             }
@@ -164,12 +197,30 @@ impl TerrariaState {
         let Some(char_path) = self.play.character_path.clone() else {
             return Err("Character path missing".into());
         };
+        // 光标持物属于待提交状态：只在副本上结算并生成待提交数据，提交成功前不改当前会话。
+        let mut settled_inv = None;
+        if self.play.cursor_stack.is_some() {
+            let Some(player) = self.play.player.as_ref() else {
+                return Ok(());
+            };
+            let mut preview = player.inv.clone();
+            let mut pending = self.play.cursor_stack.clone();
+            if crate::container::absorb_cursor(&mut preview, &mut pending).is_some() {
+                return Err("光标持物无法在保存前完整放回背包，保存已取消".into());
+            }
+            if pending.is_some() {
+                return Err("光标持物结算后仍有余量，保存已取消".into());
+            }
+            settled_inv = Some(preview);
+        }
+        let had_cursor = self.play.cursor_stack.is_some();
         let Some(world) = self.play.world.as_ref() else {
             return Ok(());
         };
         let Some(player) = self.play.player.as_ref() else {
             return Ok(());
         };
+        let inv_ref = settled_inv.as_ref().unwrap_or(&player.inv);
         // 角色：从现有存档取基础字段（未知字段由 write_plr_loadout_plain 原样保留）。
         let base = tr_world::load_plr_loadout(&char_path).ok();
         let mut loadout = match base {
@@ -180,17 +231,59 @@ impl TerrariaState {
         loadout.summary.max_life = player.max_hp.round().max(1.0) as i32;
         loadout.summary.mana = player.mp.round().max(0.0) as i32;
         loadout.summary.max_mana = player.max_mp.round().max(0.0) as i32;
-        let mut inv = vec![tr_world::PlrItemSlot { net_id: 0, stack: 0, prefix: 0 }; 58];
+        let mut inv = vec![tr_world::PlrItemSlot { net_id: 0, stack: 0, prefix: 0, favorite: false }; 58];
         for i in 0..crate::player::TOTAL_INV_SLOTS {
-            if let Some(s) = player.inv.slot_ref(i).and_then(|slot| slot.as_ref()) {
+            if let Some(s) = inv_ref.slot_ref(i).and_then(|slot| slot.as_ref()) {
                 inv[i] = tr_world::PlrItemSlot {
                     net_id: s.id.0 as i32,
                     stack: s.count.max(1) as i32,
-                    prefix: 0,
+                    prefix: s.prefix,
+                    favorite: s.favorite,
                 };
             }
         }
         loadout.inventory = inv;
+        if loadout.armor_slots.len() < 20 {
+            loadout.armor_slots.resize(
+                20,
+                tr_world::PlrItemSlot {
+                    net_id: 0,
+                    stack: 0,
+                    prefix: 0,
+                    favorite: false,
+                },
+            );
+        }
+        for (i, stack) in inv_ref.armor.iter().enumerate() {
+            loadout.armor_slots[i] = match stack {
+                Some(s) => tr_world::PlrItemSlot {
+                    net_id: s.id.0 as i32,
+                    stack: s.count.max(1) as i32,
+                    prefix: s.prefix,
+                    favorite: s.favorite,
+                },
+                None => tr_world::PlrItemSlot {
+                    net_id: 0,
+                    stack: 0,
+                    prefix: 0,
+                    favorite: false,
+                },
+            };
+        }
+        loadout.armor_slots[3] = match &inv_ref.accessory {
+            Some(s) => tr_world::PlrItemSlot {
+                net_id: s.id.0 as i32,
+                stack: s.count.max(1) as i32,
+                prefix: s.prefix,
+                favorite: s.favorite,
+            },
+            None => tr_world::PlrItemSlot {
+                net_id: 0,
+                stack: 0,
+                prefix: 0,
+                favorite: false,
+            },
+        };
         loadout.hair_style = player.appearance.hair_style;
         loadout.skin_variant = player.appearance.skin_variant;
         loadout.colors = tr_world::PlrColors {
@@ -202,17 +295,35 @@ impl TerrariaState {
             pants: player.appearance.pants,
             shoe: player.appearance.shoe,
         };
-        tr_world::save_plr_loadout(&char_path, &loadout, tr_world::OptionalFavorite::Keep)
-            .map_err(|e| e.to_string())?;
-
-        // 世界：时间先同步进原版属性，再写回受支持分区。
+        // 世界：时间先同步进原版属性，再生成两代待提交字节。
         let Some(mut props) = self.play.world_props.clone() else {
             return Err("World properties missing".into());
         };
         sync_props_time(&mut props, self.play.day_t);
-        tr_world::save_world_to_wld(&world_path, world, &props, None)?;
+        let plr_bytes = tr_world::encode_plr_loadout(
+            &char_path,
+            &loadout,
+            tr_world::OptionalFavorite::Keep,
+        )
+        .map_err(|e| e.to_string())?;
+        let wld_bytes = tr_world::encode_world_to_wld(&world_path, world, &props, None)?;
+        commit_save_bundle(
+            &world_path,
+            &[
+                (char_path.clone(), plr_bytes),
+                (world_path.clone(), wld_bytes),
+            ],
+        )?;
         if let Some(p) = self.play.world_props.as_mut() {
             *p = props;
+        }
+        if had_cursor {
+            if let (Some(player), Some(inv)) =
+                (self.play.player.as_mut(), settled_inv.take())
+            {
+                player.inv = inv;
+            }
+            self.play.cursor_stack = None;
         }
         Ok(())
     }
@@ -224,9 +335,17 @@ impl TerrariaState {
         self.play.world_path = None;
         self.play.character_path = None;
         self.play.world_props = None;
-        self.session.refresh_characters()?;
-        self.session.refresh_worlds()?;
         self.ui.screen = Screen::Title;
+        let mut refresh_err = None;
+        if let Err(e) = self.session.refresh_characters() {
+            refresh_err = Some(e);
+        }
+        if let Err(e) = self.session.refresh_worlds() {
+            refresh_err.get_or_insert(e);
+        }
+        if let Some(e) = refresh_err {
+            return Err(format!("存档已提交，仅列表刷新失败：{e}"));
+        }
         Ok(())
     }
 
@@ -290,5 +409,304 @@ fn sync_props_time(props: &mut tr_world::WldProperties, day_t: f32) {
         props.day_time = false;
         let rel = if t >= 146.25 { t - 146.25 } else { t + 33.75 };
         props.time = (rel / 67.5 * 32400.0) as f64;
+    }
+}
+
+#[derive(Clone)]
+struct BundleEntry {
+    target: PathBuf,
+    tmp: PathBuf,
+    old: PathBuf,
+    backup: PathBuf,
+    existed: bool,
+}
+
+fn sidecar(path: &Path, tag: &str) -> PathBuf {
+    let name = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("save");
+    path.with_file_name(format!(".{name}.{tag}"))
+}
+
+fn backup_path(path: &Path) -> PathBuf {
+    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("save");
+    path.with_extension(format!("{ext}.bak"))
+}
+
+fn journal_path(world_path: &Path) -> PathBuf {
+    sidecar(world_path, "tr-save-journal")
+}
+
+fn write_synced(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let mut f = std::fs::File::create(path).map_err(|e| format!("创建暂存文件失败：{e}"))?;
+    f.write_all(bytes).map_err(|e| format!("写入暂存文件失败：{e}"))?;
+    f.sync_all().map_err(|e| format!("同步暂存文件失败：{e}"))
+}
+
+fn write_journal(path: &Path, status: &str, entries: &[BundleEntry]) -> Result<(), String> {
+    let rows: Vec<_> = entries
+        .iter()
+        .map(|e| {
+            serde_json::json!({
+                "target": e.target.to_string_lossy(),
+                "tmp": e.tmp.to_string_lossy(),
+                "old": e.old.to_string_lossy(),
+                "backup": e.backup.to_string_lossy(),
+                "existed": e.existed,
+            })
+        })
+        .collect();
+    let value = serde_json::json!({ "status": status, "entries": rows });
+    let bytes = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
+    write_synced(path, &bytes)
+}
+
+fn read_journal(path: &Path) -> Result<(String, Vec<BundleEntry>), String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("读取保存事务日志失败：{e}"))?;
+    let value: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|e| format!("解析保存事务日志失败：{e}"))?;
+    let status = value
+        .get("status")
+        .and_then(|v| v.as_str())
+        .unwrap_or("prepared")
+        .to_string();
+    let rows = value
+        .get("entries")
+        .and_then(|v| v.as_array())
+        .ok_or("保存事务日志缺少 entries")?;
+    let mut entries = Vec::with_capacity(rows.len());
+    for row in rows {
+        let get = |key: &str| -> Result<String, String> {
+            row.get(key)
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+                .ok_or_else(|| format!("保存事务日志字段缺失：{key}"))
+        };
+        entries.push(BundleEntry {
+            target: PathBuf::from(get("target")?),
+            tmp: PathBuf::from(get("tmp")?),
+            old: PathBuf::from(get("old")?),
+            backup: PathBuf::from(get("backup")?),
+            existed: row
+                .get("existed")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+        });
+    }
+    Ok((status, entries))
+}
+
+fn cleanup_bundle_sidecars(entries: &[BundleEntry]) {
+    for e in entries {
+        let _ = std::fs::remove_file(&e.tmp);
+        let _ = std::fs::remove_file(&e.old);
+    }
+}
+
+fn restore_bundle_backups(entries: &[BundleEntry], journal: &Path) -> Result<(), String> {
+    for e in entries {
+        if e.existed {
+            if !e.backup.exists() {
+                return Err(format!("保存回滚缺少备份：{}", e.backup.display()));
+            }
+            if let Some(parent) = e.target.parent() {
+                std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+            }
+            std::fs::copy(&e.backup, &e.target)
+                .map_err(|err| format!("恢复 {} 失败：{err}", e.target.display()))?;
+        } else {
+            let _ = std::fs::remove_file(&e.target);
+        }
+    }
+    cleanup_bundle_sidecars(entries);
+    let _ = std::fs::remove_file(journal);
+    Ok(())
+}
+
+/// 上次提交被中断时，恢复或清理同一代文件，避免把半代数据带入下一次保存/进档。
+fn recover_pending_bundle(world_path: &Path) -> Result<(), String> {
+    let journal = journal_path(world_path);
+    if !journal.exists() {
+        return Ok(());
+    }
+    let (status, entries) = read_journal(&journal)?;
+    if status == "committed" {
+        cleanup_bundle_sidecars(&entries);
+        let _ = std::fs::remove_file(&journal);
+        Ok(())
+    } else {
+        restore_bundle_backups(&entries, &journal)
+    }
+}
+
+fn commit_save_bundle(world_path: &Path, files: &[(PathBuf, Vec<u8>)]) -> Result<(), String> {
+    recover_pending_bundle(world_path)?;
+    let journal = journal_path(world_path);
+    let pid = std::process::id();
+    let staged: Result<Vec<BundleEntry>, String> = (|| {
+        let mut entries: Vec<BundleEntry> = Vec::with_capacity(files.len());
+        for (target, bytes) in files {
+            let parent = target
+                .parent()
+                .ok_or_else(|| format!("保存路径缺少父目录：{}", target.display()))?;
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            let tmp = sidecar(target, &format!("tr-save.tmp.{pid}"));
+            let old = sidecar(target, &format!("tr-save.old.{pid}"));
+            let backup = backup_path(target);
+            let existed = target.exists();
+            if let Err(err) = write_synced(&tmp, bytes) {
+                let _ = std::fs::remove_file(&tmp);
+                for e in &entries {
+                    let _ = std::fs::remove_file(&e.tmp);
+                }
+                return Err(err);
+            }
+            entries.push(BundleEntry {
+                target: target.clone(),
+                tmp,
+                old,
+                backup: backup.clone(),
+                existed,
+            });
+            let prep = if existed {
+                std::fs::copy(target, &backup)
+                    .map_err(|e| format!("备份 {} 失败：{e}", target.display()))
+                    .map(|_| ())
+            } else {
+                let _ = std::fs::remove_file(&backup);
+                Ok(())
+            };
+            if let Err(err) = prep {
+                cleanup_bundle_sidecars(&entries);
+                return Err(err);
+            }
+        }
+        Ok(entries)
+    })();
+    let entries = match staged {
+        Ok(entries) => entries,
+        Err(err) => return Err(err),
+    };
+    if let Err(err) = write_journal(&journal, "prepared", &entries) {
+        cleanup_bundle_sidecars(&entries);
+        return Err(err);
+    }
+    for e in &entries {
+        if let Some(parent) = e.target.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::remove_file(&e.old);
+        if e.existed {
+            if let Err(err) = std::fs::rename(&e.target, &e.old) {
+                let _ = restore_bundle_backups(&entries, &journal);
+                return Err(format!("暂存原文件 {} 失败：{err}", e.target.display()));
+            }
+        }
+        if let Err(err) = std::fs::rename(&e.tmp, &e.target) {
+            if e.existed {
+                let _ = std::fs::rename(&e.old, &e.target);
+            }
+            let _ = restore_bundle_backups(&entries, &journal);
+            return Err(format!("提交文件 {} 失败：{err}", e.target.display()));
+        }
+    }
+    write_journal(&journal, "committed", &entries)?;
+    cleanup_bundle_sidecars(&entries);
+    let _ = std::fs::remove_file(&journal);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("tr-save-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn save_bundle_commits_both_generations_and_cleans_sidecars() {
+        let dir = test_dir("commit");
+        let world = dir.join("world.wld");
+        let plr = dir.join("player.plr");
+        std::fs::write(&world, b"old-world").unwrap();
+        std::fs::write(&plr, b"old-player").unwrap();
+        commit_save_bundle(
+            &world,
+            &[
+                (plr.clone(), b"new-player".to_vec()),
+                (world.clone(), b"new-world".to_vec()),
+            ],
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(&world).unwrap(), b"new-world");
+        assert_eq!(std::fs::read(&plr).unwrap(), b"new-player");
+        assert_eq!(std::fs::read(backup_path(&world)).unwrap(), b"old-world");
+        assert_eq!(std::fs::read(backup_path(&plr)).unwrap(), b"old-player");
+        assert!(!journal_path(&world).exists());
+        assert!(!sidecar(&world, &format!("tr-save.tmp.{}", std::process::id())).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn prepared_journal_restores_previous_generation() {
+        let dir = test_dir("recover");
+        let world = dir.join("world.wld");
+        let plr = dir.join("player.plr");
+        std::fs::write(&world, b"old-world").unwrap();
+        std::fs::write(&plr, b"old-player").unwrap();
+        let pid = std::process::id();
+        let entries = vec![
+            BundleEntry {
+                target: plr.clone(),
+                tmp: sidecar(&plr, &format!("tr-save.tmp.{pid}")),
+                old: sidecar(&plr, &format!("tr-save.old.{pid}")),
+                backup: backup_path(&plr),
+                existed: true,
+            },
+            BundleEntry {
+                target: world.clone(),
+                tmp: sidecar(&world, &format!("tr-save.tmp.{pid}")),
+                old: sidecar(&world, &format!("tr-save.old.{pid}")),
+                backup: backup_path(&world),
+                existed: true,
+            },
+        ];
+        for e in &entries {
+            write_synced(&e.tmp, b"new-generation").unwrap();
+            std::fs::copy(&e.target, &e.backup).unwrap();
+        }
+        write_journal(&journal_path(&world), "prepared", &entries).unwrap();
+        std::fs::copy(&entries[0].tmp, &entries[0].target).unwrap();
+        std::fs::rename(&entries[1].target, &entries[1].old).unwrap();
+        let _ = recover_pending_bundle(&world).unwrap();
+        assert_eq!(std::fs::read(&world).unwrap(), b"old-world");
+        assert_eq!(std::fs::read(&plr).unwrap(), b"old-player");
+        assert!(!journal_path(&world).exists());
+        assert!(!entries[0].tmp.exists());
+        assert!(!entries[1].old.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn failed_staging_leaves_existing_files_untouched() {
+        let dir = test_dir("fail");
+        let world = dir.join("world.wld");
+        std::fs::write(&world, b"keep-world").unwrap();
+        let missing_parent_as_file = dir.join("not-a-dir");
+        std::fs::write(&missing_parent_as_file, b"blocker").unwrap();
+        let second = missing_parent_as_file.join("child.plr");
+        let result = commit_save_bundle(
+            &world,
+            &[(world.clone(), b"next-world".to_vec()), (second, vec![1])],
+        );
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&world).unwrap(), b"keep-world");
+        assert!(!journal_path(&world).exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

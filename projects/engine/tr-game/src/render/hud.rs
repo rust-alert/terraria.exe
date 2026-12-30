@@ -468,16 +468,15 @@ impl TerrariaState {
                 }
             }
             if chest {
-                let entries_n = self.play.world
+                let slots = self
+                    .play
+                    .world
                     .as_ref()
                     .and_then(|w| {
                         let (cx, cy) = self.play.chest_open?;
-                        w.chests
-                            .get(&(cx, cy))
-                            .map(|m| m.values().filter(|n| **n > 0).count())
+                        w.chests.get(&(cx, cy)).map(|_| tr_world::CHEST_SLOTS)
                     })
                     .unwrap_or(0);
-                let slots = (entries_n + 1).min(40);
                 for i in 0..slots {
                     if container_slot_rect(i, k).contains(p) {
                         return HudPointer::ChestSlot(i);

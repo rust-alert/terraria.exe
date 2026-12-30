@@ -102,6 +102,35 @@ pub fn quick_save_path() -> PathBuf {
     dev_session_dir().join("tr_dev_session.sav")
 }
 
+fn fnv1a64(parts: &[&[u8]]) -> u64 {
+    let mut hash = 0xcbf29ce484222325u64;
+    for part in parts {
+        for b in *part {
+            hash ^= u64::from(*b);
+            hash = hash.wrapping_mul(0x100000001b3);
+        }
+        hash ^= 0xff;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    hash
+}
+
+/// 开发快照身份：正式角色路径 + 世界路径绑定同一命名空间；另一角色/世界不能静默恢复。
+pub fn snapshot_scope(character_path: &Path, world_path: &Path) -> String {
+    let mut c = character_path.to_string_lossy().replace('\\', "/").to_lowercase();
+    let mut w = world_path.to_string_lossy().replace('\\', "/").to_lowercase();
+    c = c.trim_end_matches('/').to_string();
+    w = w.trim_end_matches('/').to_string();
+    format!("{:016x}", fnv1a64(&[c.as_bytes(), w.as_bytes()]))
+}
+
+pub fn bound_snapshot_path(character_path: &Path, world_path: &Path) -> PathBuf {
+    dev_session_dir().join(format!(
+        "tr_dev_session_{}.sav",
+        snapshot_scope(character_path, world_path)
+    ))
+}
+
 fn encode_session(
     world: &World,
     player: &Player,
@@ -229,6 +258,23 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+fn save_session_to_scoped(
+    path: &Path,
+    scope: Option<&str>,
+    world: &World,
+    player: &Player,
+    enemies: &[Enemy],
+    extra: SessionExtra,
+) -> Result<(), String> {
+    let mut out = encode_session(world, player, enemies, extra);
+    if let Some(scope) = scope {
+        out.push_str("scope=");
+        out.push_str(scope);
+        out.push('\n');
+    }
+    write_atomic(path, out.as_bytes())
+}
+
 /// 写到指定快照路径（原子替换）。
 pub(crate) fn save_session_to(
     path: &Path,
@@ -237,8 +283,7 @@ pub(crate) fn save_session_to(
     enemies: &[Enemy],
     extra: SessionExtra,
 ) -> Result<(), String> {
-    let out = encode_session(world, player, enemies, extra);
-    write_atomic(path, out.as_bytes())
+    save_session_to_scoped(path, None, world, player, enemies, extra)
 }
 
 pub fn save_session(
@@ -249,6 +294,21 @@ pub fn save_session(
 ) -> Result<PathBuf, String> {
     let path = quick_save_path();
     save_session_to(&path, world, player, enemies, extra)?;
+    Ok(path)
+}
+
+/// 绑定当前正式角色/世界的开发快照；不同角色或世界使用不同文件，副本也不能冒充。
+pub fn save_session_bound(
+    character_path: &Path,
+    world_path: &Path,
+    world: &World,
+    player: &Player,
+    enemies: &[Enemy],
+    extra: SessionExtra,
+) -> Result<PathBuf, String> {
+    let scope = snapshot_scope(character_path, world_path);
+    let path = bound_snapshot_path(character_path, world_path);
+    save_session_to_scoped(&path, Some(&scope), world, player, enemies, extra)?;
     Ok(path)
 }
 
@@ -301,9 +361,38 @@ fn validate_chests(raw: &str) -> Result<(), String> {
         x.parse::<i32>().map_err(|_| "chests x 无效")?;
         y.parse::<i32>().map_err(|_| "chests y 无效")?;
         for entry in body.split('|').filter(|s| !s.is_empty()) {
-            let (a, b) = entry.split_once(':').ok_or("chests 物品段格式错误")?;
-            a.parse::<u32>().map_err(|_| "chests 物品编号无效")?;
-            b.parse::<u32>().map_err(|_| "chests 物品数量无效")?;
+            let fields: Vec<&str> = entry.split(':').collect();
+            if fields.len() >= 4 {
+                let slot = fields[0]
+                    .parse::<usize>()
+                    .map_err(|_| "chests 槽位无效")?;
+                if slot >= tr_world::CHEST_SLOTS {
+                    return Err("chests 槽位越界".into());
+                }
+                fields[1]
+                    .parse::<i32>()
+                    .map_err(|_| "chests 物品编号无效")?;
+                fields[2]
+                    .parse::<u32>()
+                    .map_err(|_| "chests 物品数量无效")?;
+                fields[3]
+                    .parse::<u8>()
+                    .map_err(|_| "chests 物品词缀无效")?;
+            } else if fields.len() >= 2 {
+                fields[0]
+                    .parse::<u32>()
+                    .map_err(|_| "chests 物品编号无效")?;
+                fields[1]
+                    .parse::<u32>()
+                    .map_err(|_| "chests 物品数量无效")?;
+                if let Some(prefix) = fields.get(2) {
+                    prefix
+                        .parse::<u8>()
+                        .map_err(|_| "chests 物品词缀无效")?;
+                }
+            } else {
+                return Err("chests 物品段格式错误".into());
+            }
         }
     }
     Ok(())
@@ -330,6 +419,17 @@ pub(crate) fn load_session_from(
     enemies: &mut Vec<Enemy>,
     extra: &mut SessionExtra,
 ) -> Result<(), String> {
+    load_session_from_scoped(path, None, world, player, enemies, extra)
+}
+
+fn load_session_from_scoped(
+    path: &Path,
+    expected_scope: Option<&str>,
+    world: &mut World,
+    player: &mut Player,
+    enemies: &mut Vec<Enemy>,
+    extra: &mut SessionExtra,
+) -> Result<(), String> {
     let text = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let mut lines = text.lines();
     let magic = lines.next().ok_or("空会话快照")?;
@@ -340,6 +440,7 @@ pub(crate) fn load_session_from(
     }
 
     let mut seed = world.seed;
+    let mut scope_raw = None;
     let mut blocks_raw = None;
     let mut walls_raw = None;
     let mut inv_raw = None;
@@ -356,6 +457,8 @@ pub(crate) fn load_session_from(
     for line in lines {
         if let Some(rest) = line.strip_prefix("seed=") {
             seed = rest.parse().map_err(|_| "seed 无效")?;
+        } else if let Some(rest) = line.strip_prefix("scope=") {
+            scope_raw = Some(rest.to_string());
         } else if let Some(rest) = line.strip_prefix("meta=") {
             meta_raw = Some(rest.to_string());
         } else if let Some(rest) = line.strip_prefix("player=") {
@@ -382,6 +485,12 @@ pub(crate) fn load_session_from(
             fluids_raw = Some(rest.to_string());
         } else if let Some(rest) = line.strip_prefix("enemies=") {
             enemies_raw = Some(rest.to_string());
+        }
+    }
+
+    if let Some(expected) = expected_scope {
+        if scope_raw.as_deref() != Some(expected) {
+            return Err("开发快照身份不匹配：快照属于另一角色或世界".into());
         }
     }
 
@@ -601,6 +710,20 @@ pub fn load_session(
 ) -> Result<(), String> {
     let path = quick_save_path();
     load_session_from(&path, world, player, enemies, extra)
+}
+
+/// 只恢复当前角色/世界绑定的开发快照；身份不匹配或旧无 scope 快照一律拒绝。
+pub fn load_session_bound(
+    character_path: &Path,
+    world_path: &Path,
+    world: &mut World,
+    player: &mut Player,
+    enemies: &mut Vec<Enemy>,
+    extra: &mut SessionExtra,
+) -> Result<(), String> {
+    let scope = snapshot_scope(character_path, world_path);
+    let path = bound_snapshot_path(character_path, world_path);
+    load_session_from_scoped(&path, Some(&scope), world, player, enemies, extra)
 }
 
 #[cfg(test)]
@@ -856,5 +979,41 @@ mod tests {
         assert_eq!(path.file_name().and_then(|n| n.to_str()), Some("tr_dev_session.sav"));
         let cwd = std::env::current_dir().unwrap();
         assert_ne!(path.parent(), Some(cwd.as_path()));
+    }
+
+    #[test]
+    fn bound_snapshot_rejects_copied_cross_world_file() {
+        tr_content::register_play_content();
+        let dir = test_dir("scope");
+        let world = World::generate(7);
+        let player = Player::new(3.0, 4.0);
+        let c1 = PathBuf::from("Players/Alice.plr");
+        let w1 = PathBuf::from("Worlds/Alpha.wld");
+        let c2 = PathBuf::from("Players/Bob.plr");
+        let w2 = PathBuf::from("Worlds/Beta.wld");
+        assert_ne!(bound_snapshot_path(&c1, &w1), bound_snapshot_path(&c2, &w2));
+        let scope1 = snapshot_scope(&c1, &w1);
+        let scope2 = snapshot_scope(&c2, &w2);
+        assert_ne!(scope1, scope2);
+        let path1 = dir.join("one.sav");
+        let path2 = dir.join("two.sav");
+        save_session_to_scoped(&path1, Some(&scope1), &world, &player, &[], SessionExtra::default()).unwrap();
+        fs::copy(&path1, &path2).unwrap();
+        let mut target_world = World::generate(7);
+        let mut target_player = Player::new(0.0, 0.0);
+        let mut enemies = Vec::new();
+        let mut extra = SessionExtra::default();
+        let err = load_session_from_scoped(
+            &path2,
+            Some(&scope2),
+            &mut target_world,
+            &mut target_player,
+            &mut enemies,
+            &mut extra,
+        )
+        .expect_err("不同角色/世界的快照必须拒绝");
+        assert!(err.contains("身份不匹配"), "{err}");
+        assert_eq!(target_player.x, 0.0);
+        cleanup_dir(&dir);
     }
 }

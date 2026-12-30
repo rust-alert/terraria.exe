@@ -64,16 +64,42 @@ pub const AMMO_SLOTS: usize = 4;
 pub const MAIN_INV_SLOTS: usize = HOTBAR_LEN + BAG_POCKET_SLOTS;
 pub const TOTAL_INV_SLOTS: usize = MAIN_INV_SLOTS + COIN_SLOTS + AMMO_SLOTS;
 
-/// 单格物品堆。原版没有耐久度，这里只保留物品身份和数量。
+/// 单格物品堆。原版没有耐久度；词缀与收藏标记属于物品身份，换位和保存不得丢失。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemStack {
     pub id: ItemId,
     pub count: u32,
+    /// 原版物品词缀编号；本阶段玩法不必消费，但必须随物品保存。
+    pub prefix: u8,
+    /// 原版收藏标记，跟随物品而不是跟随槽位。
+    pub favorite: bool,
 }
 
 impl ItemStack {
     pub fn new(id: ItemId, count: u32) -> Self {
-        Self { id, count }
+        Self {
+            id,
+            count,
+            prefix: 0,
+            favorite: false,
+        }
+    }
+
+    pub fn with_metadata(id: ItemId, count: u32, prefix: u8, favorite: bool) -> Self {
+        Self {
+            id,
+            count,
+            prefix,
+            favorite,
+        }
+    }
+
+    /// 拆分物品堆时复制词缀与收藏标记，只改变数量。
+    pub fn split(&self, count: u32) -> Self {
+        Self {
+            count,
+            ..self.clone()
+        }
     }
 }
 
@@ -259,6 +285,48 @@ impl Inventory {
         false
     }
 
+    /// 按完整物品身份放入，保留词缀与收藏标记；返回未放下的剩余堆。
+    pub fn add_stack(&mut self, stack: ItemStack) -> Option<ItemStack> {
+        if stack.count == 0 {
+            return None;
+        }
+        if crate::coin::coin_value(stack.id).is_some() {
+            let left = self.add_coins(stack.id, stack.count);
+            return (left > 0).then(|| {
+                let mut rest = stack;
+                rest.count = left;
+                rest
+            });
+        }
+        let mut rest = stack;
+        for slot in self.all_slots_mut() {
+            if let Some(have) = slot.as_mut() {
+                if can_stack_with(have, &rest) {
+                    have.count = have.count.saturating_add(rest.count);
+                    return None;
+                }
+            }
+        }
+        let preferred_hotbar = rest.id.is_tool() || rest.id.weapon().is_some();
+        let place = |slots: &mut [Option<ItemStack>], rest: &mut ItemStack| {
+            for slot in slots.iter_mut() {
+                if slot.is_none() {
+                    *slot = Some(rest.clone());
+                    rest.count = 0;
+                    return;
+                }
+            }
+        };
+        if preferred_hotbar {
+            place(&mut self.hotbar, &mut rest);
+            place(&mut self.bag, &mut rest);
+        } else {
+            place(&mut self.bag, &mut rest);
+            place(&mut self.hotbar, &mut rest);
+        }
+        (rest.count > 0).then_some(rest)
+    }
+
     /// 尝试加入物品；返回未能装下的数量。
     pub fn add(&mut self, id: ItemId, mut n: u32) -> u32 {
         if n == 0 {
@@ -413,7 +481,7 @@ impl Inventory {
                 break;
             }
             if let Some(s) = slot {
-                if s.id == id {
+                if s.id == id && s.prefix == 0 && !s.favorite {
                     s.count = s.count.saturating_add(n);
                     n = 0;
                 }
@@ -786,6 +854,15 @@ impl Inventory {
     }
 }
 
+fn can_stack_with(a: &ItemStack, b: &ItemStack) -> bool {
+    a.id == b.id
+        && a.prefix == b.prefix
+        && a.favorite == b.favorite
+        && !a.id.is_tool()
+        && a.id.weapon().is_none()
+        && !a.id.is_accessory()
+}
+
 fn coin_stacks_needed(total: u64, max_stack: u32) -> usize {
     let mut rem = total;
     let mut slots = 0usize;
@@ -823,7 +900,7 @@ fn parse_stack(part: &str) -> Option<ItemStack> {
     if count == 0 {
         return None;
     }
-    Some(ItemStack { id, count })
+    Some(ItemStack::new(id, count))
 }
 
 #[cfg(test)]
@@ -878,6 +955,25 @@ mod tests {
         assert_eq!(inv.get(ItemId::SILVER_COIN), 1);
         assert_eq!(inv.get(ItemId::COPPER_COIN), 0);
         assert_eq!(crate::shop::coins_total(&inv), 100);
+    }
+
+    #[test]
+    fn item_metadata_survives_split_and_add_stack() {
+        let stack = ItemStack::with_metadata(ItemId::COPPER_SWORD, 1, 7, true);
+        assert_eq!(stack.prefix, 7);
+        assert!(stack.favorite);
+
+        let mut inv = Inventory::default();
+        let left = inv.add_stack(stack.clone());
+        assert!(left.is_none());
+        let stored = inv.hotbar[0].as_ref().unwrap();
+        assert_eq!(stored.prefix, 7);
+        assert!(stored.favorite);
+
+        let split = stack.split(1);
+        assert_eq!(split.count, 1);
+        assert_eq!(split.prefix, 7);
+        assert!(split.favorite);
     }
 
     #[test]

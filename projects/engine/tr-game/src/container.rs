@@ -6,7 +6,7 @@ use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
 use tr_types::ItemId;
 
 use crate::player::{HOTBAR_LEN, Inventory, ItemStack};
-use tr_world::World;
+use tr_world::{CHEST_SLOTS, ChestContents, ChestItem, World};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SlotRef {
@@ -16,7 +16,7 @@ pub enum SlotRef {
     Coins(usize),
     /// 原版弹药槽 `inventory[54..58]`。
     Ammo(usize),
-    /// 木箱列表行（按当前排序后的条目下标）。
+    /// 木箱列表槽位（原版 40 槽，空槽同样保留位置）。
     Chest(usize),
     /// 原版 `Player.trashItem` 运行期丢弃槽。
     Trash,
@@ -44,39 +44,52 @@ pub fn click_left(
                 inv.trash = cursor.take();
             }
         }
-        SlotRef::Chest(row) => {
+        SlotRef::Chest(slot) => {
             let Some((cx, cy)) = chest else {
                 return;
             };
-            let Some(map) = world.chest_at(cx, cy) else {
+            let Some(contents) = world.chest_at(cx, cy) else {
                 return;
             };
-            let entries = chest_entries(map);
-            if row >= entries.len() {
-                if let Some(stack) = cursor.take() {
- *map.entry(stack.id).or_insert(0) += stack.count;
+            let cell = &mut contents.slots[slot.min(CHEST_SLOTS - 1)];
+            let Some(cell_item) = cell.as_ref() else {
+                if let Some(held) = cursor.take() {
+                    *cell = Some(ChestItem::new(held.id, held.count, held.prefix));
                 }
                 return;
-            }
-            let (id, n) = entries[row];
+            };
+            let Some(cell_id) = cell_item.id else {
+                return;
+            };
+            let cell_count = cell_item.count;
+            let cell_prefix = cell_item.prefix;
             match cursor.take() {
                 None => {
-                    if let Some(have) = map.get_mut(&id) {
-                        let take = *have;
- *have = 0;
-                        if *have == 0 {
-                            map.remove(&id);
-                        }
- *cursor = Some(ItemStack::new(id, take));
+                    *cell = None;
+                    *cursor = Some(ItemStack::with_metadata(
+                        cell_id,
+                        cell_count,
+                        cell_prefix,
+                        false,
+                    ));
+                }
+                Some(held)
+                    if held.id == cell_id
+                        && held.prefix == cell_prefix
+                        && stackable_item(held.id) =>
+                {
+                    if let Some(it) = cell.as_mut() {
+                        it.count = it.count.saturating_add(held.count);
                     }
                 }
-                Some(held) if held.id == id => {
- *map.entry(id).or_insert(0) += held.count;
-                }
                 Some(held) => {
-                    map.remove(&id);
- *map.entry(held.id).or_insert(0) += held.count;
- *cursor = Some(ItemStack::new(id, n));
+                    *cell = Some(ChestItem::new(held.id, held.count, held.prefix));
+                    *cursor = Some(ItemStack::with_metadata(
+                        cell_id,
+                        cell_count,
+                        cell_prefix,
+                        false,
+                    ));
                 }
             }
         }
@@ -98,34 +111,49 @@ pub fn click_right(
         }
         // 原版垃圾槽没有右键拆分/放入语义（右键不触发丢弃）。
         SlotRef::Trash => {}
-        SlotRef::Chest(row) => {
+        SlotRef::Chest(slot) => {
             let Some((cx, cy)) = chest else {
                 return;
             };
-            let Some(map) = world.chest_at(cx, cy) else {
+            let Some(contents) = world.chest_at(cx, cy) else {
                 return;
             };
+            let cell = &mut contents.slots[slot.min(CHEST_SLOTS - 1)];
             if let Some(held) = cursor.as_mut() {
- *map.entry(held.id).or_insert(0) += 1;
+                match cell.as_mut() {
+                    None => {
+                        *cell = Some(ChestItem::new(held.id, 1, held.prefix));
+                    }
+                    Some(it)
+                        if it.id == Some(held.id)
+                            && it.prefix == held.prefix
+                            && stackable_item(held.id) =>
+                    {
+                        it.count = it.count.saturating_add(1);
+                    }
+                    Some(_) => return,
+                }
                 held.count -= 1;
                 if held.count == 0 {
- *cursor = None;
+                    *cursor = None;
                 }
                 return;
             }
-            let entries = chest_entries(map);
-            if row >= entries.len() {
+            let Some(it) = cell.as_ref() else {
                 return;
-            }
-            let (id, n) = entries[row];
-            let half = (n + 1) / 2;
-            if let Some(have) = map.get_mut(&id) {
- *have = have.saturating_sub(half);
-                if *have == 0 {
-                    map.remove(&id);
+            };
+            let Some(id) = it.id else {
+                return;
+            };
+            let half = (it.count + 1) / 2;
+            let prefix = it.prefix;
+            if let Some(it) = cell.as_mut() {
+                it.count = it.count.saturating_sub(half);
+                if it.count == 0 {
+                    *cell = None;
                 }
             }
- *cursor = Some(ItemStack::new(id, half));
+            *cursor = Some(ItemStack::with_metadata(id, half, prefix, false));
         }
     }
 }
@@ -144,17 +172,16 @@ pub fn click_shift(
                 return;
             };
             if let Some((cx, cy)) = chest {
-                if let Some(map) = world.chest_at(cx, cy) {
-                    *map.entry(stack.id).or_insert(0) += stack.count;
+                if let Some(contents) = world.chest_at(cx, cy) {
+                    if let Some(left) = chest_add_stack(contents, stack) {
+                        inv.hotbar[hi] = Some(left);
+                    }
                 } else {
                     inv.hotbar[hi] = Some(stack);
                 }
             } else {
-                let id = stack.id;
-                let left = inv.add(id, stack.count);
-                if left > 0 {
-                    inv.hotbar[hi] = Some(ItemStack::new(id, left));
-                }
+                let left = inv.add_stack(stack);
+                inv.hotbar[hi] = left;
             }
         }
         SlotRef::Bag(i) => {
@@ -165,8 +192,10 @@ pub fn click_shift(
                 return;
             };
             if let Some((cx, cy)) = chest {
-                if let Some(map) = world.chest_at(cx, cy) {
-                    *map.entry(stack.id).or_insert(0) += stack.count;
+                if let Some(contents) = world.chest_at(cx, cy) {
+                    if let Some(left) = chest_add_stack(contents, stack) {
+                        inv.bag[i] = Some(left);
+                    }
                 } else {
                     inv.bag[i] = Some(stack);
                 }
@@ -186,8 +215,15 @@ pub fn click_shift(
                 return;
             };
             if let Some((cx, cy)) = chest {
-                if let Some(map) = world.chest_at(cx, cy) {
-                    *map.entry(stack.id).or_insert(0) += stack.count;
+                if let Some(contents) = world.chest_at(cx, cy) {
+                    let left = chest_add_stack(contents, stack.clone());
+                    if left.is_some() {
+                        match slot {
+                            SlotRef::Coins(j) => inv.coins[j] = Some(stack),
+                            SlotRef::Ammo(j) => inv.ammo[j] = Some(stack),
+                            _ => {}
+                        }
+                    }
                 } else {
                     match slot {
                         SlotRef::Coins(j) => inv.coins[j] = Some(stack),
@@ -196,11 +232,11 @@ pub fn click_shift(
                     }
                 }
             } else {
-                let left = inv.add(stack.id, stack.count);
-                if left > 0 {
+                let left = inv.add_stack(stack.clone());
+                if let Some(left) = left {
                     match slot {
-                        SlotRef::Coins(j) => inv.coins[j] = Some(ItemStack::new(stack.id, left)),
-                        SlotRef::Ammo(j) => inv.ammo[j] = Some(ItemStack::new(stack.id, left)),
+                        SlotRef::Coins(j) => inv.coins[j] = Some(left),
+                        SlotRef::Ammo(j) => inv.ammo[j] = Some(left),
                         _ => {}
                     }
                 }
@@ -208,24 +244,27 @@ pub fn click_shift(
             let _ = i;
         }
         SlotRef::Trash => {}
-        SlotRef::Chest(row) => {
+        SlotRef::Chest(chest_slot) => {
             let Some((cx, cy)) = chest else {
                 return;
             };
-            let Some(map) = world.chest_at(cx, cy) else {
+            let Some(contents) = world.chest_at(cx, cy) else {
                 return;
             };
-            let entries = chest_entries(map);
-            if row >= entries.len() {
+            let idx = chest_slot.min(CHEST_SLOTS - 1);
+            let Some(item) = contents.slots.get(idx).and_then(|s| s.clone()) else {
                 return;
-            }
-            let (id, n) = entries[row];
-            map.remove(&id);
-            let left = inv.add(id, n);
-            if left > 0 {
-                if let Some(map) = world.chest_at(cx, cy) {
-                    *map.entry(id).or_insert(0) += left;
-                }
+            };
+            let Some(id) = item.id else {
+                return;
+            };
+            let stack = ItemStack::with_metadata(id, item.count, item.prefix, false);
+            let left = inv.add_stack(stack);
+            let remaining = left.map(|s| s.count).unwrap_or(0);
+            if remaining == 0 {
+                contents.slots[idx] = None;
+            } else if let Some(it) = contents.slots[idx].as_mut() {
+                it.count = remaining;
             }
         }
     }
@@ -233,25 +272,29 @@ pub fn click_shift(
 
 /// 关闭面板时把光标物品塞回背包；仍装不下则返回残留供世界掉落。
 pub fn absorb_cursor(inv: &mut Inventory, cursor: &mut Option<ItemStack>) -> Option<ItemStack> {
-    let Some(stack) = cursor.take() else {
-        return None;
-    };
-    let left = inv.add(stack.id, stack.count);
-    if left > 0 {
-        Some(ItemStack::new(stack.id, left))
-    } else {
-        None
-    }
+    let stack = cursor.take()?;
+    inv.add_stack(stack)
 }
 
-pub fn chest_entries(map: &std::collections::HashMap<ItemId, u32>) -> Vec<(ItemId, u32)> {
-    let mut v: Vec<_> = map
-        .iter()
-        .filter(|(_, n)| **n > 0)
-        .map(|(a, b)| (*a, *b))
-        .collect();
-    v.sort_by_key(|(id, _)| id.0);
-    v
+fn stackable_item(id: ItemId) -> bool {
+    !id.is_tool() && id.weapon().is_none() && !id.is_accessory()
+}
+
+fn chest_add_stack(contents: &mut ChestContents, stack: ItemStack) -> Option<ItemStack> {
+    let mut rest = stack;
+    for slot in contents.slots.iter_mut().flatten() {
+        if slot.id == Some(rest.id) && slot.prefix == rest.prefix && stackable_item(rest.id) {
+            slot.count = slot.count.saturating_add(rest.count);
+            return None;
+        }
+    }
+    for slot in contents.slots.iter_mut() {
+        if slot.is_none() {
+            *slot = Some(ChestItem::new(rest.id, rest.count, rest.prefix));
+            return None;
+        }
+    }
+    (rest.count > 0).then_some(rest)
 }
 
 fn slot_mut(inv: &mut Inventory, slot: SlotRef, i: usize) -> &mut Option<ItemStack> {
@@ -304,10 +347,10 @@ fn right_on_cell(cursor: &mut Option<ItemStack>, cell: &mut Option<ItemStack>) {
             }
             let half = (s.count + 1) / 2;
             s.count -= half;
- *cursor = Some(ItemStack::new(s.id, half));
+            *cursor = Some(s.split(half));
         }
         (Some(c), None) => {
- *cell = Some(ItemStack::new(c.id, 1));
+ *cell = Some(c.split(1));
             c.count -= 1;
             if c.count == 0 {
  *cursor = None;
@@ -325,12 +368,37 @@ fn right_on_cell(cursor: &mut Option<ItemStack>, cell: &mut Option<ItemStack>) {
 }
 
 fn can_merge(a: &ItemStack, b: &ItemStack) -> bool {
-    a.id == b.id && !a.id.is_tool() && a.id.weapon().is_none() && !a.id.is_accessory()
+    a.id == b.id
+        && a.prefix == b.prefix
+        && a.favorite == b.favorite
+        && stackable_item(a.id)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chest_slots_keep_position_and_prefix() {
+        let mut inv = Inventory::default();
+        let mut world = World::generate(7);
+        world.set(10, 10, tr_types::BlockId::CHEST);
+        let chest = world.chest_at(10, 10).unwrap();
+        chest.slots[7] = Some(ChestItem::new(ItemId::COPPER_PICK, 1, 5));
+        chest.slots[20] = Some(ChestItem::new(ItemId::GEL, 3, 0));
+        let mut cursor = None;
+
+        click_left(&mut inv, &mut world, Some((10, 10)), SlotRef::Chest(20), &mut cursor);
+        let held = cursor.as_ref().unwrap();
+        assert_eq!(held.count, 3);
+        assert_eq!(held.prefix, 0);
+        assert!(world.chest_at(10, 10).unwrap().slots[20].is_none());
+
+        click_right(&mut inv, &mut world, Some((10, 10)), SlotRef::Chest(20), &mut cursor);
+        assert_eq!(cursor.as_ref().unwrap().count, 2);
+        assert_eq!(world.chest_at(10, 10).unwrap().slots[20].as_ref().unwrap().count, 1);
+        assert_eq!(world.chest_at(10, 10).unwrap().slots[7].as_ref().unwrap().prefix, 5);
+    }
 
     #[test]
     fn trash_slot_keeps_last_item_and_pickup_restores_it() {

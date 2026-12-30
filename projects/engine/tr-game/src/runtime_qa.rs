@@ -3,7 +3,10 @@ use super::*;
 use crate::resources::{AudioKit, Screen};
 use spark_input::{Input, Key, ButtonState};
 use spark_renderer::{WindowPump2d, DrawList, UiRenderBatch, FrameCtx};
+use spark_engine::{FrameLoopConfig, RuntimeHost2d};
 use spark_types::Color;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
 fn fixture()->TerrariaState {
     let w=tr_world::World::generate(7);
     let x=tr_world::SPAWN_TX;
@@ -46,4 +49,68 @@ fn schedule_compare(){
     }
     assert!(outcomes.windows(2).all(|a|a[0].0==a[1].0 && a[0].1==a[1].1 && a[0].2==a[1].2 && a[0].3==a[1].3 && a[0].4==a[1].4));
     assert!(outcomes.windows(2).all(|a|a[0].5==a[1].5),"render cadence changed exploration");
+}
+
+fn fixed_step_digest(s: &TerrariaState) -> String {
+    let p = s.play.player.as_ref().unwrap();
+    let w = s.play.world.as_ref().unwrap();
+    let mut h = DefaultHasher::new();
+    p.x.to_bits().hash(&mut h);
+    p.y.to_bits().hash(&mut h);
+    p.vx.to_bits().hash(&mut h);
+    p.vy.to_bits().hash(&mut h);
+    p.hp.to_bits().hash(&mut h);
+    p.mp.to_bits().hash(&mut h);
+    s.play.day_t.to_bits().hash(&mut h);
+    s.play.enemies.len().hash(&mut h);
+    w.encode_blocks().hash(&mut h);
+    for i in 0..crate::player::TOTAL_INV_SLOTS {
+        match p.inv.slot_ref(i).and_then(|v| v.as_ref()) {
+            Some(st) => format!("{}:{}:{}:{}", st.id.0, st.count, st.prefix, st.favorite).hash(&mut h),
+            None => 0u8.hash(&mut h),
+        }
+    }
+    format!("x={:.6} y={:.6} hp={:.4} mp={:.4} day={:.6} enemies={} hash={:016x}",
+        p.x, p.y, p.hp, p.mp, s.play.day_t, s.play.enemies.len(), h.finish())
+}
+
+#[test]
+fn six_hundred_fixed_steps_match_at_30_60_144_visual_hz() {
+    let mut results = Vec::new();
+    for rate in [30u32, 60, 144] {
+        let mut r = SparkRuntime::new();
+        r.insert_resource(fixture());
+        register_terraria_scenes(&mut r);
+        r.register_native(&TerrariaNativePlugin);
+        r.load_scene(scenes::id::PLAYING);
+        let mut host = RuntimeHost2d::new(r, FrameLoopConfig::fixed(1.0 / 60.0, 5));
+        let mut input = Input::default();
+        let mut captured = None;
+        let dt = 1.0 / rate as f32;
+        for frame_idx in 0..(rate as usize * 15) {
+            input.begin_frame();
+            host.simulate(&FrameCtx {
+                input: &input,
+                dt,
+                screen_w: 1280.0,
+                screen_h: 720.0,
+                dpi_scale: 1.0,
+                timing: Default::default(),
+            });
+            let steps = (host.frame_loop().clock().elapsed_seconds * 60.0).round() as u32;
+            if frame_idx == 0 {
+                assert!(steps <= 5, "单帧不得超过最大追帧预算");
+            }
+            if steps >= 600 {
+                let state = host.runtime.world().resources.get::<TerrariaState>().unwrap();
+                captured = Some(fixed_step_digest(state));
+                break;
+            }
+        }
+        let digest = captured.unwrap_or_else(|| panic!("{rate} Hz 未推进到第 600 步"));
+        println!("FIXED_STEPS rate={rate} {digest}");
+        results.push(digest);
+    }
+    assert_eq!(results[0], results[1], "30/60 Hz 600 步结果不一致");
+    assert_eq!(results[1], results[2], "60/144 Hz 600 步结果不一致");
 }

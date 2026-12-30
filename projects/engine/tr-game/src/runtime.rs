@@ -351,13 +351,11 @@ fn playing_bag_owned(state: &TerrariaState, _sw: f32, _sh: f32) -> Option<BagOwn
     let atlas = &state.render.icon_atlas;
     let bag_n = player.inv.bag.len();
     let chest_open = state.play.chest_open.is_some();
-    let chest_map = state
+    let chest_contents = state
         .play
         .chest_open
         .and_then(|(cx, cy)| world.chests.get(&(cx, cy)));
-    let chest_filled = chest_map
-        .map(|m| m.values().filter(|n| **n > 0).count())
-        .unwrap_or(0);
+    let chest_filled = chest_contents.map(|c| c.non_empty()).unwrap_or(0);
     let stations = player.craft_stations_now(world);
     let vis = crate::craft::visible_indices_near(&stations);
     let craft_focus = state.play.craft_focus.min(vis.len().saturating_sub(1));
@@ -387,11 +385,22 @@ fn playing_bag_owned(state: &TerrariaState, _sw: f32, _sh: f32) -> Option<BagOwn
         .iter()
         .map(|slot| slot.as_ref().map(|s| crate::ui::ItemIconSnap::from_stack(atlas, s)))
         .collect();
-    let chest_items: Vec<_> = chest_map
-        .map(|m| {
-            m.iter()
-                .filter(|(_, n)| **n > 0)
-                .map(|(id, n)| Some(crate::ui::ItemIconSnap::from_entry(atlas, *id, *n)))
+    let chest_items: Vec<_> = chest_contents
+        .map(|contents| {
+            contents
+                .slots
+                .iter()
+                .map(|slot| {
+                    let item = slot.as_ref()?;
+                    if item.count == 0 {
+                        return None;
+                    }
+                    let id = item.id?;
+                    Some(crate::ui::ItemIconSnap::from_stack(
+                        atlas,
+                        &crate::player::ItemStack::with_metadata(id, item.count, item.prefix, false),
+                    ))
+                })
                 .collect()
         })
         .unwrap_or_default();

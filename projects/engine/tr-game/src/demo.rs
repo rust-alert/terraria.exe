@@ -339,7 +339,18 @@ impl TerrariaState {
                 ) {
                     if player.inv.try_take(ItemId::GEL, 1) {
                         if let Some(chest) = world.chest_at(cx, cy) {
- *chest.entry(ItemId::GEL).or_insert(0) += 1;
+                            if let Some(slot) = chest
+                                .slots
+                                .iter_mut()
+                                .flatten()
+                                .find(|it| it.id == Some(ItemId::GEL))
+                            {
+                                slot.count = slot.count.saturating_add(1);
+                            } else if let Some(slot) =
+                                chest.slots.iter_mut().find(|slot| slot.is_none())
+                            {
+                                *slot = Some(tr_world::ChestItem::new(ItemId::GEL, 1, 0));
+                            }
                             tracing::info!(cx, cy, "demo chest deposit");
                         }
                     }

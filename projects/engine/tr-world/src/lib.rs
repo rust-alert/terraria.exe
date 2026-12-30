@@ -34,7 +34,7 @@ pub use housing::{HouseFail, HouseReport, HouseSlot, query_near, scan_from, try_
 pub use lightmap::{LightMap, LightSample};
 pub use plr::{
     OptionalFavorite, PlrColors, PlrError, PlrItemSlot, PlrLoadout, PlrSummary, create_plr_file,
-    decrypt_plr, encrypt_plr, load_plr_loadout, load_plr_summary, new_plr_plain, read_plr_loadout,
+    decrypt_plr, encode_plr_loadout, encrypt_plr, load_plr_loadout, load_plr_summary, new_plr_plain, read_plr_loadout,
     read_plr_summary, save_plr_favorite, save_plr_loadout, write_plr_loadout_plain,
 };
 pub use tile_frame::{
@@ -47,12 +47,12 @@ pub use wld::{
     WORLD_VERSION_1_4_5, WORLD_VERSION_1_4_5_8, WldCell, WldChest, WldChestItem, WldError,
     WldFileHeader, WldProperties, WldSeedFlags, WldSign, WldSummary, WldTownNpc, day_t_from_wld,
     load_wld_summary, read_chests, read_file_header, read_signs, read_tiles, read_town_npcs,
-    read_world_properties,
+    read_world_properties, world_properties_time_offsets,
 };
 pub use wld_load::{LoadedWld, load_world_from_wld};
-pub use wld_write::{create_world_file, save_world_favorite, save_world_to_wld};
+pub use wld_write::{create_world_file, encode_world_to_wld, save_world_favorite, save_world_to_wld};
 pub use world::{
-    SPAWN_TX, TILE, WORLD_H, WORLD_W, World, screen_len, screen_of, view_extent, world_of_screen,
-    wrap_delta_x,
+    CHEST_SLOTS, ChestContents, ChestItem, SPAWN_TX, TILE, WORLD_H, WORLD_W, World, screen_len,
+    screen_of, view_extent, world_of_screen, wrap_delta_x,
 };
 pub use worldgen::generate_into;

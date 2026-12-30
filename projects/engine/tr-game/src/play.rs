@@ -9,7 +9,7 @@ use spark_renderer::FrameCtx;
 
 use crate::enemy::{tick_natural_spawns, update_enemies};
 use crate::player::Player;
-use crate::save::{SessionExtra, load_session, save_session};
+use crate::save::{SessionExtra, load_session_bound, save_session_bound};
 use crate::sfx;
 use crate::text::{self, GameLang, fmt};
 use tr_world::{TILE, World, view_extent, world_of_screen, wrap_delta_x};
@@ -118,27 +118,47 @@ impl TerrariaState {
 
         // 开发会话快照：仅 F3 调试叠层开启时可用。
         if self.ui.debug_hud && frame.input.key_pressed(Key::F5) {
-            if let (Some(world), Some(player)) = (self.play.world.as_ref(), self.play.player.as_ref()) {
+            let paths = (
+                self.play.character_path.clone(),
+                self.play.world_path.clone(),
+            );
+            if let (Some(cp), Some(wp), Some(world), Some(player)) = (
+                paths.0,
+                paths.1,
+                self.play.world.as_ref(),
+                self.play.player.as_ref(),
+            ) {
                 let extra = SessionExtra {
                     day_t: self.play.day_t,
                     survived_night: self.play.survived_night,
                 };
-                match save_session(world, player, &self.play.enemies, extra) {
+                match save_session_bound(&cp, &wp, world, player, &self.play.enemies, extra) {
                     Ok(p) => self.set_toast(fmt(lang, "snapshot_saved", &[&p.display().to_string()])),
                     Err(e) => {
                         tracing::error!(error = %e, "开发会话快照写入失败");
                         self.set_toast(text::text(lang, "snapshot_failed"));
                     }
                 }
+            } else {
+                self.set_toast(text::text(lang, "snapshot_failed"));
             }
         }
         if self.ui.debug_hud && frame.input.key_pressed(Key::F9) {
-            if let (Some(world), Some(player)) = (self.play.world.as_mut(), self.play.player.as_mut()) {
+            let paths = (
+                self.play.character_path.clone(),
+                self.play.world_path.clone(),
+            );
+            if let (Some(cp), Some(wp), Some(world), Some(player)) = (
+                paths.0,
+                paths.1,
+                self.play.world.as_mut(),
+                self.play.player.as_mut(),
+            ) {
                 let mut extra = SessionExtra {
                     day_t: self.play.day_t,
                     survived_night: self.play.survived_night,
                 };
-                match load_session(world, player, &mut self.play.enemies, &mut extra) {
+                match load_session_bound(&cp, &wp, world, player, &mut self.play.enemies, &mut extra) {
                     Ok(()) => {
                         self.play.day_t = extra.day_t;
                         self.play.survived_night = extra.survived_night;
@@ -149,6 +169,8 @@ impl TerrariaState {
                         self.set_toast(text::text(lang, "snapshot_load_failed"));
                     }
                 }
+            } else {
+                self.set_toast(text::text(lang, "snapshot_load_failed"));
             }
         }
 
@@ -192,7 +214,9 @@ impl TerrariaState {
                     impact,
                 );
             }
+            let prev_phase = (self.play.day_t / 180.0).rem_euclid(1.0);
             self.play.day_t = (self.play.day_t + frame.dt * 0.125) % 180.0;
+            let phase = (self.play.day_t / 180.0).rem_euclid(1.0);
             // 原版 `TileDrawing.Update`：`_treeWindCounter += 1/240 + 1/240 * t * 2`，
             // 其中 `t = GetLerpValue(0.08, 1.2, |WindForVisuals|)`。
             let wind = self.render.sky_atlas.wind_current();
@@ -209,11 +233,12 @@ impl TerrariaState {
                 frame.dt,
             );
             let night = night_factor(self.play.day_t);
-            if night > 0.55 && !self.play.night_warned {
+            // 用权威时间相位识别“刚入夜”；不能由亮度反推，否则日出与日落同亮度会误报夜幕。
+            if prev_phase < 0.75 && (0.75..1.0).contains(&phase) && !self.play.night_warned {
                 self.play.night_warned = true;
                 toast = Some(text::text(lang, "night_hint").into());
             }
-            if night < 0.2 {
+            if (0.25..0.75).contains(&phase) {
                 self.play.night_warned = false;
             }
             world.tick_drops(frame.dt);

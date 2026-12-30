@@ -103,17 +103,22 @@ pub struct PlrItemSlot {
     pub stack: i32,
     /// 词缀编号（本阶段只保留，玩法可不消费）。
     pub prefix: u8,
+    /// 原版 1.4.4+ 收藏标记；必须随物品槽往返保存。
+    pub favorite: bool,
 }
 
-/// 选角进游戏用的负载：摘要 + 主背包（通常 50~60 槽）。
+/// 选角进游戏用的负载：摘要 + 主背包 58 槽 + 装备 20 槽 + 染料 10 槽。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlrLoadout {
     pub summary: PlrSummary,
     pub inventory: Vec<PlrItemSlot>,
+    /// `Player.armor[0..20]`：0..2 头胸腿，3..8 配饰，10..12 时装盔甲，13..18 社交配饰。
+    pub armor_slots: Vec<PlrItemSlot>,
+    /// `Player.dye[0..10]`，保留原记录与槽位。
+    pub dye_slots: Vec<PlrItemSlot>,
     pub hair_style: i32,
     pub skin_variant: u8,
     pub colors: PlrColors,
-    pub armor_net_ids: Vec<i32>,
 }
 
 /// 角色文件内 7 组 `RGB`（各 3 字节）。
@@ -314,21 +319,29 @@ pub fn read_plr_loadout(plain: &[u8]) -> Result<PlrLoadout, PlrError> {
         pants: read_rgb(&mut r)?,
         shoe: read_rgb(&mut r)?,
     };
-    let mut armor_net_ids = Vec::with_capacity(20);
+    let mut armor_slots = Vec::with_capacity(20);
     for _ in 0..20 {
         let net_id = r.i32()?;
-        r.u8()?; // prefix
-        if version >= 322 {
-            r.u8()?; // favorited
-        }
-        armor_net_ids.push(net_id);
+        let prefix = r.u8()?;
+        let favorite = if version >= 322 { r.u8()? != 0 } else { false };
+        armor_slots.push(PlrItemSlot {
+            net_id,
+            stack: i32::from(net_id > 0),
+            prefix,
+            favorite,
+        });
     }
+    let mut dye_slots = Vec::with_capacity(10);
     for _ in 0..10 {
-        r.i32()?; // dye netID
-        r.u8()?; // dye prefix
-        if version >= 124 {
-            r.u8()?; // dye favorited
-        }
+        let net_id = r.i32()?;
+        let prefix = r.u8()?;
+        let favorite = if version >= 124 { r.u8()? != 0 } else { false };
+        dye_slots.push(PlrItemSlot {
+            net_id,
+            stack: i32::from(net_id > 0),
+            prefix,
+            favorite,
+        });
     }
     // 主背包固定 58 格，保留槽序（含空格）。
     let mut inventory = Vec::with_capacity(58);
@@ -336,13 +349,16 @@ pub fn read_plr_loadout(plain: &[u8]) -> Result<PlrLoadout, PlrError> {
         let net_id = r.i32()?;
         let stack = r.i32()?;
         let prefix = r.u8()?;
-        if version >= 322 {
-            r.u8()?; // favorited
-        }
+        let favorite = if version >= 322 {
+            r.u8()? != 0
+        } else {
+            false
+        };
         inventory.push(PlrItemSlot {
             net_id,
             stack: if net_id > 0 { stack.max(1) } else { 0 },
             prefix,
+            favorite,
         });
     }
     let summary = PlrSummary {
@@ -358,10 +374,11 @@ pub fn read_plr_loadout(plain: &[u8]) -> Result<PlrLoadout, PlrError> {
     Ok(PlrLoadout {
         summary,
         inventory,
+        armor_slots,
+        dye_slots,
         hair_style,
         skin_variant,
         colors,
-        armor_net_ids,
     })
 }
 
@@ -383,6 +400,8 @@ struct PlrOffsets {
     playtime: (usize, usize),
     stats: (usize, usize),
     colors: (usize, usize),
+    armor_start: usize,
+    dye_start: usize,
     inventory_start: usize,
     tail: usize,
 }
@@ -467,6 +486,7 @@ fn scan_plr_offsets(plain: &[u8]) -> Result<PlrOffsets, PlrError> {
     let colors_start = r.i;
     r.take(21)?;
     let colors = (colors_start, r.i);
+    let armor_start = r.i;
     for _ in 0..20 {
         r.i32()?;
         r.u8()?;
@@ -474,6 +494,7 @@ fn scan_plr_offsets(plain: &[u8]) -> Result<PlrOffsets, PlrError> {
             r.u8()?;
         }
     }
+    let dye_start = r.i;
     for _ in 0..10 {
         r.i32()?;
         r.u8()?;
@@ -496,6 +517,8 @@ fn scan_plr_offsets(plain: &[u8]) -> Result<PlrOffsets, PlrError> {
         playtime,
         stats,
         colors,
+        armor_start,
+        dye_start,
         inventory_start,
         tail: r.i,
     })
@@ -572,6 +595,42 @@ pub fn write_plr_loadout_plain(
         colors.extend_from_slice(&c);
     }
     edits.push((off.colors.0, off.colors.1, colors));
+    if !loadout.armor_slots.is_empty() {
+        let mut armor = Vec::with_capacity(20 * 6);
+        for i in 0..20 {
+            let slot = loadout.armor_slots.get(i).copied().unwrap_or(PlrItemSlot {
+                net_id: 0,
+                stack: 0,
+                prefix: 0,
+                favorite: false,
+            });
+            armor.extend_from_slice(&slot.net_id.to_le_bytes());
+            armor.push(slot.prefix);
+            if ver >= 322 {
+                armor.push(u8::from(slot.favorite));
+            }
+        }
+        let len = if ver >= 322 { 20 * 6 } else { 20 * 5 };
+        edits.push((off.armor_start, off.armor_start + len, armor));
+    }
+    if !loadout.dye_slots.is_empty() {
+        let mut dye = Vec::with_capacity(10 * 6);
+        for i in 0..10 {
+            let slot = loadout.dye_slots.get(i).copied().unwrap_or(PlrItemSlot {
+                net_id: 0,
+                stack: 0,
+                prefix: 0,
+                favorite: false,
+            });
+            dye.extend_from_slice(&slot.net_id.to_le_bytes());
+            dye.push(slot.prefix);
+            if ver >= 124 {
+                dye.push(u8::from(slot.favorite));
+            }
+        }
+        let len = if ver >= 124 { 10 * 6 } else { 10 * 5 };
+        edits.push((off.dye_start, off.dye_start + len, dye));
+    }
     let stride = if ver >= 322 { 10 } else { 9 };
     let mut inv = Vec::with_capacity(58 * stride);
     for i in 0..58 {
@@ -579,12 +638,10 @@ pub fn write_plr_loadout_plain(
             net_id: 0,
             stack: 0,
             prefix: 0,
+            favorite: false,
         });
         let fav = if ver >= 322 {
-            plain
-                .get(off.inventory_start + i * stride + 9)
-                .copied()
-                .unwrap_or(0)
+            u8::from(slot.favorite)
         } else {
             0
         };
@@ -656,19 +713,34 @@ fn atomic_write(path: &std::path::Path, bytes: &[u8]) -> Result<(), PlrError> {
         .and_then(|s| s.to_str())
         .unwrap_or("player.plr");
     let tmp = parent.join(format!(".{name}.{}.tmp", std::process::id()));
+    let old = parent.join(format!(".{name}.{}.old", std::process::id()));
     std::fs::write(&tmp, bytes).map_err(|e| PlrError::Io(e.to_string()))?;
     if path.exists() {
         let bak = path.with_extension("plr.bak");
-        let _ = std::fs::copy(path, bak);
+        std::fs::copy(path, &bak).map_err(|e| PlrError::Io(e.to_string()))?;
+        std::fs::rename(path, &old).map_err(|e| PlrError::Io(e.to_string()))?;
     }
     if let Err(e) = std::fs::rename(&tmp, path) {
-        let _ = std::fs::remove_file(path);
-        std::fs::rename(&tmp, path).map_err(|e2| {
-            let _ = std::fs::remove_file(&tmp);
-            PlrError::Io(format!("{e2} ({e})"))
-        })?;
+        let _ = std::fs::remove_file(&tmp);
+        if old.exists() {
+            let _ = std::fs::rename(&old, path);
+        }
+        return Err(PlrError::Io(e.to_string()));
     }
+    let _ = std::fs::remove_file(&old);
     Ok(())
+}
+
+/// 生成待提交 `.plr` 字节但不落盘，供多文件保存事务统一暂存与提交。
+pub fn encode_plr_loadout(
+    path: &std::path::Path,
+    loadout: &PlrLoadout,
+    favorite: OptionalFavorite,
+) -> Result<Vec<u8>, PlrError> {
+    let cipher = std::fs::read(path).map_err(|e| PlrError::Io(e.to_string()))?;
+    let plain = decrypt_plr(&cipher)?;
+    let updated = write_plr_loadout_plain(&plain, loadout, favorite)?;
+    encrypt_plr(&updated)
 }
 
 /// 读磁盘 `.plr`，改已支持字段后原子写回；未知尾段原样保留。
@@ -677,10 +749,7 @@ pub fn save_plr_loadout(
     loadout: &PlrLoadout,
     favorite: OptionalFavorite,
 ) -> Result<(), PlrError> {
-    let cipher = std::fs::read(path).map_err(|e| PlrError::Io(e.to_string()))?;
-    let plain = decrypt_plr(&cipher)?;
-    let updated = write_plr_loadout_plain(&plain, loadout, favorite)?;
-    let enc = encrypt_plr(&updated)?;
+    let enc = encode_plr_loadout(path, loadout, favorite)?;
     atomic_write(path, &enc)
 }
 
@@ -752,22 +821,26 @@ pub fn new_plr_plain(loadout: &PlrLoadout, favorite: bool) -> Result<Vec<u8>, Pl
     ] {
         b.extend_from_slice(&c);
     }
+    let empty_slot = PlrItemSlot { net_id: 0, stack: 0, prefix: 0, favorite: false };
     for i in 0..20 {
-        let net = loadout.armor_net_ids.get(i).copied().unwrap_or(0);
+        let s = loadout.armor_slots.get(i).copied().unwrap_or(empty_slot);
+        let net = if s.net_id > 0 { s.net_id } else { 0 };
         w_i32(net, &mut b);
-        w_u8(0, &mut b);
-        w_bool(false, &mut b);
+        w_u8(if net > 0 { s.prefix } else { 0 }, &mut b);
+        w_bool(net > 0 && s.favorite, &mut b);
     }
-    for _ in 0..10 {
-        w_i32(0, &mut b);
-        w_u8(0, &mut b);
-        w_bool(false, &mut b);
+    for i in 0..10 {
+        let s = loadout.dye_slots.get(i).copied().unwrap_or(empty_slot);
+        let net = if s.net_id > 0 { s.net_id } else { 0 };
+        w_i32(net, &mut b);
+        w_u8(if net > 0 { s.prefix } else { 0 }, &mut b);
+        w_bool(net > 0 && s.favorite, &mut b);
     }
     for i in 0..58 {
         let s = loadout.inventory.get(i).copied();
         match s {
             Some(s) if s.net_id > 0 => {
-                w_inv_slot(s.net_id, s.stack.max(1), s.prefix, false, &mut b)
+                w_inv_slot(s.net_id, s.stack.max(1), s.prefix, s.favorite, &mut b)
             }
             _ => w_inv_slot(0, 0, 0, false, &mut b),
         }
@@ -921,19 +994,20 @@ mod write_tests {
     use super::*;
 
     fn sample() -> PlrLoadout {
-        let mut inv = vec![PlrItemSlot { net_id: 0, stack: 0, prefix: 0 }; 58];
-        inv[0] = PlrItemSlot { net_id: 12, stack: 1, prefix: 0 };
-        inv[1] = PlrItemSlot { net_id: 14, stack: 25, prefix: 0 };
+        let mut inv = vec![PlrItemSlot { net_id: 0, stack: 0, prefix: 0, favorite: false }; 58];
+        inv[0] = PlrItemSlot { net_id: 12, stack: 1, prefix: 0, favorite: false };
+        inv[1] = PlrItemSlot { net_id: 14, stack: 25, prefix: 0, favorite: false };
         PlrLoadout {
             summary: PlrSummary {
                 name: "Tester".into(), difficulty: 1, playtime_ticks: 123456789,
                 life: 120, max_life: 200, mana: 40, max_mana: 60, favorite: false,
             },
             inventory: inv,
+            armor_slots: vec![PlrItemSlot { net_id: 0, stack: 0, prefix: 0, favorite: false }; 20],
+            dye_slots: vec![PlrItemSlot { net_id: 0, stack: 0, prefix: 0, favorite: false }; 10],
             hair_style: 7,
             skin_variant: 2,
             colors: PlrColors::default(),
-            armor_net_ids: vec![0; 20],
         }
     }
 
@@ -952,12 +1026,18 @@ mod write_tests {
         let mut modl = sample();
         modl.summary.name = "Renamed".into();
         modl.summary.life = 150;
-        modl.inventory[0] = PlrItemSlot { net_id: 22, stack: 1, prefix: 3 };
+        modl.inventory[0] = PlrItemSlot { net_id: 22, stack: 1, prefix: 3, favorite: true };
+        modl.armor_slots[0] = PlrItemSlot { net_id: 90, stack: 1, prefix: 2, favorite: true };
+        modl.armor_slots[3] = PlrItemSlot { net_id: 285, stack: 1, prefix: 4, favorite: false };
+        modl.dye_slots[2] = PlrItemSlot { net_id: 1052, stack: 1, prefix: 0, favorite: true };
         let out = write_plr_loadout_plain(&tail_probe, &modl, OptionalFavorite::Set(false)).unwrap();
         let p2 = read_plr_loadout(&out).unwrap();
         assert_eq!(p2.summary.name, "Renamed");
         assert_eq!(p2.summary.life, 150);
-        assert_eq!(p2.inventory[0].net_id, 22);
+        assert_eq!(p2.inventory[0], modl.inventory[0]);
+        assert_eq!(p2.armor_slots[0], modl.armor_slots[0]);
+        assert_eq!(p2.armor_slots[3], modl.armor_slots[3]);
+        assert_eq!(p2.dye_slots[2], modl.dye_slots[2]);
         assert_eq!(&out[out.len() - 18..], b"UNKNOWN_TAIL_BYTES");
 
         let dir = std::env::temp_dir().join(format!("tr-plr-test-{}", std::process::id()));

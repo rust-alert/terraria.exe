@@ -493,6 +493,41 @@ pub fn read_world_properties(
     ))
 }
 
+/// 在已有属性段中定位 `time` 与 `day_time` 的字节偏移，供原地增补而不重写未知字段。
+pub fn world_properties_time_offsets(bytes: &[u8], version: u32) -> Result<(usize, usize), WldError> {
+    if version < WORLD_VERSION_1_4_5 {
+        return Err(WldError::UnsupportedVersion(version));
+    }
+    let mut r = Rd::new(bytes);
+    let _title = r.net_string()?;
+    let _seed = r.net_string()?;
+    let _world_gen_version = r.u64()?;
+    let _guid = r.take(16)?;
+    for _ in 0..8 {
+        r.i32()?;
+    }
+    for _ in 0..9 {
+        r.bool()?;
+    }
+    let _creation = r.i64()?;
+    let _last_played = r.i64()?;
+    let _moon = r.u8()?;
+    for n in [3usize, 4, 3, 4, 3] {
+        for _ in 0..n {
+            r.i32()?;
+        }
+    }
+    let _spawn_x = r.i32()?;
+    let _spawn_y = r.i32()?;
+    let _ground = r.f64()?;
+    let _rock = r.f64()?;
+    let time_off = r.i;
+    let _time = r.f64()?;
+    let day_off = r.i;
+    let _day = r.bool()?;
+    Ok((time_off, day_off))
+}
+
 /// 选世界列表用的轻量摘要（不读 tile 段）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WldSummary {
@@ -746,6 +781,8 @@ pub fn read_tiles(
 /// 箱子段一格物品。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WldChestItem {
+    /// 原始槽序号（40 槽内）。
+    pub slot: usize,
     /// `Item.netID`。
     pub net_id: i32,
     /// 堆叠。
@@ -820,6 +857,7 @@ pub fn read_chests(bytes: &[u8], version: u32) -> Result<Vec<WldChest>, WldError
                 let prefix = r.u8()?;
                 if slot_idx < keep {
                     items.push(WldChestItem {
+                        slot: slot_idx,
                         net_id,
                         stack: if stack > 0 { stack } else { 1 },
                         prefix,

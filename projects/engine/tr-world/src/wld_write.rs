@@ -1,7 +1,6 @@
 //! `.wld` 写回：按 TEdit `World.FileV2.cs` 公开的分区顺序重新编码已支持 section，
 //! 其余 section 原字节保留。版本仅支持本仓库解析器已覆盖的 `326`。
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use tr_types::{LiquidKind, SlopeKind};
@@ -9,6 +8,7 @@ use tr_types::{LiquidKind, SlopeKind};
 use crate::wld::{
     WORLD_VERSION_1_4_5_8, WldChest, WldChestItem, WldFileHeader, WldProperties, WldSign, WldTownNpc,
     read_chests, read_file_header, read_signs, read_tiles, read_world_properties,
+    world_properties_time_offsets,
 };
 use crate::world::World;
 
@@ -370,34 +370,23 @@ fn net_string_bytes(s: &str) -> Vec<u8> {
 }
 
 fn write_chests(b: &mut Vec<u8>, world: &World) {
-    let mut entries: BTreeMap<(i32, i32), Vec<WldChestItem>> = BTreeMap::new();
-    for (&(x, y), items) in &world.chests {
-        let mut list: Vec<WldChestItem> = Vec::new();
-        for (id, &stack) in items {
-            if stack == 0 { continue; }
-            list.push(WldChestItem {
-                net_id: id.0 as i32,
-                stack: stack.min(i16::MAX as u32) as i16,
-                prefix: 0,
-            });
-        }
-        entries.insert((x, y), list);
-    }
-    let count = entries.len() as i16;
+    let mut entries: Vec<_> = world.chests.iter().collect();
+    entries.sort_by_key(|((x, y), _)| (*x, *y));
+    let count = entries.len().min(i16::MAX as usize) as i16;
     i16b(b, count);
-    for ((x, y), items) in entries {
-        i32b(b, x);
-        i32b(b, y);
-        net_str(b, "");
+    for ((x, y), chest) in entries.into_iter().take(count as usize) {
+        i32b(b, *x);
+        i32b(b, *y);
+        net_str(b, &chest.name);
         i32b(b, 40);
-        for i in 0..40 {
-            match items.get(i) {
-                Some(it) => {
-                    i16b(b, it.stack);
+        for slot in 0..40 {
+            match chest.slots.get(slot).and_then(|s| s.as_ref()) {
+                Some(it) if it.count > 0 => {
+                    i16b(b, it.count.min(i16::MAX as u32) as i16);
                     i32b(b, it.net_id);
                     b.push(it.prefix);
                 }
-                None => i16b(b, 0),
+                _ => i16b(b, 0),
             }
         }
     }
@@ -455,12 +444,25 @@ fn patch_props_title(raw: &[u8], new_title: &str) -> Result<Vec<u8>, String> {
 }
 
 /// 写出世界文件。已有文件以它为基准保留未知 section/字段，仅重编码受支持部分。
-pub fn save_world_to_wld(
+fn patch_props_time(raw: &mut [u8], time: f64, day_time: bool) -> Result<(), String> {
+    let (time_off, day_off) = world_properties_time_offsets(raw, WORLD_VERSION_1_4_5_8)
+        .map_err(|e| format!("属性段定位时间失败：{e}"))?;
+    let time_end = time_off.checked_add(8).ok_or("属性段时间偏移溢出")?;
+    if time_end > raw.len() || day_off >= raw.len() {
+        return Err("属性段时间字段越界".into());
+    }
+    raw[time_off..time_end].copy_from_slice(&time.to_le_bytes());
+    raw[day_off] = u8::from(day_time);
+    Ok(())
+}
+
+/// 生成完整待提交 `.wld` 字节但不落盘，供产品保存事务统一校验并提交。
+pub fn encode_world_to_wld(
     path: &Path,
     world: &World,
     props: &WldProperties,
     override_title: Option<&str>,
-) -> Result<(), String> {
+) -> Result<Vec<u8>, String> {
     let existing = std::fs::read(path).ok();
     let mut header;
     let mut props_raw: Vec<u8> = Vec::new();
@@ -505,6 +507,8 @@ pub fn save_world_to_wld(
         } else {
             final_props.title = bp.title;
         }
+        // 旧文件属性段保留未知字段，但时间属于本轮权威状态，必须原地写回。
+        patch_props_time(&mut props_raw, final_props.time, final_props.day_time)?;
         if ptr(5) >= ptr(4) { npc_section = bytes[ptr(4)..ptr(5)].to_vec(); }
         if ptr(6) >= ptr(5) { tile_entities = bytes[ptr(5)..ptr(6)].to_vec(); }
         for i in 6..11 {
@@ -571,8 +575,24 @@ pub fn save_world_to_wld(
     let (chk, chk_len) = read_file_header(&out).map_err(|e| format!("写回自检失败：{e}"))?;
     let (cp, _) = read_world_properties(&out[chk_len..], chk.version)
         .map_err(|e| format!("写回属性自检失败：{e}"))?;
+    if (cp.time - final_props.time).abs() > 1e-9 || cp.day_time != final_props.day_time {
+        return Err(format!(
+            "写回时间自检失败：期望 time={} day={}，读回 time={} day={}",
+            final_props.time, final_props.day_time, cp.time, cp.day_time
+        ));
+    }
     read_tiles(&out[chk.tile_section_offset().map_err(|e| e.to_string())?..], chk.version, cp.tiles_wide, cp.tiles_high, &chk.frame_important)
         .map_err(|e| format!("写回 tile 自检失败：{e}"))?;
+    Ok(out)
+}
+
+pub fn save_world_to_wld(
+    path: &Path,
+    world: &World,
+    props: &WldProperties,
+    override_title: Option<&str>,
+) -> Result<(), String> {
+    let out = encode_world_to_wld(path, world, props, override_title)?;
     atomic_write(path, &out).map_err(|e| e.to_string())
 }
 
@@ -581,18 +601,21 @@ fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), std::io::Error> {
     std::fs::create_dir_all(parent)?;
     let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("world.wld");
     let tmp = parent.join(format!(".{name}.{}.tmp", std::process::id()));
+    let old = parent.join(format!(".{name}.{}.old", std::process::id()));
     std::fs::write(&tmp, bytes)?;
     if path.exists() {
         let bak = path.with_extension("wld.bak");
-        let _ = std::fs::copy(path, bak);
+        std::fs::copy(path, &bak)?;
+        std::fs::rename(path, &old)?;
     }
     if let Err(e) = std::fs::rename(&tmp, path) {
-        let _ = std::fs::remove_file(path);
-        std::fs::rename(&tmp, path).map_err(|e2| {
-            let _ = std::fs::remove_file(&tmp);
-            std::io::Error::other(format!("{e2} ({e})"))
-        })?;
+        let _ = std::fs::remove_file(&tmp);
+        if old.exists() {
+            let _ = std::fs::rename(&old, path);
+        }
+        return Err(e);
     }
+    let _ = std::fs::remove_file(&old);
     Ok(())
 }
 
@@ -626,7 +649,10 @@ mod tests {
         world.set(10, 10, BlockId::DIRT);
         world.set(11, 10, BlockId::STONE);
         world.set_wall(10, 10, tr_types::WallId(1));
-        world.chests.insert((12, 10), HashMap::from([(ItemId(14), 7u32)]));
+        let mut chest = crate::world::ChestContents::empty();
+        chest.name = "Loot".into();
+        chest.slots[7] = Some(crate::world::ChestItem::new(ItemId(14), 7, 3));
+        world.chests.insert((12, 10), chest);
         world.signs.insert((13, 10), "hello".into());
         let props = WldProperties {
             title: "NewWorld".into(), seed: "42".into(), world_gen_version: 0,
@@ -648,7 +674,10 @@ mod tests {
         assert_eq!(cells[11 * 48 + 10].tile_type, Some(BlockId::STONE.0 as u16));
         let chests = read_chests(&bytes[h.chest_section_offset().unwrap()..], h.version).unwrap();
         assert_eq!(chests.len(), 1);
+        assert_eq!(chests[0].name, "Loot");
+        assert_eq!(chests[0].items[0].slot, 7);
         assert_eq!(chests[0].items[0].net_id, 14);
+        assert_eq!(chests[0].items[0].prefix, 3);
         let signs = read_signs(&bytes[h.sign_section_offset().unwrap()..], h.version).unwrap();
         assert_eq!(signs[0].text, "hello");
 
@@ -660,10 +689,20 @@ mod tests {
         drop(hl2);
         let loaded = crate::wld_load::load_world_from_wld(&path).unwrap();
         let mut w2 = loaded.world;
+        let mut p2 = loaded.props.clone();
+        p2.time = 43_210.5;
+        p2.day_time = false;
         w2.set(20, 20, BlockId::CHEST);
-        save_world_to_wld(&path, &w2, &props, None).unwrap();
+        save_world_to_wld(&path, &w2, &p2, None).unwrap();
         let bytes2 = std::fs::read(&path).unwrap();
-        let (h2, _) = read_file_header(&bytes2).unwrap();
+        let (h2, hl2) = read_file_header(&bytes2).unwrap();
+        let (p_after, _) = read_world_properties(&bytes2[hl2..], h2.version).unwrap();
+        assert!((p_after.time - 43_210.5).abs() < 1e-9);
+        assert!(!p_after.day_time);
+        let chests2 = read_chests(&bytes2[h2.chest_section_offset().unwrap()..], h2.version).unwrap();
+        assert_eq!(chests2[0].items[0].slot, 7);
+        assert_eq!(chests2[0].items[0].prefix, 3);
+        assert_eq!(chests2[0].name, "Loot");
         let cells2 = read_tiles(&bytes2[h2.tile_section_offset().unwrap()..], h2.version, 64, 48, &h2.frame_important).unwrap();
         assert_eq!(cells2[20 * 48 + 20].tile_type, Some(BlockId::CHEST.0 as u16));
         assert_eq!(&bytes2[h2.section_pointers[6] as usize..], tail_before);

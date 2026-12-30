@@ -15,7 +15,7 @@ use crate::wld::{
     read_tiles, read_town_npcs, read_world_properties,
 };
 
-use crate::world::World;
+use crate::world::{CHEST_SLOTS, ChestContents, ChestItem, World};
 
 /// 进档时只预分帧出生点附近，其余等镜头扫到再补。
 const LOAD_STAMP_PAD: i32 = 96;
@@ -117,15 +117,20 @@ fn load_world_from_wld_bytes(
                         if !world.in_bounds(cx, cy) {
                             continue;
                         }
-                        let mut map = std::collections::HashMap::new();
+                        let mut contents = ChestContents::empty();
                         for it in chest.items {
-                            if let Some(id) = ItemId::from_net_id(it.net_id) {
-                                let n = it.stack.max(0) as u32;
-                                if n > 0 {
-                                *map.entry(id).or_insert(0) += n;
-                                }
+                            let count = it.stack.max(0) as u32;
+                            if count == 0 || it.slot >= CHEST_SLOTS {
+                                continue;
                             }
+                            contents.slots[it.slot] = Some(ChestItem {
+                                net_id: it.net_id,
+                                id: ItemId::from_net_id(it.net_id),
+                                count,
+                                prefix: it.prefix,
+                            });
                         }
+                        contents.name = chest.name;
                         let key = if world.get(cx, cy) == BlockId::CHEST {
                             (cx, cy)
                         } else {
@@ -135,7 +140,7 @@ fn load_world_from_wld_bytes(
                                 .find(|&(nx, ny)| world.get(nx, ny) == BlockId::CHEST)
                                 .unwrap_or((cx, cy))
                         };
-                        world.chests.insert(key, map);
+                        world.chests.insert(key, contents);
                     }
                 }
                 Err(e) => {

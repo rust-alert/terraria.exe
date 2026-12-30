@@ -341,8 +341,8 @@ impl ItemId {
 
     /// `Item.netID` → 本重写已认识的物品。
     pub fn from_net_id(net_id: i32) -> Option<Self> {
-        // `Item_*.xnb` 与存档 `netID` 同号；内容目录未登记的物品仍保留原编号。
-        (1..10_000).contains(&net_id).then(|| Self(net_id as u32))
+        // 未登记进内容表的物品也保留真实 netID，不能静默折叠成空槽。
+        (net_id > 0).then(|| Self(net_id as u32))
     }
 
     /// 旧会话夹具物品号。`TR_DEV_SESSION_V3` 起存的是公开编号，不再走这里。

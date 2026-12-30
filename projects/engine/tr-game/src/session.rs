@@ -209,10 +209,10 @@ impl GameSession {
         if path.exists() {
             return Err(format!("UI.ErrCharExists|{name}"));
         }
-        let mut inv = vec![PlrItemSlot { net_id: 0, stack: 0, prefix: 0 }; 58];
-        inv[0] = PlrItemSlot { net_id: 3507, stack: 1, prefix: 0 }; // Copper Shortsword
-        inv[1] = PlrItemSlot { net_id: 3509, stack: 1, prefix: 0 }; // Copper Pickaxe
-        inv[2] = PlrItemSlot { net_id: 3506, stack: 1, prefix: 0 }; // Copper Axe
+        let mut inv = vec![PlrItemSlot { net_id: 0, stack: 0, prefix: 0, favorite: false }; 58];
+        inv[0] = PlrItemSlot { net_id: 3507, stack: 1, prefix: 0, favorite: false }; // Copper Shortsword
+        inv[1] = PlrItemSlot { net_id: 3509, stack: 1, prefix: 0, favorite: false }; // Copper Pickaxe
+        inv[2] = PlrItemSlot { net_id: 3506, stack: 1, prefix: 0, favorite: false }; // Copper Axe
         let colors = color_preset(self.char_colors);
         let loadout = PlrLoadout {
             summary: PlrSummary {
@@ -226,10 +226,11 @@ impl GameSession {
                 favorite: false,
             },
             inventory: inv,
+            armor_slots: vec![PlrItemSlot { net_id: 0, stack: 0, prefix: 0, favorite: false }; 20],
+            dye_slots: vec![PlrItemSlot { net_id: 0, stack: 0, prefix: 0, favorite: false }; 10],
             hair_style: self.char_hair.max(0),
             skin_variant: self.char_skin.min(11),
             colors,
-            armor_net_ids: vec![0; 20],
         };
         create_plr_file(&path, &loadout, false).map_err(|e| save_failed(e))?;
         self.refresh_characters()?;

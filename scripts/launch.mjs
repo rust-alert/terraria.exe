@@ -37,6 +37,19 @@ function run(command, args) {
 function parseArgs(argv) {
     let install;
     let release = false;
+    const setInstall = (arg, value) => {
+        if (install !== undefined) {
+            fail(`\`${arg}\` 重复指定了 Terraria 安装根目录。`, 2);
+        }
+        const trimmed = value.trim();
+        if (trimmed === "" || trimmed.startsWith("--")) {
+            fail(
+                `\`${arg}\` 缺少 Terraria 安装根目录。用法：pnpm launch -- --path <安装根>`,
+                2,
+            );
+        }
+        install = trimmed;
+    };
     for (let i = 0; i < argv.length; i++) {
         const arg = argv[i];
         if (arg === "--") {
@@ -47,31 +60,28 @@ function parseArgs(argv) {
             continue;
         }
         if (arg === "--path" || arg === "-p") {
-            const value = argv[++i];
-            if (
-                value === undefined ||
-                value.trim() === "" ||
-                value.startsWith("--")
-            ) {
+            const value = argv[i + 1];
+            if (value === undefined) {
                 fail(
                     `\`${arg}\` 缺少 Terraria 安装根目录。用法：pnpm launch -- --path <安装根>`,
                     2,
                 );
             }
-            install = value;
+            i += 1;
+            setInstall(arg, value);
             continue;
         }
         if (arg.startsWith("--path=")) {
-            const value = arg.slice("--path=".length);
-            if (value.trim() === "") {
-                fail("`--path` 不能为空。", 2);
-            }
-            install = value;
+            setInstall("--path", arg.slice("--path=".length));
+            continue;
+        }
+        if (arg.startsWith("-p=")) {
+            setInstall("-p", arg.slice("-p=".length));
             continue;
         }
         fail(`未知参数：${arg}`, 2);
     }
-    return { install: install?.trim(), release };
+    return { install, release };
 }
 
 function isTerrariaRoot(dir) {
