@@ -22,7 +22,7 @@ spark-types = { workspace = true }
 spark-ecs = { workspace = true }
 spark-input = { workspace = true }
 spark-renderer = { workspace = true }
-spark-engine = { workspace = true }
+spark-engine = { workspace = true, features = ["dx12"] }
 spark-harness = { workspace = true }
 spark-widget = { workspace = true }
 spark-audio = { workspace = true }
