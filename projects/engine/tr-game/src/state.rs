@@ -329,25 +329,37 @@ impl TerrariaState {
         Ok(())
     }
 
-    /// 保存并返回标题菜单；保存失败时保留当前游玩状态。
-    pub(crate) fn save_play_and_exit(&mut self) -> Result<(), String> {
+    /// 保存并返回标题菜单。保存失败时保留当前游玩状态；提交成功后列表刷新失败单独报告。
+    pub(crate) fn save_play_and_exit(&mut self) -> Result<SaveExitOutcome, String> {
+        self.save_play_and_exit_with(|session| {
+            let mut refresh_err = None;
+            if let Err(e) = session.refresh_characters() {
+                refresh_err = Some(e);
+            }
+            if let Err(e) = session.refresh_worlds() {
+                refresh_err.get_or_insert(e);
+            }
+            match refresh_err {
+                Some(e) => Err(e),
+                None => Ok(()),
+            }
+        })
+    }
+
+    fn save_play_and_exit_with<F>(&mut self, refresh: F) -> Result<SaveExitOutcome, String>
+    where
+        F: FnOnce(&mut crate::session::GameSession) -> Result<(), String>,
+    {
         self.save_play_to_disk()?;
         self.clear_play_session();
         self.play.world_path = None;
         self.play.character_path = None;
         self.play.world_props = None;
         self.ui.screen = Screen::Title;
-        let mut refresh_err = None;
-        if let Err(e) = self.session.refresh_characters() {
-            refresh_err = Some(e);
+        match refresh(&mut self.session) {
+            Ok(()) => Ok(SaveExitOutcome::Saved),
+            Err(e) => Ok(SaveExitOutcome::SavedRefreshFailed(e)),
         }
-        if let Err(e) = self.session.refresh_worlds() {
-            refresh_err.get_or_insert(e);
-        }
-        if let Some(e) = refresh_err {
-            return Err(format!("存档已提交，仅列表刷新失败：{e}"));
-        }
-        Ok(())
     }
 
     pub(crate) fn set_toast(&mut self, msg: impl Into<String>) {
@@ -451,6 +463,13 @@ fn verify_staged_formal_save(
         return Err("待提交世界属性读回与权威时间/尺寸不一致".into());
     }
     Ok(())
+}
+
+/// 保存并退出的结果：提交成功和提交后列表刷新失败必须分开报告。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SaveExitOutcome {
+    Saved,
+    SavedRefreshFailed(String),
 }
 
 /// 把游戏内 `day_t`（0..180）换回原版 `time` / `day_time`。
@@ -897,5 +916,17 @@ mod tests {
         assert!(!wld.props.day_time, "150 应为夜间");
         assert!(std::fs::read(&wld_path).unwrap().ends_with(b"UNKNOWN_WLD_TAIL"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn saved_refresh_failure_is_reported_separately_from_save_failure() {
+        use crate::resources::{Screen, TerrariaState};
+        let mut state = TerrariaState::new();
+        state.ui.screen = Screen::Playing;
+        let outcome = state.save_play_and_exit_with(|_| Err("list disk unavailable".into())).unwrap();
+        assert_eq!(outcome, SaveExitOutcome::SavedRefreshFailed("list disk unavailable".into()));
+        assert_eq!(state.ui.screen, Screen::Title, "提交成功后刷新失败仍应进入标题页");
+        let mut state = TerrariaState::new();
+        state.ui.screen = Screen::Playing;
+        assert_eq!(state.save_play_and_exit_with(|_| Ok(())).unwrap(), SaveExitOutcome::Saved);
     }
 }

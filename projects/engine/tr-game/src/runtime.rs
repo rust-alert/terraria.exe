@@ -134,9 +134,13 @@ fn terraria_update(world: &mut World) {
                 if let spark_widget::UiCommand::Action { name, .. } = cmd {
                     if name == crate::ui::ACT_SAVE_EXIT {
                         match state.save_play_and_exit() {
-                            Ok(()) => {
+                            Ok(crate::state::SaveExitOutcome::Saved) => {
                                 let msg = crate::text::text(hud_lang, "UI.SavedAndExited").to_string();
                                 state.set_toast(msg);
+                            }
+                            Ok(crate::state::SaveExitOutcome::SavedRefreshFailed(e)) => {
+                                tracing::warn!(error = %e, "存档已提交，但列表刷新失败");
+                                state.set_toast(format!("存档已提交，仅列表刷新失败：{e}"));
                             }
                             Err(e) => {
                                 tracing::error!(error = %e, "保存并退出失败");
