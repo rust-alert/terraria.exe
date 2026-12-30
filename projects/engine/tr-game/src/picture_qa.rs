@@ -148,3 +148,50 @@ fn same_snapshot_drawlist_and_offscreen_gpu_first_picture() {
         path.display()
     );
 }
+
+/// V3：同一夹具快照经真实窗口（Win32 + D3D12 交换链）呈现首帧并正常退出。
+///
+/// 需要交互式桌面会话；若窗口/交换链无法创建必须失败，不得跳过。
+#[test]
+fn real_window_first_frame_from_same_snapshot() {
+    struct FrameBoundedPump {
+        host: RuntimeHost2d,
+        frames: u64,
+        max: u64,
+    }
+    impl WindowPump2d for FrameBoundedPump {
+        fn simulate(&mut self, frame: &FrameCtx<'_>) {
+            self.host.simulate(frame);
+        }
+        fn present_world(&mut self, draw: &mut DrawList) {
+            self.host.present_world(draw);
+            self.frames += 1;
+        }
+        fn present_ui(&mut self, ui: &mut UiRenderBatch) {
+            self.host.present_ui(ui);
+        }
+        fn should_exit(&self) -> bool {
+            self.frames >= self.max
+        }
+        fn cursor_visible(&self) -> bool {
+            true
+        }
+        fn cursor_grab(&self) -> bool {
+            false
+        }
+    }
+
+    let max = std::env::var("TR_WINDOW_FRAMES").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(90);
+    let mut runtime = SparkRuntime::new().with_loop_config(FrameLoopConfig::fixed_hz(60, 5));
+    runtime.insert_resource(picture_fixture());
+    runtime.register_native(&TerrariaNativePlugin);
+    let pump = FrameBoundedPump { host: runtime.into_host(), frames: 0, max };
+    let window = spark_renderer::WindowConfig {
+        title: "terraria-first-window".into(),
+        width: PW as u32,
+        height: PH as u32,
+        clear_color: [0.12, 0.05, 0.18, 1.0],
+    };
+    spark_engine::run_window_2d(window, pump).expect("真实窗口/D3D12 呈现失败");
+    println!("WINDOW_RESULT frames={max} presented_ok=true size={}x{}", PW as u32, PH as u32);
+}
