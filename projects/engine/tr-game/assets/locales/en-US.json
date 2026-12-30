@@ -295,5 +295,6 @@
   "UI.ErrListDir": "Cannot read save directory",
   "UI.ErrNoPlayers": "No player saves available",
   "UI.ErrNoWorlds": "No world saves available",
-  "UI.ErrSaveFailed": "Save failed"
+  "UI.ErrSaveFailed": "Save failed",
+  "equip_unimplemented": "Unimpl."
 }

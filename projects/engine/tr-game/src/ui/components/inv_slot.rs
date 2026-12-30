@@ -35,6 +35,8 @@ pub enum SlotLook {
     /// 原版 `ItemSlot.Draw` 空装备格占位图标 `TextureAssets.Extra[54]`（3×7 帧）。
     /// `hint` 为 `(col, row)`；`None` 表示该槽位原版不画占位图标。
     Equip { hint: Option<(u8, u8)> },
+    /// 装备区里运行时未建模的格子：保留原版列位但整体压暗、不画可用占位图，并显示“未实现”。
+    EquipUnimplemented,
     /// context 22：制作配方格 `Inventory_Back4`；原版 `CraftingUI.DrawRecipesList` 把
     /// `Main.inventoryBack` 临时改为灰度 `(α, α, α, α)`（边缘淡出时 α 变小）。
     Craft { alpha: u8 },
@@ -50,7 +52,7 @@ impl SlotLook {
             SlotLook::Inventory { hotbar_row: false, .. } => FancyTex::InvBack,
             SlotLook::Chest => FancyTex::InvBack5,
             SlotLook::Shop => FancyTex::InvBack6,
-            SlotLook::Equip { .. } => FancyTex::InvBack13,
+            SlotLook::Equip { .. } | SlotLook::EquipUnimplemented => FancyTex::InvBack13,
             SlotLook::Craft { .. } => FancyTex::InvBack4,
             SlotLook::Trash => FancyTex::InvBack7,
         }
@@ -67,6 +69,10 @@ impl SlotLook {
                     LOADOUT_ARMOR_RGB.2 / 255.0 * m,
                     m,
                 )
+            }
+            SlotLook::EquipUnimplemented => {
+                // 置灰压暗：未建模格子不得看起来像可用的原版装备槽。
+                Color::rgba(0.16, 0.16, 0.16, 0.30)
             }
             SlotLook::Craft { alpha } => {
                 let g = alpha as f32 / 255.0;
@@ -92,6 +98,8 @@ pub struct InvSlotChrome {
     icon: WidgetId,
     count: WidgetId,
     digit: WidgetId,
+    /// 未实现装备格的提示文案（仅未实现格显示）。
+    locked: WidgetId,
 }
 
 impl InvSlotChrome {
@@ -129,10 +137,21 @@ impl InvSlotChrome {
                     })
                     .layout(LayoutSpec::absolute_at(0.0, 0.0)),
             )
+            .child(
+                label_widget()
+                    .key("locked")
+                    .text("")
+                    .style(Style {
+                        foreground: Some(Color::rgba(1.0, 1.0, 1.0, 0.62)),
+                        font_size: Some(10.0),
+                        ..Style::default()
+                    })
+                    .layout(LayoutSpec::absolute_at(0.0, 0.0)),
+            )
     }
 
     pub fn bind(tree: &WidgetTree, root: WidgetId) -> Option<Self> {
-        let ids = tree.children_by_keys(root, &["hint", "icon", "count", "digit"])?;
+        let ids = tree.children_by_keys(root, &["hint", "icon", "count", "digit", "locked"])?;
         Some(Self {
             root,
             face: root,
@@ -140,7 +159,18 @@ impl InvSlotChrome {
             icon: ids[1],
             count: ids[2],
             digit: ids[3],
+            locked: ids[4],
         })
+    }
+
+    /// 在槽内显示“未实现”提示（仅未建模装备格调用；`s_px` 为槽位缩放后的 UI 像素尺度）。
+    pub fn show_locked(&self, tree: &mut WidgetTree, text: &str, s_px: f32) {
+        let s = s_px.max(0.01);
+        set_visible(tree, self.locked, true);
+        set_text(tree, self.locked, text);
+        set_font_size(tree, self.locked, Some(10.0 * s / 0.85));
+        set_foreground(tree, self.locked, Some(Color::rgba(1.0, 1.0, 1.0, 0.62)));
+        set_absolute_offset(tree, self.locked, 6.0 * s, 17.0 * s);
     }
 
     /// `x/y` 为槽位左上角（UI 像素）；`scale` 为原版 `inventoryScale`；`k` 为物理/UI 换算。
@@ -161,6 +191,7 @@ impl InvSlotChrome {
         if !visible {
             return;
         }
+        set_visible(tree, self.locked, false);
         let px = x * k;
         let py = y * k;
         let slot_px = SLOT_TEX * scale * k;

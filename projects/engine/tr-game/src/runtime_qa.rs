@@ -178,6 +178,10 @@ fn harness_headless_drives_product_with_read_only_observer() {
         "world.width",
         "ui.bag_open",
         "render.minimap_revision",
+        "session.character",
+        "session.world",
+        "save.autosave_t",
+        "save.formal",
     ] {
         assert!(fields_before.contains_key(field), "缺少产品只读探针 {field}");
     }
@@ -328,4 +332,86 @@ fn host_600_steps_draw_cadence_never_changes_authority() {
             }
         }
     }
+}
+
+#[derive(Default, Clone, Debug, PartialEq)]
+struct KeyCount {
+    step: u32,
+    press: u32,
+    hold: u32,
+    release: u32,
+    prev_down: bool,
+    down_steps: Vec<u32>,
+}
+
+impl KeyCount {
+    fn record(&mut self, down: bool) {
+        self.step += 1;
+        if down && !self.prev_down {
+            self.press += 1;
+        }
+        if down {
+            self.hold += 1;
+            self.down_steps.push(self.step);
+        }
+        if !down && self.prev_down {
+            self.release += 1;
+        }
+        self.prev_down = down;
+    }
+}
+
+fn counting_key_update(world: &mut spark_ecs::World) {
+    let Some(snap) = world.resources.get::<FrameSnapshot>().cloned() else {
+        return;
+    };
+    let down = snap.input.key_down(Key::D);
+    let mut count = world.resources.remove::<KeyCount>().unwrap_or_default();
+    count.record(down);
+    world.resources.insert(count);
+}
+
+struct KeyCountingPlugin;
+
+impl spark_engine::NativeGamePlugin for KeyCountingPlugin {
+    fn build(&self, runtime: &mut SparkRuntime) {
+        runtime.add_system(spark_engine::RustPhase::Update, "counting_plugin", counting_key_update);
+    }
+}
+
+/// 2C 独立计数插件：第 10 步按下 D、第 13 步释放 → 按下沿 1 次、保持 3 个逻辑步、释放沿 1 次。
+#[test]
+fn counting_plugin_press_step10_release_step13_edges_once() {
+    let mut runtime = SparkRuntime::new().with_loop_config(FrameLoopConfig::fixed_hz(60, 16));
+    runtime.insert_resource(fixture());
+    runtime.insert_resource(KeyCount::default());
+    runtime.insert_resource(FrameSnapshot {
+        dt: 0.0,
+        dt_ns: 0,
+        screen_w: 1920.0,
+        screen_h: 1080.0,
+        dpi_scale: 1.0,
+        input_from_host: false,
+        input: Input::default(),
+    });
+    runtime.register_native(&KeyCountingPlugin);
+    runtime.register_native(&TerrariaNativePlugin);
+    let mut driver = HeadlessDriver::new(runtime.into_core_runtime());
+    driver
+        .runtime_mut()
+        .push_input_at_step(10, InputEventKind::Key { code: Key::D.code() as u32, pressed: true })
+        .unwrap();
+    driver
+        .runtime_mut()
+        .push_input_at_step(13, InputEventKind::Key { code: Key::D.code() as u32, pressed: false })
+        .unwrap();
+    let exec = driver.step(30).expect("Harness 推进 30 步");
+    assert!(exec.failure.is_none(), "计数插件运行失败: {:?}", exec.failure);
+    let count = driver.runtime().world().resources.get::<KeyCount>().expect("计数插件资源").clone();
+    println!("COUNTING_RESULT press={} hold={} release={} down_steps={:?} steps={}", count.press, count.hold, count.release, count.down_steps, count.step);
+    assert_eq!(count.step, 30);
+    assert_eq!(count.press, 1, "按下沿必须只交付一次");
+    assert_eq!(count.release, 1, "释放沿必须只交付一次");
+    assert_eq!(count.hold, 3, "保持步数必须为 3（第 10/11/12 步）");
+    assert_eq!(count.down_steps, vec![10, 11, 12], "按住的逻辑步必须为 10..12");
 }

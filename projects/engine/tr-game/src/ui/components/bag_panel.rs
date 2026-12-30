@@ -423,50 +423,57 @@ impl BagPanel {
             None,
         );
 
-        // 装备页三列 × 8 行：主装备 / 社交时装 / 染料，均为 `Inventory_Back13` + loadout 0 色。
-        // 当前数据模型只建模了主装备列的 3 护甲 + 1 饰品；未建模的槽位仍绘制真实空槽底。
-        for col in 0..EQUIP_COLS {
+        // 装备页三列 × 8 行：统一账本 `equip_cells()` 决定每格状态——col0 row0..2 护甲、
+        // col0 row3 饰品为运行期已建模格；其余 20 格（社交/染料/其余饰品）运行时未建模，
+        // 必须压暗并标“未实现”，不得绘成看起来可用的原版空槽底。
+        let unimplemented_text = crate::text::text(snap.lang, "equip_unimplemented");
+        for spec in crate::render::hud::equip_cells() {
+            let col = spec.col;
+            let row = spec.row;
             let x = equip_slot_x_ui(ui_w, col);
-            for row in 0..EQUIP_ROWS {
-                let item = if col == 0 {
-                    match row {
-                        0..=2 => snap.armor.get(row).and_then(|s| s.as_ref()),
-                        3 => snap.accessory.as_ref(),
-                        _ => None,
-                    }
-                } else {
-                    None
-                };
-                // 空槽占位轮廓（ItemSlot.Draw `Extra[54]` 3×7 帧）：
-                // 主装备 col0 = context 8（护甲 0/6/12）+ context 10（饰品 11），
-                // 社交 col1 = context 9（护甲 3/9/15）+ context 11（饰品 2），
-                // 染料 col2 = context 12（染料 1）。
-                let hint = match col {
-                    0 => match row {
+            let y = equip_row_y_ui(row, ui_h);
+            let idx = col * EQUIP_ROWS + row;
+            match spec.kind {
+                crate::render::hud::EquipCellKind::Unimplemented => {
+                    self.equip_slots[idx].sync(
+                        tree,
+                        x,
+                        y,
+                        INV_SCALE,
+                        k,
+                        true,
+                        None,
+                        SlotLook::EquipUnimplemented,
+                        None,
+                    );
+                    self.equip_slots[idx].show_locked(tree, unimplemented_text, INV_SCALE * k);
+                }
+                kind => {
+                    let item = match kind {
+                        crate::render::hud::EquipCellKind::Armor(row) => snap.armor.get(row).and_then(|s| s.as_ref()),
+                        crate::render::hud::EquipCellKind::Accessory => snap.accessory.as_ref(),
+                        crate::render::hud::EquipCellKind::Unimplemented => unreachable!(),
+                    };
+                    // 空槽占位轮廓（ItemSlot.Draw `Extra[54]` 3×7 帧）：
+                    // 主装备 col0 = context 8（护甲 0/6/12）+ context 10（饰品 11）。
+                    let hint = match row {
                         0 => (0, 0),
                         1 => (0, 2),
                         2 => (0, 4),
                         _ => (2, 3), // num15 = 11
-                    },
-                    1 => match row {
-                        0 => (0, 1), // num15 = 3
-                        1 => (0, 3), // num15 = 9
-                        2 => (0, 5), // num15 = 15
-                        _ => (2, 0), // num15 = 2
-                    },
-                    _ => (1, 0), // num15 = 1
-                };
-                self.equip_slots[col * EQUIP_ROWS + row].sync(
-                    tree,
-                    x,
-                    equip_row_y_ui(row, ui_h),
-                    INV_SCALE,
-                    k,
-                    true,
-                    item,
-                    SlotLook::Equip { hint: Some(hint) },
-                    None,
-                );
+                    };
+                    self.equip_slots[idx].sync(
+                        tree,
+                        x,
+                        y,
+                        INV_SCALE,
+                        k,
+                        true,
+                        item,
+                        SlotLook::Equip { hint: Some(hint) },
+                        None,
+                    );
+                }
             }
         }
 
@@ -700,5 +707,69 @@ mod tests {
                 }
             }
         }
+    }
+}
+#[cfg(test)]
+mod equip_visibility_tests {
+    use super::*;
+    use crate::render::hud::equip_cells;
+
+    #[test]
+    fn equipment_columns_mark_unimplemented_cells_visibly() {
+        use crate::text::{text, GameLang};
+        let mut rt = spark_widget::UiRuntime::new();
+        let hud = rt.mount_hud(spark_widget::hud_root().key("test-hud").child(BagPanel::build())).expect("mount bag panel");
+        let bag = BagPanel::bind(&rt.tree, hud).expect("bind bag panel");
+        let empty: Vec<Option<ItemIconSnap>> = vec![None; 12];
+        let snap = BagPanelSnap {
+            lang: GameLang::ZhHans,
+            open: true,
+            screen_w: 1920.0,
+            screen_h: 1080.0,
+            dpi_scale: 1.0,
+            bag_n: 40,
+            chest_open: false,
+            chest_filled: 0,
+            hotbar_items: &empty[..10],
+            hotbar_sel: 0,
+            craft_items: &[],
+            craft_focus: 0,
+            craft_ingredients: &[],
+            bag_items: &empty[..4],
+            chest_items: &[],
+            armor: &empty[..3],
+            accessory: None,
+            coins: &empty[..4],
+            ammo: &empty[..4],
+            trash: None,
+        };
+        bag.sync(&mut rt.tree, &snap);
+        let label = text(GameLang::ZhHans, "equip_unimplemented");
+        assert_eq!(label, "未实现");
+        let bag_root = rt.tree.child_by_key(hud, BagPanel::KEY).expect("缺 bag-panel 根");
+        let mut n_impl = 0;
+        let mut n_unimpl = 0;
+        for spec in equip_cells() {
+            let key = format!("equip-slot-{}-{}", spec.col, spec.row);
+            let id = rt.tree.child_by_key(bag_root, &key).unwrap_or_else(|| panic!("缺装备槽 {key}"));
+            let root = rt.tree.node(id).unwrap();
+            let tint = root.content.image.as_ref().expect("槽面图片").tint;
+            let locked_id = rt.tree.child_by_key(id, "locked").expect("缺 locked 标签");
+            let locked = rt.tree.node(locked_id).unwrap();
+            let locked_visible = locked.state.visible && locked.content.text.as_deref() == Some(label);
+            let hint_id = rt.tree.child_by_key(id, "hint").expect("缺 hint 标签");
+            let hint_visible = rt.tree.node(hint_id).unwrap().state.visible;
+            if spec.interactable() {
+                n_impl += 1;
+                assert!(tint.g > tint.r && tint.g > tint.b && tint.a > 0.8, "已建模格 {key} 仍用原版提示色，实得 {tint:?}");
+                assert!(!locked_visible, "已建模格 {key} 不应显示未实现标签");
+            } else {
+                n_unimpl += 1;
+                assert!(tint.a < 0.5 && (tint.r - tint.g).abs() < 1e-4 && (tint.g - tint.b).abs() < 1e-4, "未实现格 {key} 必须压暗为灰底，实得 {tint:?}");
+                assert!(locked_visible, "未实现格 {key} 必须显示未实现文案");
+                assert!(!hint_visible, "未实现格 {key} 不得画原版可用占位图标");
+            }
+        }
+        assert_eq!((n_impl, n_unimpl), (4, 20));
     }
 }

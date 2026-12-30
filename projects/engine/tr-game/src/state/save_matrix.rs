@@ -674,3 +674,89 @@ fn s14_refresh_failure_after_commit_keeps_committed_data() {
     let expected = (100.0 - 33.75) / 112.5 * 54000.0;
     assert!((jnum(&w, "time") - expected).abs() < 1e-3, "S14 已提交数据必须稳定");
 }
+
+// ---------------------------------------------------------------- P0-03 留存样本时间复验
+
+fn write_minimal_plr(path: &Path) {
+    let loadout = PlrLoadout {
+        summary: PlrSummary {
+            name: "Hero".into(),
+            difficulty: 1,
+            playtime_ticks: 7,
+            life: 100,
+            max_life: 100,
+            mana: 20,
+            max_mana: 20,
+            favorite: false,
+        },
+        inventory: vec![empty_cell(); 58],
+        armor_slots: vec![empty_cell(); 20],
+        dye_slots: vec![empty_cell(); 10],
+        hair_style: 1,
+        skin_variant: 0,
+        colors: PlrColors::default(),
+    };
+    let plain = tr_world::new_plr_plain(&loadout, false).unwrap();
+    std::fs::write(path, tr_world::encrypt_plr(&plain).unwrap()).unwrap();
+}
+
+/// 对一份 `.wld` 样本执行「载入 → 设置提交时间 → 产品保存 → 检查器读回 → 重开」。
+fn assert_sample_time_roundtrip(env: &Env, label: &str, day_t: f32, night: f32) {
+    let mut state = state_for(env);
+    state.play.day_t = day_t;
+    state.save_play_to_disk().unwrap_or_else(|e| panic!("{label} 白天保存失败: {e}"));
+    let w = run_oracle("wld", &[&env.wld]);
+    let expected = (((day_t - 33.75) / 112.5 * 54000.0) as f64);
+    assert!((jnum(&w, "time") - expected).abs() < 1e-3, "{label} 白天读回 time={} expected={expected}", jnum(&w, "time"));
+    assert!(jbool(&w, "day_time"), "{label} 白天标记错误");
+    let reopened = state_for(env);
+    assert!((reopened.play.day_t - day_t).abs() < 0.01, "{label} 白天重开 day_t={} expected={day_t}", reopened.play.day_t);
+
+    let mut state = state_for(env);
+    state.play.day_t = night;
+    state.save_play_and_exit().unwrap_or_else(|e| panic!("{label} 夜间保存失败: {e}"));
+    let w = run_oracle("wld", &[&env.wld]);
+    let expected = (((night - 146.25) / 67.5 * 32400.0) as f64);
+    assert!((jnum(&w, "time") - expected).abs() < 1e-3, "{label} 夜间读回 time={} expected={expected}", jnum(&w, "time"));
+    assert!(!jbool(&w, "day_time"), "{label} 夜间标记错误");
+    let reopened = state_for(env);
+    assert!((reopened.play.day_t - night).abs() < 0.01, "{label} 夜间重开 day_t={} expected={night}", reopened.play.day_t);
+    println!("RETAINED_OK {label} day={day_t} night={night}");
+}
+
+/// P0-03：Large/Fresh/Spring 留存样本与真实 1.4 世界文件，`sync_props_time` 的提交时间
+/// 必须真正写入属性段（独立检查器读回 = 提交时间），重开后换算回同一 `day_t`。
+#[test]
+fn retained_samples_time_readback_equals_commit() {
+    // 1) 合成留存样本：spring / fresh / large（与历史探针同名同尺寸同种子）。
+    for (name, seed, w, h) in [("spring", 21u64, 4200i32, 1200i32), ("fresh", 22, 4200, 1200), ("large", 1234, 8400, 2400)] {
+        let env = Env::new(&format!("retain-{name}"));
+        let world = World::generate_sized(seed, name, w, h);
+        let mut props = base_props(&world);
+        props.title = name.into();
+        props.seed = seed.to_string();
+        props.world_id = seed as i32;
+        tr_world::create_world_file(&env.wld, &world, &props).unwrap();
+        write_minimal_plr(&env.plr);
+        assert_sample_time_roundtrip(&env, name, 101.25, 150.5);
+    }
+    // 2) 真实 Terraria 1.4 世界文件（原版写出，产品只做时间属性段回填）。
+    let dir = std::env::var("TR_RETAINED_WORLD_DIR").map(PathBuf::from).unwrap_or_else(|_| {
+        PathBuf::from(std::env::var("USERPROFILE").unwrap_or_else(|_| "C:\\Users\\Administrator".into()))
+            .join("Documents").join("My Games").join("Terraria").join("Worlds")
+    });
+    let mut reals: Vec<PathBuf> = std::fs::read_dir(&dir)
+        .unwrap_or_else(|e| panic!("留存真实世界目录不可用 {}: {e}", dir.display()))
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().map(|x| x.eq_ignore_ascii_case("wld")).unwrap_or(false))
+        .collect();
+    reals.sort();
+    assert!(!reals.is_empty(), "留存真实世界目录 {} 中没有 .wld", dir.display());
+    for src in reals {
+        let label = src.file_stem().unwrap().to_string_lossy().to_string();
+        let env = Env::new("retain-real");
+        std::fs::copy(&src, &env.wld).unwrap();
+        write_minimal_plr(&env.plr);
+        assert_sample_time_roundtrip(&env, &format!("real:{label}"), 88.5, 172.75);
+    }
+}

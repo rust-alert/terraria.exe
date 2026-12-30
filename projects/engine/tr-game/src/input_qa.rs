@@ -123,3 +123,71 @@ fn aim_follows_mouse_in_all_quadrants_and_cameras() {
 }
 
 
+
+#[test]
+fn equip_ledger_marks_only_three_armor_and_one_accessory_interactive() {
+    use crate::render::hud::{equip_cell_spec, equip_cells, equip_slot_rect, hud_ui_k, EquipCellKind, HudPointer};
+    let cells = equip_cells();
+    assert_eq!(cells.len(), 24);
+    assert_eq!(cells.len(), crate::render::hud::EQUIP_COLS * crate::render::hud::EQUIP_ROWS);
+    let interactive: Vec<(usize, usize, EquipCellKind)> = cells.iter().filter(|c| c.interactable()).map(|c| (c.col, c.row, c.kind)).collect();
+    assert_eq!(
+        interactive,
+        vec![(0, 0, EquipCellKind::Armor(0)), (0, 1, EquipCellKind::Armor(1)), (0, 2, EquipCellKind::Armor(2)), (0, 3, EquipCellKind::Accessory)],
+        "运行期只建模 3 护甲 + 1 饰品，其余 20 格必须标未实现"
+    );
+    for c in cells {
+        assert_eq!(c.cell, c.col * 8 + c.row);
+        assert_eq!(equip_cell_spec(c.col, c.row), c);
+        assert_eq!(c.interactable(), !matches!(c.kind, EquipCellKind::Unimplemented));
+    }
+    let mut s = fixture();
+    s.play.bag_open = true;
+    s.view.screen_w = 1920.0; s.view.screen_h = 1080.0; s.view.dpi_scale = 1.5;
+    let k = hud_ui_k(1080.0, 1.5);
+    for c in cells {
+        let r = equip_slot_rect(1920.0, 1080.0, k, c.col, c.row);
+        let hit = s.hud_pointer_at(r.x + r.w * 0.5, r.y + r.h * 0.5);
+        let want = match c.kind {
+            EquipCellKind::Armor(i) => HudPointer::ArmorSlot(i),
+            EquipCellKind::Accessory => HudPointer::AccessorySlot,
+            EquipCellKind::Unimplemented => HudPointer::EquipUnimplemented { col: c.col, row: c.row },
+        };
+        assert_eq!(hit, want, "装备格 {}/{} 命中必须与统一账本一致", c.col, c.row);
+    }
+}
+
+#[test]
+fn clicking_unimplemented_equip_cells_keeps_equipment_and_shows_hint() {
+    use crate::render::hud::{equip_slot_rect, hud_ui_k, HudPointer};
+    let k = hud_ui_k(1080.0, 1.5);
+    let center = |col: usize, row: usize| {
+        let r = equip_slot_rect(1920.0, 1080.0, k, col, row);
+        (r.x + r.w * 0.5, r.y + r.h * 0.5)
+    };
+    for (col, row) in [(0, 4), (0, 7), (1, 0), (1, 3), (2, 0), (2, 7)] {
+        let mut s = fixture();
+        s.play.bag_open = true;
+        s.view.screen_w = 1920.0; s.view.screen_h = 1080.0; s.view.dpi_scale = 1.5;
+        {
+            let p = s.play.player.as_mut().unwrap();
+            p.inv.armor[0] = Some(player::ItemStack::new(ItemId::COPPER_HELMET, 1));
+            p.inv.accessory = Some(player::ItemStack::new(ItemId(285), 1));
+        }
+        let (mx, my) = center(col, row);
+        assert!(matches!(s.hud_pointer_at(mx, my), HudPointer::EquipUnimplemented { col: c, row: r } if c == col && r == row));
+        let s = run(s, 1920.0, 1080.0, (mx, my), false);
+        let p = s.play.player.as_ref().unwrap();
+        assert!(p.inv.armor[0].is_some(), "点未实现格 {col}/{row} 不得卸下护甲");
+        assert!(p.inv.accessory.is_some(), "点未实现格 {col}/{row} 不得卸下饰品");
+        let want = crate::text::text(p.lang, "equip_unimplemented");
+        assert_eq!(s.ui.toast, want, "未实现格 {col}/{row} 必须给出明确未实现提示");
+        assert!(!want.is_empty());
+    }
+    // 已建模的主护甲格仍可交互：点击后确实卸下。
+    let mut s = fixture();
+    s.play.player.as_mut().unwrap().inv.armor[0] = Some(player::ItemStack::new(ItemId::COPPER_HELMET, 1));
+    let (mx, my) = center(0, 0);
+    let s = run(s, 1920.0, 1080.0, (mx, my), false);
+    assert!(s.play.player.as_ref().unwrap().inv.armor[0].is_none(), "主护甲槽 0/0 仍应可卸下");
+}

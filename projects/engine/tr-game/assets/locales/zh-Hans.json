@@ -199,5 +199,6 @@
   "UI.ErrListDir": "无法读取存档目录",
   "UI.ErrNoPlayers": "没有可用的角色存档",
   "UI.ErrNoWorlds": "没有可用的世界存档",
-  "UI.ErrSaveFailed": "保存失败"
+  "UI.ErrSaveFailed": "保存失败",
+  "equip_unimplemented": "未实现"
 }

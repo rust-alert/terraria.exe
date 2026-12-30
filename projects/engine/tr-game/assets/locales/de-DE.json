@@ -295,5 +295,6 @@
   "UI.ErrListDir": "Speicherordner kann nicht gelesen werden",
   "UI.ErrNoPlayers": "Keine Spieler-Speicherstände vorhanden",
   "UI.ErrNoWorlds": "Keine Welten-Speicherstände vorhanden",
-  "UI.ErrSaveFailed": "Speichern fehlgeschlagen"
+  "UI.ErrSaveFailed": "Speichern fehlgeschlagen",
+  "equip_unimplemented": "Fehlt"
 }

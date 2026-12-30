@@ -61,6 +61,14 @@ pub struct ProductSnapshot {
     pub shop_open: bool,
     /// 小地图已揭示内容版本。
     pub minimap_revision: i64,
+    /// 会话当前选中角色名（无则空串）。
+    pub session_character: String,
+    /// 会话当前选中世界名（无则空串）。
+    pub session_world: String,
+    /// 自动保存计时（秒）。
+    pub save_autosave_t: f64,
+    /// 当前是否绑定正式存档路径（可正式保存）。
+    pub save_formal: bool,
 }
 
 fn screen_name(screen: Screen) -> &'static str {
@@ -136,6 +144,20 @@ pub fn product_snapshot(world: &World) -> Option<ProductSnapshot> {
         craft_open: state.play.craft_open,
         shop_open: state.play.shop_open,
         minimap_revision: state.minimap.revision() as i64,
+        session_character: state
+            .session
+            .selected_character
+            .and_then(|i| state.session.characters.get(i))
+            .map(|c| c.name.clone())
+            .unwrap_or_default(),
+        session_world: state
+            .session
+            .selected_world
+            .and_then(|i| state.session.worlds.get(i))
+            .map(|w| w.name.clone())
+            .unwrap_or_default(),
+        save_autosave_t: f64::from(state.play.autosave_t),
+        save_formal: state.play.world_path.is_some() && state.play.character_path.is_some(),
     })
 }
 
@@ -197,4 +219,14 @@ pub fn install_product_probes(inspectors: &mut Inspectors) {
     inspectors.insert("ui.craft_open", |world| probe_bool(world, |s| s.craft_open));
     inspectors.insert("ui.shop_open", |world| probe_bool(world, |s| s.shop_open));
     inspectors.insert("render.minimap_revision", |world| probe_i64(world, |s| s.minimap_revision));
+    inspectors.insert("session.character", |world| match product_snapshot(world) {
+        Some(snapshot) => ProbeValue::Text(snapshot.session_character),
+        None => ProbeValue::Absent,
+    });
+    inspectors.insert("session.world", |world| match product_snapshot(world) {
+        Some(snapshot) => ProbeValue::Text(snapshot.session_world),
+        None => ProbeValue::Absent,
+    });
+    inspectors.insert("save.autosave_t", |world| probe_f64(world, |s| s.save_autosave_t));
+    inspectors.insert("save.formal", |world| probe_bool(world, |s| s.save_formal));
 }

@@ -37,6 +37,8 @@ pub(crate) enum HudPointer {
     ShopRow(usize),
     ArmorSlot(usize),
     AccessorySlot,
+    /// 装备区里外观存在但运行时未建模的格子：明确不可用（点击只给出“未实现”提示）。
+    EquipUnimplemented { col: usize, row: usize },
 }
 
 /// 由原版几何反推的最小 UI 逻辑高度：小地图边框底边以下完整排下 8 行装备列，
@@ -168,6 +170,50 @@ pub(crate) const EQUIP_X_INSETS: [f32; 3] = [92.0, 139.0, 186.0];
 /// 原版装备页三列 × 8 行（3 护甲 + 5 饰品；默认无 DemonHeart/Master 解锁）。
 pub(crate) const EQUIP_COLS: usize = 3;
 pub(crate) const EQUIP_ROWS: usize = 8;
+
+/// 装备区单格的运行期语义（3 列 × 8 行统一账本；绘制、命中与提示共用同一来源）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EquipCellKind {
+    /// 已建模护甲槽（头 / 胸 / 腿）。
+    Armor(usize),
+    /// 已建模主饰品槽。
+    Accessory,
+    /// 外观存在但运行时未建模（社交 / 染料 / 其余饰品）：不可交互，界面显示“未实现”。
+    Unimplemented,
+}
+
+/// 装备区一格的统一状态：格号、列行、运行期种类（是否可交互由此派生）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EquipCellSpec {
+    pub cell: usize,
+    pub col: usize,
+    pub row: usize,
+    pub kind: EquipCellKind,
+}
+
+impl EquipCellSpec {
+    /// 运行期是否真正拥有该槽位并可交互。未实现格必须为 false。
+    pub fn interactable(self) -> bool {
+        !matches!(self.kind, EquipCellKind::Unimplemented)
+    }
+}
+
+/// 装备区单格状态（唯一来源）：col0 row0..2 为护甲、col0 row3 为主饰品，其余 20 格未实现。
+pub fn equip_cell_spec(col: usize, row: usize) -> EquipCellSpec {
+    let col = col.min(EQUIP_COLS - 1);
+    let row = row.min(EQUIP_ROWS - 1);
+    let kind = match (col, row) {
+        (0, r) if r < 3 => EquipCellKind::Armor(r),
+        (0, 3) => EquipCellKind::Accessory,
+        _ => EquipCellKind::Unimplemented,
+    };
+    EquipCellSpec { cell: col * EQUIP_ROWS + row, col, row, kind }
+}
+
+/// 装备区全部 24 格状态，按列优先（col * EQUIP_ROWS + row）排列。
+pub fn equip_cells() -> [EquipCellSpec; EQUIP_COLS * EQUIP_ROWS] {
+    std::array::from_fn(|i| equip_cell_spec(i / EQUIP_ROWS, i % EQUIP_ROWS))
+}
 
 /// 原版 `Main.DrawInventory` 的 `mH`：小地图占用高度，`mH=256`，
 /// 并夹紧到 `screenHeight - 600`（`Main.cs:20395`）；`ui_h` 为 UI 逻辑高度。
@@ -455,16 +501,13 @@ impl TerrariaState {
             if trash_slot_rect(k, chest).contains(p) {
                 return HudPointer::TrashSlot;
             }
-            for col in 0..EQUIP_COLS {
-                for row in 0..EQUIP_ROWS {
-                    if equip_slot_rect(self.view.screen_w, self.view.screen_h, k, col, row).contains(p) {
-                        if col == 0 && row <= 2 {
-                            return HudPointer::ArmorSlot(row);
-                        }
-                        if col == 0 && row == 3 {
-                            return HudPointer::AccessorySlot;
-                        }
-                    }
+            for cell in equip_cells() {
+                if equip_slot_rect(self.view.screen_w, self.view.screen_h, k, cell.col, cell.row).contains(p) {
+                    return match cell.kind {
+                        EquipCellKind::Armor(row) => HudPointer::ArmorSlot(row),
+                        EquipCellKind::Accessory => HudPointer::AccessorySlot,
+                        EquipCellKind::Unimplemented => HudPointer::EquipUnimplemented { col: cell.col, row: cell.row },
+                    };
                 }
             }
             if chest {
@@ -660,6 +703,15 @@ impl TerrariaState {
                     }
                 }
                 (true, None)
+            }
+            HudPointer::EquipUnimplemented { .. } => {
+                // 未建模装备格：不得看起来可用；左键只给出明确“未实现”提示，不改动任何装备。
+                if left {
+                    let lang = self.play.player.as_ref().map(|p| p.lang).unwrap_or_default();
+                    (true, Some(crate::text::text(lang, "equip_unimplemented").to_string()))
+                } else {
+                    (true, None)
+                }
             }
             }
     }
