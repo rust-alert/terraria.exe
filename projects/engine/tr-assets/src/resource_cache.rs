@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -43,12 +44,11 @@ struct Inner {
     bytes: usize,
     budget_bytes: usize,
     clock: u64,
-    generation: u64,
     hits: u64,
     misses: u64,
     evictions: u64,
     reloads: u64,
-    last_poll: Option<Instant>,
+    polls: u64,
 }
 
 /// 资源缓存计数快照。
@@ -70,12 +70,18 @@ pub struct ResourceStats {
     pub evictions: u64,
     /// 检测到文件变化并失效的次数。
     pub reloads: u64,
+    /// 实际执行元数据扫描的次数（节流跳过的调用不计）。
+    pub polls: u64,
 }
 
 /// 可克隆句柄共享同一份缓存状态。
 #[derive(Debug, Clone)]
 pub struct ResourceCache {
     inner: Arc<Mutex<Inner>>,
+    origin: Instant,
+    /// 下一次允许扫描元数据的单调毫秒时刻；热路径仅做一次原子读，不取互斥锁。
+    next_poll_ms: Arc<AtomicU64>,
+    generation: Arc<AtomicU64>,
 }
 
 impl Default for ResourceCache {
@@ -98,13 +104,15 @@ impl ResourceCache {
                 bytes: 0,
                 budget_bytes: budget_bytes.max(1),
                 clock: 0,
-                generation: 0,
                 hits: 0,
                 misses: 0,
                 evictions: 0,
                 reloads: 0,
-                last_poll: None,
+                polls: 0,
             })),
+            origin: Instant::now(),
+            next_poll_ms: Arc::new(AtomicU64::new(0)),
+            generation: Arc::new(AtomicU64::new(0)),
         }
     }
 
@@ -166,7 +174,7 @@ impl ResourceCache {
                 return Ok((entry.width, entry.height, entry.rgba.as_ref().clone()));
             }
             Self::remove_entry(&mut inner, &key);
-            inner.generation = inner.generation.wrapping_add(1);
+            self.generation.fetch_add(1, Ordering::AcqRel);
             inner.reloads += 1;
         }
         inner.misses += 1;
@@ -221,11 +229,12 @@ impl ResourceCache {
         let Ok(mut inner) = self.inner.lock() else {
             return changed;
         };
+        inner.polls += 1;
         let keys: Vec<PathBuf> = inner.entries.keys().cloned().collect();
         for key in keys {
             let Ok(stamp) = Self::stamp_of(&key) else {
                 Self::remove_entry(&mut inner, &key);
-                inner.generation = inner.generation.wrapping_add(1);
+                self.generation.fetch_add(1, Ordering::AcqRel);
                 inner.reloads += 1;
                 changed.push(key);
                 continue;
@@ -236,35 +245,35 @@ impl ResourceCache {
                 .is_some_and(|entry| entry.stamp != stamp);
             if stale {
                 Self::remove_entry(&mut inner, &key);
-                inner.generation = inner.generation.wrapping_add(1);
+                self.generation.fetch_add(1, Ordering::AcqRel);
                 inner.reloads += 1;
                 changed.push(key);
             }
         }
-        inner.last_poll = Some(Instant::now());
         changed
     }
 
-    /// 运行时轮询入口：半秒内最多扫描一次；返回是否有资源变化。
+    /// 运行时轮询入口：半秒内最多扫描一次；热路径只做一次原子读，不取互斥锁。
     pub fn poll_changes_throttled(&self) -> bool {
-        let now = Instant::now();
+        let now_ms = self.origin.elapsed().as_millis() as u64;
+        let deadline = self.next_poll_ms.load(Ordering::Relaxed);
+        if now_ms < deadline {
+            return false;
+        }
+        let next = now_ms.saturating_add(POLL_INTERVAL.as_millis() as u64);
+        if self
+            .next_poll_ms
+            .compare_exchange(deadline, next, Ordering::Relaxed, Ordering::Relaxed)
+            .is_err()
         {
-            let Ok(inner) = self.inner.lock() else {
-                return false;
-            };
-            if inner
-                .last_poll
-                .is_some_and(|last| now.duration_since(last) < POLL_INTERVAL)
-            {
-                return false;
-            }
+            return false;
         }
         !self.poll_changes().is_empty()
     }
 
     /// 当前世代号。
     pub fn generation(&self) -> u64 {
-        self.inner.lock().map(|i| i.generation).unwrap_or(0)
+        self.generation.load(Ordering::Acquire)
     }
 
     /// 释放全部 CPU 像素缓存；返回释放的字节数。世代号随之推进。
@@ -275,7 +284,7 @@ impl ResourceCache {
         let freed = inner.bytes;
         inner.entries.clear();
         inner.bytes = 0;
-        inner.generation = inner.generation.wrapping_add(1);
+        self.generation.fetch_add(1, Ordering::AcqRel);
         freed
     }
 
@@ -286,11 +295,12 @@ impl ResourceCache {
                 entries: inner.entries.len(),
                 bytes: inner.bytes,
                 budget_bytes: inner.budget_bytes,
-                generation: inner.generation,
+                generation: self.generation.load(Ordering::Acquire),
                 hits: inner.hits,
                 misses: inner.misses,
                 evictions: inner.evictions,
                 reloads: inner.reloads,
+                polls: inner.polls,
             },
             Err(_) => ResourceStats::default(),
         }
@@ -389,6 +399,44 @@ mod tests {
         assert_eq!(cache.stats().entries, 1);
         assert_eq!(cache.load_png(&a).unwrap().2[0], 1);
         assert_eq!(cache.stats().evictions, 2);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn throttled_poll_hot_path_scans_metadata_once_per_interval() {
+        let dir = temp_dir("hotpoll");
+        let path = dir.join("a.png");
+        write_png(&path, 9);
+        let cache = ResourceCache::with_budget(1024);
+        cache.load_png(&path).unwrap();
+        let before = cache.stats().polls;
+        for _ in 0..10_000 {
+            let _ = cache.poll_changes_throttled();
+        }
+        assert_eq!(cache.stats().polls, before + 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn throttled_poll_skips_inside_interval_then_detects_change() {
+        let dir = temp_dir("throttle");
+        let path = dir.join("a.png");
+        write_png(&path, 5);
+        let cache = ResourceCache::with_budget(1024);
+        cache.load_png(&path).unwrap();
+        std::thread::sleep(Duration::from_millis(20));
+        write_png(&path, 6);
+        assert!(cache.poll_changes_throttled());
+        assert_eq!(cache.generation(), 1);
+        assert_eq!(cache.load_png(&path).unwrap().2[0], 6);
+        std::thread::sleep(Duration::from_millis(60));
+        write_png(&path, 7);
+        assert!(!cache.poll_changes_throttled(), "半秒节流窗口内应跳过元数据扫描");
+        assert_eq!(cache.generation(), 1);
+        std::thread::sleep(Duration::from_millis(560));
+        assert!(cache.poll_changes_throttled());
+        assert_eq!(cache.generation(), 2);
+        assert_eq!(cache.load_png(&path).unwrap().2[0], 7);
         let _ = std::fs::remove_dir_all(dir);
     }
 

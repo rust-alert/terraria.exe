@@ -40,9 +40,14 @@ impl AvatarCache {
         assets: &tr_assets::content_boot::ContentAssets,
         characters: &[crate::session::SessionCharacter],
     ) {
-        let paths: Vec<std::path::PathBuf> = characters.iter().map(|c| c.path.clone()).collect();
-        if self.paths != paths {
-            self.paths = paths;
+        let paths_changed = self.paths.len() != characters.len()
+            || self
+                .paths
+                .iter()
+                .zip(characters.iter())
+                .any(|(cached, current)| cached != &current.path);
+        if paths_changed {
+            self.paths = characters.iter().map(|c| c.path.clone()).collect();
             for entry in self.entries.drain(..).flatten() {
                 draw.release_texture(entry.tex);
             }

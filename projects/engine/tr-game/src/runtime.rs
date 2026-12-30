@@ -262,21 +262,24 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
                 .tree_atlas
                 .ensure(draw, &state.content_assets);
             if let Some(p) = state.play.player.as_ref() {
-                let mut nets: Vec<u32> = p
+                let inv_ids = p
                     .inv
                     .all_slots()
                     .chain(p.inv.armor.iter())
                     .chain(std::iter::once(&p.inv.accessory))
                     .flatten()
-                    .map(|s| s.id.0)
-                    .collect();
-                if let Some(w) = state.play.world.as_ref() {
-                    nets.extend(w.drops.iter().map(|d| d.item.0));
-                }
-                state
-                    .render
-                    .icon_atlas
-                    .ensure_net_ids(draw, &state.content_assets, nets);
+                    .map(|s| s.id.0);
+                let drop_ids = state
+                    .play
+                    .world
+                    .as_ref()
+                    .into_iter()
+                    .flat_map(|w| w.drops.iter().map(|d| d.item.0));
+                state.render.icon_atlas.ensure_net_ids(
+                    draw,
+                    &state.content_assets,
+                    inv_ids.chain(drop_ids),
+                );
                 state
                     .render
                     .player_atlas
