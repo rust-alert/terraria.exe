@@ -32,7 +32,7 @@ fn terraria_update(world: &mut World) {
     let frame = FrameCtx {
         input: &snap.input,
         dt: snap.dt,
-        dt_ns: (snap.dt as f64 * 1_000_000_000.0).round() as u64,
+        dt_ns: snap.dt_ns,
         screen_w: snap.screen_w,
         screen_h: snap.screen_h,
         dpi_scale: snap.dpi_scale,
