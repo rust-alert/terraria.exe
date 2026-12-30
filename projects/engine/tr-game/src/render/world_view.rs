@@ -590,6 +590,10 @@ impl TerrariaState {
         if self.play.player.is_none() {
             return;
         }
+        self.stamp_viewport_authority();
+        let Some(world) = self.play.world.as_ref() else {
+            return;
+        };
         let phase = self.play.day_t / 180.0;
         let dayness = dayness_for_phase(phase);
         let sky_amb = sky_ambient(dayness);

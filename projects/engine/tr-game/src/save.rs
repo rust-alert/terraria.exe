@@ -16,6 +16,8 @@ use crate::player::Player;
 use tr_world::World;
 
 /// 开发会话快照魔数。禁止使用暗示存档兼容的名称。
+const MAGIC_V4: &str = "TR_DEV_SESSION_V4";
+/// 旧快照：物品槽只带 id/count，只读。
 const MAGIC_V3: &str = "TR_DEV_SESSION_V3";
 /// 方块已是公开编号，物品仍是夹具编号。只读。
 const MAGIC_V2: &str = "TR_DEV_SESSION_V2";
@@ -138,7 +140,7 @@ fn encode_session(
     extra: SessionExtra,
 ) -> String {
     let mut out = String::new();
-    out.push_str(MAGIC_V3);
+    out.push_str(MAGIC_V4);
     out.push('\n');
     out.push_str(&format!("seed={}\n", world.seed));
     out.push_str(&format!(
@@ -434,9 +436,9 @@ fn load_session_from_scoped(
     let mut lines = text.lines();
     let magic = lines.next().ok_or("空会话快照")?;
     let fixture_tiles = magic == MAGIC_V1 || magic == MAGIC_LEGACY;
-    let fixture_items = magic != MAGIC_V3;
-    if magic != MAGIC_V3 && magic != MAGIC_V2 && !fixture_tiles {
-        return Err("会话快照版本不匹配（需要 TR_DEV_SESSION_V3）".into());
+    let fixture_items = magic != MAGIC_V4 && magic != MAGIC_V3;
+    if magic != MAGIC_V4 && magic != MAGIC_V3 && magic != MAGIC_V2 && !fixture_tiles {
+        return Err("会话快照版本不匹配（需要 TR_DEV_SESSION_V4）".into());
     }
 
     let mut seed = world.seed;
@@ -1014,6 +1016,56 @@ mod tests {
         .expect_err("不同角色/世界的快照必须拒绝");
         assert!(err.contains("身份不匹配"), "{err}");
         assert_eq!(target_player.x, 0.0);
+        cleanup_dir(&dir);
+    }
+    #[test]
+    fn v4_snapshot_preserves_slot_order_duplicates_holes_and_item_metadata() {
+        let dir = test_dir("v4-slots");
+        let path = dir.join("slot.sav");
+        let world = World::generate(7);
+        let mut player = Player::new(123.5, 456.25);
+        let mut inv = crate::player::Inventory::default();
+        inv.hotbar[0] = Some(crate::player::ItemStack::with_metadata(ItemId(12), 7, 3, true));
+        inv.hotbar[5] = Some(crate::player::ItemStack::with_metadata(ItemId(12), 9, 0, false));
+        inv.bag[2] = Some(crate::player::ItemStack::with_metadata(ItemId(14), 31, 2, true));
+        inv.bag[3] = None;
+        inv.bag[4] = Some(crate::player::ItemStack::with_metadata(ItemId(14), 5, 0, false));
+        inv.coins[0] = Some(crate::player::ItemStack::with_metadata(ItemId(71), 77, 0, true));
+        inv.ammo[3] = Some(crate::player::ItemStack::with_metadata(ItemId(97), 42, 1, false));
+        inv.armor[0] = Some(crate::player::ItemStack::with_metadata(ItemId(90), 1, 4, true));
+        inv.armor[1] = None;
+        inv.armor[2] = Some(crate::player::ItemStack::with_metadata(ItemId(92), 1, 0, false));
+        inv.accessory = Some(crate::player::ItemStack::with_metadata(ItemId(285), 1, 5, true));
+        player.inv = inv;
+        let extra = SessionExtra { day_t: 123.75, survived_night: true };
+        save_session_to_scoped(&path, Some("scope-a"), &world, &player, &[], extra).unwrap();
+        let mut tw = World::generate(7);
+        let mut tp = Player::new(0.0, 0.0);
+        let mut enemies = Vec::new();
+        let mut loaded = SessionExtra::default();
+        load_session_from_scoped(&path, Some("scope-a"), &mut tw, &mut tp, &mut enemies, &mut loaded).unwrap();
+        assert_eq!(tp.inv.hotbar, player.inv.hotbar);
+        assert_eq!(tp.inv.bag, player.inv.bag);
+        assert_eq!(tp.inv.coins, player.inv.coins);
+        assert_eq!(tp.inv.ammo, player.inv.ammo);
+        assert_eq!(tp.inv.armor, player.inv.armor);
+        assert_eq!(tp.inv.accessory, player.inv.accessory);
+        assert!((loaded.day_t - 123.75).abs() < 1e-4);
+        assert!(loaded.survived_night);
+
+        // 单格修改后重开：只改目标槽，其余槽位与元数据保持不变。
+        tp.inv.bag[4].as_mut().unwrap().count = 6;
+        tp.inv.bag[4].as_mut().unwrap().favorite = true;
+        save_session_to_scoped(&path, Some("scope-a"), &tw, &tp, &[], loaded).unwrap();
+        let mut tw2 = World::generate(7);
+        let mut tp2 = Player::new(0.0, 0.0);
+        let mut loaded2 = SessionExtra::default();
+        load_session_from_scoped(&path, Some("scope-a"), &mut tw2, &mut tp2, &mut enemies, &mut loaded2).unwrap();
+        assert_eq!(tp2.inv.bag[4], tp.inv.bag[4]);
+        assert_eq!(tp2.inv.hotbar, player.inv.hotbar);
+        assert_eq!(tp2.inv.bag[2], player.inv.bag[2]);
+        assert_eq!(tp2.inv.accessory, player.inv.accessory);
+        assert_eq!(tp2.inv.armor, player.inv.armor);
         cleanup_dir(&dir);
     }
 }

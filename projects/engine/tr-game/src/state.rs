@@ -354,7 +354,28 @@ impl TerrariaState {
         self.ui.toast_t = 4.5;
     }
 
-    /// 镜头视口：补邻接帧 + 按需挂图集。绘制本身已只扫视口，这里同样禁止全图。
+    /// 固定模拟步：为当前镜头视口补齐地形/树帧（权威世界帧只由模拟路径写入）。
+    pub(crate) fn stamp_viewport_authority(&mut self) {
+        let sw = self.view.screen_w;
+        let sh = self.view.screen_h;
+        let view_w = view_extent(sw);
+        let view_h = view_extent(sh);
+        let pad = 2;
+        let x0 = (self.camera.x / tr_world::TILE).floor() as i32 - pad;
+        let y0 = (self.camera.y / tr_world::TILE).floor() as i32 - pad;
+        let x1 = ((self.camera.x + view_w) / tr_world::TILE).ceil() as i32 + pad;
+        let y1 = ((self.camera.y + view_h) / tr_world::TILE).ceil() as i32 + pad;
+        if let Some(world) = self.play.world.as_mut() {
+            tr_world::stamp_region(world, x0, y0, x1, y1);
+            let tx0 = x0.max(0);
+            let tx1 = x1.min(world.width() - 1);
+            for tx in tx0..=tx1 {
+                tr_world::stamp_column(world, tx);
+            }
+        }
+    }
+
+    /// 镜头视口：只读取已补齐的帧并按需挂图集；严禁在绘制阶段改写权威世界。
     pub(crate) fn prepare_viewport_tiles(&mut self, draw: &mut DrawList) {
         let sw = self.view.screen_w;
         let sh = self.view.screen_h;
@@ -368,13 +389,9 @@ impl TerrariaState {
 
         let mut block_ids = Vec::new();
         let mut wall_ids = Vec::new();
-        if let Some(world) = self.play.world.as_mut() {
-            tr_world::stamp_region(world, x0, y0, x1, y1);
+        if let Some(world) = self.play.world.as_ref() {
             let tx0 = x0.max(0);
             let tx1 = x1.min(world.width() - 1);
-            for tx in tx0..=tx1 {
-                tr_world::stamp_column(world, tx);
-            }
             let ty0 = y0.max(0);
             let ty1 = y1.min(world.height() - 1);
             for ty in ty0..=ty1 {
@@ -707,6 +724,141 @@ mod tests {
         assert!(result.is_err());
         assert_eq!(std::fs::read(&world).unwrap(), b"keep-world");
         assert!(!journal_path(&world).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn formal_save_roundtrip_preserves_slots_equipment_unknown_tail_and_time() {
+        use crate::player::{Inventory, ItemStack, Player};
+        use crate::resources::{AudioKit, Screen, TerrariaState};
+        use tr_types::ItemId;
+        let dir = test_dir("formal-roundtrip");
+        let plr_path = dir.join("Hero.plr");
+        let wld_path = dir.join("World.wld");
+        let world = tr_world::World::generate(7);
+        let props = tr_world::WldProperties {
+            title: "World".into(),
+            seed: "7".into(),
+            world_gen_version: 0,
+            world_id: 7,
+            left_world: 0,
+            right_world: world.width() * 16,
+            top_world: 0,
+            bottom_world: world.height() * 16,
+            tiles_high: world.height(),
+            tiles_wide: world.width(),
+            game_mode: 0,
+            seeds: Default::default(),
+            creation_ticks: 123456789,
+            spawn_x: world.spawn_tx,
+            spawn_y: world.spawn_ty,
+            ground_level: world.surface_level as f64,
+            rock_level: world.rock_level as f64,
+            time: 0.0,
+            day_time: true,
+            crimson: false,
+        };
+        tr_world::create_world_file(&wld_path, &world, &props).unwrap();
+        let mut wld_bytes = std::fs::read(&wld_path).unwrap();
+        wld_bytes.extend_from_slice(b"UNKNOWN_WLD_TAIL");
+        std::fs::write(&wld_path, wld_bytes).unwrap();
+
+        let mut base_inv = vec![tr_world::PlrItemSlot { net_id: 0, stack: 0, prefix: 0, favorite: false }; 58];
+        base_inv[1] = tr_world::PlrItemSlot { net_id: 14, stack: 20, prefix: 0, favorite: false };
+        let mut base_armor = vec![tr_world::PlrItemSlot { net_id: 0, stack: 0, prefix: 0, favorite: false }; 20];
+        base_armor[3] = tr_world::PlrItemSlot { net_id: 285, stack: 1, prefix: 0, favorite: false };
+        base_armor[8] = tr_world::PlrItemSlot { net_id: 91, stack: 1, prefix: 3, favorite: true };
+        let mut base_dye = vec![tr_world::PlrItemSlot { net_id: 0, stack: 0, prefix: 0, favorite: false }; 10];
+        base_dye[2] = tr_world::PlrItemSlot { net_id: 1052, stack: 1, prefix: 0, favorite: true };
+        let loadout = tr_world::PlrLoadout {
+            summary: tr_world::PlrSummary { name: "Hero".into(), difficulty: 1, playtime_ticks: 42, life: 100, max_life: 100, mana: 20, max_mana: 20, favorite: false },
+            inventory: base_inv,
+            armor_slots: base_armor,
+            dye_slots: base_dye,
+            hair_style: 1,
+            skin_variant: 0,
+            colors: Default::default(),
+        };
+        let mut plain = tr_world::new_plr_plain(&loadout, false).unwrap();
+        plain.extend_from_slice(b"UNKNOWN_PLR_TAIL");
+        std::fs::write(&plr_path, tr_world::encrypt_plr(&plain).unwrap()).unwrap();
+
+        let mut inv = Inventory::default();
+        inv.hotbar[0] = Some(ItemStack::with_metadata(ItemId::COPPER_SWORD, 1, 5, true));
+        inv.hotbar[2] = Some(ItemStack::with_metadata(ItemId(14), 7, 0, false));
+        inv.bag[1] = Some(ItemStack::with_metadata(ItemId(14), 9, 2, true));
+        inv.bag[3] = Some(ItemStack::with_metadata(ItemId(14), 4, 0, false));
+        inv.armor[0] = Some(ItemStack::with_metadata(ItemId(90), 1, 4, true));
+        inv.armor[2] = Some(ItemStack::with_metadata(ItemId(92), 1, 0, false));
+        inv.accessory = Some(ItemStack::with_metadata(ItemId(285), 1, 6, true));
+        let mut player = Player::new(100.0, 200.0);
+        player.inv = inv;
+        let mut state = TerrariaState {
+            ui: Default::default(), view: Default::default(), camera: Default::default(), play: Default::default(),
+            title_world: None, render: Default::default(),
+            audio: AudioKit { audio: spark_audio::AudioBus::silent(), sfx: crate::sfx::SfxBank::new() },
+            session: Default::default(), content_assets: tr_assets::content_boot::ContentAssets::empty(),
+            game_ui: None, hud_ui: None, minimap: Default::default(),
+        };
+        state.ui.screen = Screen::Playing;
+        state.play.world = Some(world);
+        state.play.player = Some(player);
+        state.play.world_path = Some(wld_path.clone());
+        state.play.character_path = Some(plr_path.clone());
+        state.play.world_props = Some(props);
+        state.play.day_t = 150.0;
+
+        // 失败路径：光标物品无法放回背包时取消保存，磁盘两文件与会话都不变。
+        let before_wld = std::fs::read(&wld_path).unwrap();
+        let before_plr = std::fs::read(&plr_path).unwrap();
+        {
+            let p = state.play.player.as_mut().unwrap();
+            for slot in p.inv.all_slots_mut() { *slot = Some(ItemStack::new(ItemId(3), 1)); }
+            p.inv.accessory = Some(ItemStack::new(ItemId(285), 1));
+            p.inv.armor = [None, None, None];
+            state.play.cursor_stack = Some(ItemStack::new(ItemId::COPPER_SWORD, 1));
+        }
+        let err = state.save_play_to_disk().expect_err("满背包必须拒绝保存");
+        assert!(err.contains("光标"), "{err}");
+        assert_eq!(std::fs::read(&wld_path).unwrap(), before_wld);
+        assert_eq!(std::fs::read(&plr_path).unwrap(), before_plr);
+        assert!(state.play.cursor_stack.is_some(), "失败不得清空光标持物");
+
+        // 正常路径：恢复槽位内容并结算光标持物。
+        {
+            let p = state.play.player.as_mut().unwrap();
+            let mut inv = Inventory::default();
+            inv.hotbar[0] = Some(ItemStack::with_metadata(ItemId::COPPER_SWORD, 1, 5, true));
+            inv.hotbar[2] = Some(ItemStack::with_metadata(ItemId(14), 7, 0, false));
+            inv.bag[1] = Some(ItemStack::with_metadata(ItemId(14), 9, 2, true));
+            inv.bag[3] = Some(ItemStack::with_metadata(ItemId(14), 4, 0, false));
+            inv.armor[0] = Some(ItemStack::with_metadata(ItemId(90), 1, 4, true));
+            inv.armor[2] = Some(ItemStack::with_metadata(ItemId(92), 1, 0, false));
+            inv.accessory = Some(ItemStack::with_metadata(ItemId(285), 1, 6, true));
+            p.inv = inv;
+            state.play.cursor_stack = Some(ItemStack::with_metadata(ItemId(14), 3, 0, false));
+        }
+        state.save_play_to_disk().unwrap();
+        assert!(state.play.cursor_stack.is_none(), "提交成功后清空已结算光标");
+        assert_eq!(state.play.player.as_ref().unwrap().inv.get(ItemId(14)), 7 + 9 + 4 + 3);
+
+        // 独立读回：`load_plr_loadout` + `load_world_from_wld`，不依赖产品读函数。
+        let loaded = tr_world::load_plr_loadout(&plr_path).unwrap();
+        assert_eq!(loaded.inventory[0], tr_world::PlrItemSlot { net_id: ItemId::COPPER_SWORD.0 as i32, stack: 1, prefix: 5, favorite: true });
+        assert_eq!(loaded.inventory[2], tr_world::PlrItemSlot { net_id: 14, stack: 10, prefix: 0, favorite: false }, "光标持物结算进同词缀堆");
+        assert_eq!(loaded.inventory[11], tr_world::PlrItemSlot { net_id: 14, stack: 9, prefix: 2, favorite: true });
+        assert_eq!(loaded.inventory[13], tr_world::PlrItemSlot { net_id: 14, stack: 4, prefix: 0, favorite: false });
+        assert_eq!(loaded.inventory[14], loadout.inventory[14], "未修改空槽必须保持");
+        assert_eq!(loaded.armor_slots[0], tr_world::PlrItemSlot { net_id: 90, stack: 1, prefix: 4, favorite: true });
+        assert_eq!(loaded.armor_slots[2], tr_world::PlrItemSlot { net_id: 92, stack: 1, prefix: 0, favorite: false });
+        assert_eq!(loaded.armor_slots[3], tr_world::PlrItemSlot { net_id: 285, stack: 1, prefix: 6, favorite: true });
+        assert_eq!(loaded.armor_slots[8], loadout.armor_slots[8], "未改的时装箱必须保留");
+        assert_eq!(loaded.dye_slots[2], loadout.dye_slots[2], "未改的染料槽必须保留");
+        let plr_plain = tr_world::decrypt_plr(&std::fs::read(&plr_path).unwrap()).unwrap();
+        assert!(plr_plain.windows(b"UNKNOWN_PLR_TAIL".len()).any(|w| w == b"UNKNOWN_PLR_TAIL"));
+        let wld = tr_world::load_world_from_wld(&wld_path).unwrap();
+        assert!((wld.props.time - 1800.0).abs() < 1e-3, "time={} day={}", wld.props.time, wld.props.day_time);
+        assert!(!wld.props.day_time, "150 应为夜间");
+        assert!(std::fs::read(&wld_path).unwrap().ends_with(b"UNKNOWN_WLD_TAIL"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

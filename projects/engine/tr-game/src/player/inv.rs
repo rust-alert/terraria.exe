@@ -176,7 +176,7 @@ impl Inventory {
             .chain(self.ammo.iter())
     }
 
-    fn all_slots_mut(&mut self) -> impl Iterator<Item = &mut Option<ItemStack>> {
+    pub(crate) fn all_slots_mut(&mut self) -> impl Iterator<Item = &mut Option<ItemStack>> {
         self.hotbar
             .iter_mut()
             .chain(self.bag.iter_mut())
@@ -738,10 +738,7 @@ impl Inventory {
     pub fn encode_hotbar(&self) -> String {
         self.hotbar
             .iter()
-            .map(|s| match s {
-                None => "-".into(),
-                Some(s) => format!("{}:{}", s.id.0, s.count),
-            })
+            .map(encode_stack)
             .collect::<Vec<_>>()
             .join(",")
     }
@@ -752,10 +749,7 @@ impl Inventory {
             .iter()
             .chain(self.coins.iter())
             .chain(self.ammo.iter())
-            .map(|s| match s {
-                None => "-".into(),
-                Some(s) => format!("{}:{}", s.id.0, s.count),
-            })
+            .map(encode_stack)
             .collect::<Vec<_>>()
             .join(",")
     }
@@ -764,19 +758,13 @@ impl Inventory {
     pub fn encode_armor(&self) -> String {
         self.armor
             .iter()
-            .map(|s| match s {
-                None => "-".into(),
-                Some(s) => format!("{}:{}", s.id.0, s.count),
-            })
+            .map(encode_stack)
             .collect::<Vec<_>>()
             .join(",")
     }
 
     pub fn encode_accessory(&self) -> String {
-        match &self.accessory {
-            None => String::new(),
-            Some(s) => format!("{}:{}", s.id.0, s.count),
-        }
+        encode_stack(&self.accessory)
     }
 
     /// 旧会话快照里的物品号仍是夹具编号。
@@ -889,6 +877,13 @@ fn fill_empty_slots(slots: &mut [Option<ItemStack>], id: ItemId, mut n: u32) -> 
     n
 }
 
+fn encode_stack(slot: &Option<ItemStack>) -> String {
+    match slot {
+        None => "-".to_string(),
+        Some(s) => format!("{}:{}:{}:{}", s.id.0, s.count, s.prefix, u8::from(s.favorite)),
+    }
+}
+
 fn parse_stack(part: &str) -> Option<ItemStack> {
     if part == "-" || part.is_empty() {
         return None;
@@ -896,11 +891,19 @@ fn parse_stack(part: &str) -> Option<ItemStack> {
     let mut it = part.split(':');
     let id = ItemId(it.next()?.parse().ok()?);
     let count: u32 = it.next()?.parse().ok()?;
-    // 兼容旧快照：第三段耐久已废弃，直接忽略。
     if count == 0 {
         return None;
     }
-    Some(ItemStack::new(id, count))
+    let prefix = it
+        .next()
+        .and_then(|v| v.parse::<u8>().ok())
+        .unwrap_or(0);
+    let favorite = it
+        .next()
+        .and_then(|v| v.parse::<u32>().ok())
+        .map(|v| v != 0)
+        .unwrap_or(false);
+    Some(ItemStack::with_metadata(id, count, prefix, favorite))
 }
 
 #[cfg(test)]

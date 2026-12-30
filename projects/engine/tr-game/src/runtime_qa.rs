@@ -192,3 +192,140 @@ fn harness_headless_drives_product_with_read_only_observer() {
 }
 
 
+
+#[test]
+fn boost_harness_formal_scenario_runs_terraria_product() {
+    let report = crate::run_terraria_harness_smoke();
+    assert_eq!(report.status, spark_harness::RunStatus::Passed, "{} fail={:?} diff={:?}", report.summary(), report.assertions, report.first_diff);
+    assert_eq!(report.frames_completed, 30);
+    assert_eq!(report.steps_committed, 30);
+    assert_eq!(report.windows_created, 0);
+    assert_eq!(report.pending_inputs, 0);
+    assert!(report.observations > 0);
+}
+
+#[test]
+fn draw_phase_never_mutates_authoritative_state() {
+    use spark_engine::RuntimeHost2d;
+    let mut runtime = SparkRuntime::new().with_loop_config(FrameLoopConfig::fixed_hz(60, 5));
+    runtime.insert_resource(fixture());
+    runtime.register_native(&TerrariaNativePlugin);
+    let mut host = runtime.into_host();
+    let input = Input::default();
+    host.simulate(&FrameCtx {
+        input: &input,
+        dt: 1.0 / 60.0,
+        dt_ns: 16_666_667,
+        screen_w: 1920.0,
+        screen_h: 1080.0,
+        dpi_scale: 1.0,
+        timing: Default::default(),
+    });
+    let world = host.runtime.world();
+    let before_snap = crate::product_snapshot(world).expect("产品快照");
+    let state = world.resources.get::<TerrariaState>().expect("TerrariaState");
+    let before_map = state.minimap.canonical_tiles();
+    let before_rev = state.minimap.revision();
+    let mut draw = DrawList::new(Color::rgb(0.0, 0.0, 0.0));
+    host.present_world(&mut draw);
+    let world = host.runtime.world();
+    let after_snap = crate::product_snapshot(world).expect("产品快照");
+    let state = world.resources.get::<TerrariaState>().expect("TerrariaState");
+    assert_eq!(before_snap, after_snap, "绘制不得改写权威产品状态");
+    assert_eq!(before_map, state.minimap.canonical_tiles(), "绘制不得改写小地图已揭示数据");
+    assert_eq!(before_rev, state.minimap.revision());
+}
+
+#[test]
+fn harness_600_steps_match_across_30_60_144hz_and_scheduled_input() {
+    let mut baseline: Option<(crate::ProductSnapshot, Vec<((i32, i32), [u8; 4])>)> = None;
+    for hz in [30u64, 60, 144] {
+        let mut runtime = SparkRuntime::new().with_loop_config(FrameLoopConfig::fixed_hz(60, 16));
+        runtime.insert_resource(fixture());
+        runtime.insert_resource(FrameSnapshot {
+            dt: 0.0,
+            dt_ns: 0,
+            screen_w: 1920.0,
+            screen_h: 1080.0,
+            dpi_scale: 1.0,
+            input_from_host: false,
+            input: Input::default(),
+        });
+        runtime.register_native(&TerrariaNativePlugin);
+        let mut driver = HeadlessDriver::new(runtime.into_core_runtime());
+        crate::install_product_probes(driver.inspectors_mut());
+        driver.runtime_mut().push_input_at_step(10, InputEventKind::Key { code: Key::D.code() as u32, pressed: true }).unwrap();
+        driver.runtime_mut().push_input_at_step(13, InputEventKind::Key { code: Key::D.code() as u32, pressed: false }).unwrap();
+        let dt_ns = (1_000_000_000u64 + hz - 1) / hz;
+        let mut committed = 0u64;
+        let mut frames = 0u64;
+        let mut zero_step_frames = 0u64;
+        while committed < 600 {
+            let before = committed;
+            let exec = driver.frame(dt_ns).expect("单帧推进");
+            assert!(exec.failure.is_none(), "hz={hz}: {:?}", exec.failure);
+            committed = exec.committed_steps;
+            frames += 1;
+            if committed == before { zero_step_frames += 1; }
+            assert!(frames < 4000, "hz={hz} 未在预算内完成");
+        }
+        assert_eq!(committed, 600, "hz={hz} 不得多推逻辑步");
+        if hz == 144 { assert!(zero_step_frames > 0, "144Hz 必须覆盖零逻辑步视觉帧"); }
+        let world = driver.runtime().world();
+        let snap = crate::product_snapshot(world).expect("产品快照");
+        let map = world.resources.get::<TerrariaState>().unwrap().minimap.canonical_tiles();
+        if let Some((base_snap, base_map)) = &baseline {
+            assert_eq!(base_snap, &snap, "hz={hz} 的 600 步权威产品状态须一致");
+            assert_eq!(base_map, &map, "hz={hz} 的小地图规范数据须一致");
+        } else {
+            baseline = Some((snap, map));
+        }
+    }
+    let (snap, _) = baseline.unwrap();
+    assert!(snap.player_x > 0.0);
+    assert_eq!(snap.screen, "Playing");
+}
+
+#[test]
+fn host_600_steps_draw_cadence_never_changes_authority() {
+    use spark_engine::RuntimeHost2d;
+    let mut baseline: Option<(crate::ProductSnapshot, Vec<((i32, i32), [u8; 4])>, u64)> = None;
+    for hz in [30u64, 60, 144] {
+        for draw_every in [0u64, 60] {
+            let mut runtime = SparkRuntime::new().with_loop_config(FrameLoopConfig::fixed_hz(60, 16));
+            runtime.insert_resource(fixture());
+            runtime.register_native(&TerrariaNativePlugin);
+            let mut host = runtime.into_host();
+            let input = Input::default();
+            let dt_ns = (1_000_000_000u64 + hz - 1) / hz;
+            let dt = 1.0 / hz as f32;
+            let mut frames = 0u64;
+            let mut committed = 0u64;
+            while committed < 600 {
+                host.simulate(&FrameCtx { input: &input, dt, dt_ns, screen_w: 1920.0, screen_h: 1080.0, dpi_scale: 1.0, timing: Default::default() });
+                frames += 1;
+                if draw_every > 0 && frames % draw_every == 0 {
+                    let mut d = DrawList::new(Color::rgb(0.0, 0.0, 0.0));
+                    host.present_world(&mut d);
+                    let mut u = UiRenderBatch::new();
+                    host.present_ui(&mut u);
+                }
+                committed = host.runtime.core_runtime().counters().steps_committed;
+                assert!(frames < 4000, "hz={hz} draw={draw_every} 未在预算内完成");
+            }
+            assert_eq!(committed, 600, "hz={hz} draw={draw_every}");
+            let world = host.runtime.world();
+            let snap = crate::product_snapshot(world).expect("产品快照");
+            let state = world.resources.get::<TerrariaState>().unwrap();
+            let map = state.minimap.canonical_tiles();
+            let rev = state.minimap.revision();
+            if let Some((b_snap, b_map, b_rev)) = &baseline {
+                assert_eq!(b_snap, &snap, "hz={hz} draw={draw_every} 权威状态须一致");
+                assert_eq!(b_map, &map, "hz={hz} draw={draw_every} 小地图规范数据须一致");
+                assert_eq!(b_rev, &rev, "hz={hz} draw={draw_every} 小地图版本须一致");
+            } else {
+                baseline = Some((snap, map, rev));
+            }
+        }
+    }
+}
