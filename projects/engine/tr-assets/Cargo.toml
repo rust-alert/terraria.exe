@@ -15,7 +15,10 @@ tr-content = { workspace = true }
 tr-types = { workspace = true }
 spark-types = { workspace = true }
 spark-texture = { workspace = true }
-spark-png = { workspace = true }
+media-image = { workspace = true }
+data-binary-png = { workspace = true }
 tracing = { workspace = true }
 lzxd = "0.2.7"
 serde_json = { workspace = true }
+
+

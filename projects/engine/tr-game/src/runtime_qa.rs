@@ -14,19 +14,18 @@ fn fixture()->TerrariaState {
     p.on_ground=true; p.inv.give_starter_kit();
     let mut s=TerrariaState { ui:Default::default(),view:Default::default(),camera:Default::default(),play:Default::default(),title_world:None,render:Default::default(),audio:AudioKit{audio:spark_audio::AudioBus::silent(),sfx:sfx::SfxBank::new()},session:Default::default(),content_assets:tr_assets::content_boot::ContentAssets::empty(),game_ui:None,hud_ui:None,minimap:Default::default() };
     s.camera.x=p.x-480.0;s.camera.y=p.y-270.0;
-    s.play.world=Some(w);s.play.player=Some(p);s.play.day_t=90.0;s
-}
+    s.play.world=Some(w);s.play.player=Some(p);s.play.day_t=90.0;s.ui.screen=Screen::Playing;s }
 #[test]
 fn schedule_compare(){
     let mut outcomes=vec![];
     for mode in [0,1,2] {
-        let mut r=SparkRuntime::new(); r.insert_resource(fixture()); register_terraria_scenes(&mut r); r.register_native(&TerrariaNativePlugin); r.load_scene(scenes::id::PLAYING);
+        let mut r=SparkRuntime::new(); r.insert_resource(fixture());  r.register_native(&TerrariaNativePlugin);
         let mut host=r.into_host(); let mut input=Input::default(); let mut uploads=0; let mut renders=0;
         for i in 0..120 {
             input.begin_frame();
             match i { 4=>input.on_key(Key::D, ButtonState::Pressed), 76=>input.on_key(Key::D,ButtonState::Released), 82|89|108=>input.on_key(Key::Escape,ButtonState::Pressed),83|90|109=>input.on_key(Key::Escape,ButtonState::Released),85|95=>input.on_key(Key::Digit3,ButtonState::Pressed),86|96=>input.on_key(Key::Digit3,ButtonState::Released),_=>{} }
             let (sw,sh)=if (108..=111).contains(&i) {(1280.,720.)} else {(1920.,1080.)};
-            host.simulate(&FrameCtx{input:&input,dt:1./60.,screen_w:sw,screen_h:sh,dpi_scale:1.5,timing:Default::default()});
+            host.simulate(&FrameCtx{input:&input,dt:1./60.,dt_ns:16_666_666,screen_w:sw,screen_h:sh,dpi_scale:1.5,timing:Default::default()});
             if (mode==1 && i==119) || (mode==2 && (i%10==0 || i>=118)) {
                 let mut d=DrawList::new(Color::rgb(0.,0.,0.)); host.present_world(&mut d);
                 let mut u=UiRenderBatch::new();host.present_ui(&mut u);
@@ -34,7 +33,7 @@ fn schedule_compare(){
                 if i>=118 {println!("DRAW mode={mode} i={i} uploads={} ui_texts={}",d.texture_uploads.len(),u.texts.len());}
             }
             let s=host.runtime.world().resources.get::<TerrariaState>().unwrap();let p=s.play.player.as_ref().unwrap();
-            assert_eq!(s.ui.screen,Screen::Playing);assert_eq!(host.runtime.world().resources.get::<scenes::ActiveSceneId>().unwrap().0,"playing");
+            assert_eq!(s.ui.screen,Screen::Playing);
             if [0,81,85,91,96,110,119].contains(&i) {
                 println!("FRAME mode={mode} i={i} x={} y={} bag={} slot={} w={sw} map_center={:?} under_map={:?} craft={:?}",p.x,p.y,s.play.bag_open,p.inv.hotbar_sel,s.hud_pointer_at(sw-260.,320.),s.hud_pointer_at(sw-105.,294.),s.hud_pointer_at(68.,if sh<800.{585.}else{698.}));
             }
@@ -80,26 +79,27 @@ fn six_hundred_fixed_steps_match_at_30_60_144_visual_hz() {
     for rate in [30u32, 60, 144] {
         let mut r = SparkRuntime::new();
         r.insert_resource(fixture());
-        register_terraria_scenes(&mut r);
+        
         r.register_native(&TerrariaNativePlugin);
-        r.load_scene(scenes::id::PLAYING);
-        let mut host = RuntimeHost2d::new(r, FrameLoopConfig::fixed(1.0 / 60.0, 5));
+        let mut host = RuntimeHost2d::new(r, FrameLoopConfig::fixed_hz(60, 5));
         let mut input = Input::default();
         let mut captured = None;
         let dt = 1.0 / rate as f32;
+        let mut steps = 0u64;
         for frame_idx in 0..(rate as usize * 15) {
             input.begin_frame();
             host.simulate(&FrameCtx {
                 input: &input,
                 dt,
+                dt_ns: (1_000_000_000 + u64::from(rate) - 1) / u64::from(rate),
                 screen_w: 1280.0,
                 screen_h: 720.0,
                 dpi_scale: 1.0,
                 timing: Default::default(),
             });
-            let steps = (host.frame_loop().clock().elapsed_seconds * 60.0).round() as u32;
+            steps += u64::from(host.frame_loop().last_report().committed_steps);
             if frame_idx == 0 {
-                assert!(steps <= 5, "单帧不得超过最大追帧预算");
+                assert!(host.frame_loop().last_report().committed_steps <= 5, "单帧不得超过最大追帧预算");
             }
             if steps >= 600 {
                 let state = host.runtime.world().resources.get::<TerrariaState>().unwrap();
@@ -108,9 +108,11 @@ fn six_hundred_fixed_steps_match_at_30_60_144_visual_hz() {
             }
         }
         let digest = captured.unwrap_or_else(|| panic!("{rate} Hz 未推进到第 600 步"));
-        println!("FIXED_STEPS rate={rate} {digest}");
+        println!("FIXED_STEPS rate={rate} steps={steps} {digest}");
         results.push(digest);
     }
     assert_eq!(results[0], results[1], "30/60 Hz 600 步结果不一致");
     assert_eq!(results[1], results[2], "60/144 Hz 600 步结果不一致");
 }
+
+

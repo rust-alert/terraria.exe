@@ -49,20 +49,21 @@ impl RgbaImage {
         Self::from_rgba8(width, height, rgba)
     }
 
-    /// 读 PNG（`spark-png`）。
+    /// 读 PNG（Boost `media-image`）。
     pub fn load_png(path: impl AsRef<Path>) -> Result<Self, SparkError> {
-        let upload = spark_png::decode_path(path, spark_png::DecodeOptions::srgb())?;
-        Self::from_rgba8(
-            upload.desc.width,
-            upload.desc.height,
-            upload.data.bytes.as_ref().to_vec(),
-        )
+        let bytes = std::fs::read(path).map_err(|e| {
+            SparkError::new(codes::image_decode()).arg("message", ErrorArg::String(e.to_string().into()))
+        })?;
+        Self::load_png_bytes(&bytes)
     }
 
     /// 内存 PNG。
     pub fn load_png_bytes(bytes: &[u8]) -> Result<Self, SparkError> {
-        let (w, h, rgba) = spark_png::decode_rgba8(bytes)?;
-        Self::from_rgba8(w, h, rgba)
+        let decoded = media_image::decode_png(bytes, media_image::DecodeLimits::unbounded()).map_err(|e| {
+            SparkError::new(codes::image_decode()).arg("message", ErrorArg::String(format!("{e:?}").into()))
+        })?;
+        let bitmap = decoded.bitmap;
+        Self::from_rgba8(bitmap.width, bitmap.height, bitmap.rgba)
     }
 
     pub fn width(&self) -> u32 {
@@ -83,7 +84,9 @@ impl RgbaImage {
 
     /// 写出 PNG。
     pub fn save_png(&self, path: impl AsRef<Path>) -> Result<(), SparkError> {
-        spark_png::encode_path(path, self.width, self.height, &self.rgba)
+        data_binary_png::write_png(path.as_ref(), self.width, self.height, &self.rgba).map_err(|e| {
+            SparkError::new(codes::image_encode()).arg("message", ErrorArg::String(format!("{e:?}").into()))
+        })
     }
 
     pub fn bounds(&self) -> Rect {

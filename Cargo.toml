@@ -23,24 +23,28 @@ tr-world = { path = "projects/engine/tr-world" }
 tr-game = { path = "projects/engine/tr-game" }
 tr-napi = { path = "projects/bindings/tr-napi" }
 tr-wasm = { path = "projects/bindings/tr-wasm" }
-# Spark 依赖固定到已验证的完整 Git 修订；升级须成组更新并重新验证。
-# 本机 path 覆盖只放在已 gitignore 的 `.cargo/config.toml`，不改变发行解析。
-spark-types = { git = "https://github.com/game-gpt/SparkleEngine.git", rev = "a412dae5ae046acd302fab37778aac3134a4d61f" }
-spark-ecs = { git = "https://github.com/game-gpt/SparkleEngine.git", rev = "a412dae5ae046acd302fab37778aac3134a4d61f" }
-spark-input = { git = "https://github.com/game-gpt/SparkleEngine.git", rev = "a412dae5ae046acd302fab37778aac3134a4d61f" }
-spark-localization = { git = "https://github.com/game-gpt/SparkleEngine.git", rev = "a412dae5ae046acd302fab37778aac3134a4d61f" }
-spark-renderer = { git = "https://github.com/game-gpt/SparkleEngine.git", rev = "a412dae5ae046acd302fab37778aac3134a4d61f" }
-spark-engine = { git = "https://github.com/game-gpt/SparkleEngine.git", rev = "a412dae5ae046acd302fab37778aac3134a4d61f" }
-spark-widget = { git = "https://github.com/game-gpt/SparkleEngine.git", rev = "a412dae5ae046acd302fab37778aac3134a4d61f" }
-spark-audio = { git = "https://github.com/game-gpt/SparkleEngine.git", rev = "a412dae5ae046acd302fab37778aac3134a4d61f" }
-spark-texture = { git = "https://github.com/game-gpt/SparkleEngine.git", rev = "a412dae5ae046acd302fab37778aac3134a4d61f" }
-spark-png = { git = "https://github.com/game-gpt/SparkleEngine.git", rev = "a412dae5ae046acd302fab37778aac3134a4d61f" }
-spark-asset = { git = "https://github.com/game-gpt/SparkleEngine.git", rev = "a412dae5ae046acd302fab37778aac3134a4d61f" }
+# Spark 依赖统一指向 Boost projects/sparkle（本地 path 换源，待正式发布后改为锁定版本）。
+spark-types = { package = "sparkle-types", path = "E:/vmz 全栈开发/boost.rs/projects/sparkle/sparkle.types" }
+spark-ecs = { package = "sparkle-ecs", path = "E:/vmz 全栈开发/boost.rs/projects/sparkle/sparkle.ecs" }
+spark-input = { package = "sparkle-input", path = "E:/vmz 全栈开发/boost.rs/projects/sparkle/sparkle.input" }
+spark-localization = { package = "sparkle-localization", path = "E:/vmz 全栈开发/boost.rs/projects/sparkle/sparkle.localization" }
+spark-renderer = { package = "sparkle-renderer", path = "E:/vmz 全栈开发/boost.rs/projects/sparkle/sparkle.renderer" }
+spark-engine = { package = "sparkle-runtime", path = "E:/vmz 全栈开发/boost.rs/projects/sparkle/sparkle.runtime" }
+spark-widget = { package = "sparkle-widget", path = "E:/vmz 全栈开发/boost.rs/projects/sparkle/sparkle.widget" }
+spark-audio = { package = "sparkle-audio", path = "E:/vmz 全栈开发/boost.rs/projects/sparkle/sparkle.audio" }
+spark-texture = { package = "sparkle-texture", path = "E:/vmz 全栈开发/boost.rs/projects/sparkle/sparkle.texture" }
+media-image = { path = "E:/vmz 全栈开发/boost.rs/projects/media/media.image" }
+data-binary-png = { package = "data-binary-png", path = "E:/vmz 全栈开发/boost.rs/projects/data/data.binary.png" }
+spark-asset = { package = "sparkle-asset", path = "E:/vmz 全栈开发/boost.rs/projects/sparkle/sparkle.asset" }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 serde_json = "1"
 wae-napi = { git = "https://github.com/doki-land/wae-framework.git", rev = "ddaf2c9ab469e0c1c9b3089a90ab904579f0bc31" }
+
 [profile.release]
 opt-level = 3
 codegen-units = 1
 lto = true
+
+
+

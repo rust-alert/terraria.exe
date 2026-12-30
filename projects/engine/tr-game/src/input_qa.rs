@@ -7,17 +7,16 @@ fn fixture()->TerrariaState {
     p.on_ground=true; p.inv.give_starter_kit();
     let mut s=TerrariaState { ui:Default::default(),view:Default::default(),camera:Default::default(),play:Default::default(),title_world:None,render:Default::default(),audio:AudioKit{audio:spark_audio::AudioBus::silent(),sfx:sfx::SfxBank::new()},session:Default::default(),content_assets:tr_assets::content_boot::ContentAssets::empty(),game_ui:None,hud_ui:None,minimap:Default::default() };
     s.camera.x=p.x-480.0;s.camera.y=p.y-270.0;
-    s.play.world=Some(w);s.play.player=Some(p);s.play.day_t=90.0;s
-}
+    s.play.world=Some(w);s.play.player=Some(p);s.play.day_t=90.0;s.ui.screen=crate::resources::Screen::Playing;s }
 use super::*;
 use spark_input::{Input,ButtonState,Key,MouseBtn};
 use spark_renderer::{WindowPump2d,FrameCtx};
 use tr_types::ItemId;
 fn run(mut s:TerrariaState,sw:f32,sh:f32,mouse:(f32,f32),aim:bool)->TerrariaState {
-    let mut r=SparkRuntime::new(); s.play.bag_open=!aim; r.insert_resource(s);register_terraria_scenes(&mut r);r.register_native(&TerrariaNativePlugin);r.load_scene(scenes::id::PLAYING);
+    let mut r=SparkRuntime::new(); s.play.bag_open=!aim; r.insert_resource(s);r.register_native(&TerrariaNativePlugin);
     let mut h=r.into_host();let mut input=Input::default();input.begin_frame();input.on_cursor(mouse.0,mouse.1);
     if aim {input.on_key(Key::Q,ButtonState::Pressed)} else {input.on_mouse_button(MouseBtn::Left,ButtonState::Pressed)}
-    h.simulate(&FrameCtx{input:&input,dt:1./60.,screen_w:sw,screen_h:sh,dpi_scale:1.5,timing:Default::default()});
+    h.simulate(&FrameCtx{input:&input,dt:1./60.,dt_ns:16_666_666,screen_w:sw,screen_h:sh,dpi_scale:1.5,timing:Default::default()});
     h.runtime.world_mut().resources.remove::<TerrariaState>().unwrap()
 }
 #[test]
@@ -122,3 +121,5 @@ fn aim_follows_mouse_in_all_quadrants_and_cameras() {
         assert!((aim_x - tx).abs() < 0.01 && (aim_y - ty).abs() < 0.01);
     }
 }
+
+

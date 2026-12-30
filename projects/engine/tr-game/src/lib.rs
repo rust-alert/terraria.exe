@@ -14,7 +14,6 @@
 
 mod resources;
 mod runtime;
-mod scenes;
 mod state;
 mod coin;
 mod container;
@@ -55,7 +54,6 @@ pub use tr_assets::content_export::{extract_content, unpack_content};
 
 use crate::resources::TerrariaState;
 use crate::runtime::TerrariaNativePlugin;
-use crate::scenes::register_terraria_scenes;
 
 /// `terraria emulate --path` 的运行参数。
 #[derive(Debug, Clone)]
@@ -121,7 +119,6 @@ pub fn run_emulate(opts: EmulateOptions) -> Result<(), String> {
     state.content_assets = assets;
     let mut runtime = SparkRuntime::new();
     runtime.insert_resource(state);
-    register_terraria_scenes(&mut runtime);
     runtime.register_native(&TerrariaNativePlugin);
 
     // 统一使用 Spark 固定 60 Hz 逻辑步；窗口帧率只决定每帧推进 0..=5 个子步。
@@ -133,7 +130,7 @@ pub fn run_emulate(opts: EmulateOptions) -> Result<(), String> {
             clear_color: [0.12, 0.05, 0.18, 1.0],
         },
         runtime,
-        FrameLoopConfig::fixed(1.0 / 60.0, 5),
+        FrameLoopConfig::fixed_hz(60, 5),
     )
     .map_err(|e| e.to_string())
 }
