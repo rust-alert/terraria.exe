@@ -11,7 +11,7 @@ use spark_types::{Color, Rect};
 use spark_renderer::{DrawList, HudCanvas, TextureId};
 
 use tr_assets::content_boot::ContentAssets;
-use tr_assets::{TextureFailKind, classify_texture_error, decode_texture_file};
+use tr_assets::{TextureFailKind, classify_texture_error};
 
 #[derive(Debug, Clone, Copy)]
 struct Tex {
@@ -52,6 +52,14 @@ impl TitleChrome {
         Self::default()
     }
 
+    /// 交还标题铬件纹理并清空报告，下次 `ensure` 重新上传。
+    pub fn release(&mut self, draw: &mut DrawList) {
+        for tex in [self.logo.as_ref(), self.cursor.as_ref()].into_iter().flatten() {
+            draw.release_texture(tex.id);
+        }
+        *self = Self::default();
+    }
+
     /// 必需槽是否齐全（Logo + 光标）。背景贴图由 `SkyAtlas` 独立装载。
     pub fn is_healthy(&self) -> bool {
         self.ready && self.logo.is_some() && self.cursor.is_some()
@@ -69,16 +77,14 @@ impl TitleChrome {
         self.ready = true;
         self.reports.clear();
 
-        self.logo = upload_slot(
-            draw,
+        self.logo = upload_slot(draw, assets,
             &mut self.reports,
             "logo",
             "Logo.xnb",
             assets.title_logo.as_deref(),
             true,
         );
-        self.cursor = upload_slot(
-            draw,
+        self.cursor = upload_slot(draw, assets,
             &mut self.reports,
             "cursor",
             "UI/Cursor_0.xnb",
@@ -298,6 +304,7 @@ impl TitleChrome {
 
 fn upload_slot(
     draw: &mut DrawList,
+    assets: &ContentAssets,
     reports: &mut Vec<TitleSlotReport>,
     slot: &'static str,
     expected_name: &str,
@@ -316,7 +323,7 @@ fn upload_slot(
         return None;
     };
     let path_s = path.display().to_string();
-    let tex = match decode_texture_file(path) {
+    let tex = match assets.decode_xnb(path) {
         Ok(t) => t,
         Err(e) => {
             let kind = classify_texture_error(&e);

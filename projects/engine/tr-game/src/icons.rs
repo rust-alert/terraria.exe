@@ -38,6 +38,14 @@ impl IconAtlas {
         }
     }
 
+    /// 交还本图集持有的全部 GPU 纹理并清空缓存。
+    pub fn release(&mut self, draw: &mut DrawList) {
+        for id in self.icons.values() {
+            draw.release_texture(*id);
+        }
+        *self = Self::new();
+    }
+
     /// 首帧上传。优先内容包 PNG（原尺寸）。
     pub fn ensure(&mut self, draw: &mut DrawList, assets: &tr_assets::content_boot::ContentAssets) {
         if self.ready {
@@ -56,7 +64,7 @@ impl IconAtlas {
             if let Some((tex, w, h)) = assets
                 .item_icon
                 .get(&id)
-                .and_then(|p| upload_png(draw, p))
+                .and_then(|p| upload_png(draw, assets, p))
             {
                 self.icons.insert(id.0, tex);
                 self.icon_size.insert(id.0, (w as f32, h as f32));
@@ -128,7 +136,7 @@ fn sheet_icon_by_file(
         }
         path_buf.as_path()
     };
-    let tex = tr_assets::xnb::decode_texture_file(path).ok()?;
+    let tex = assets.decode_xnb(path).ok()?;
     let image = RgbaImage::from_rgba8(tex.width, tex.height, tex.rgba).ok()?;
     let uv = icon_frame_uv(&image);
     let (w, h) = (image.width(), image.height());
@@ -156,8 +164,8 @@ fn upload_rgba(draw: &mut DrawList, w: u32, h: u32, rgba: Vec<u8>) -> Option<Tex
     }
 }
 
-fn upload_png(draw: &mut DrawList, path: &Path) -> Option<(TextureId, u32, u32)> {
-    let (w, h, rgba) = tr_assets::content_boot::ContentAssets::load_rgba(path)?;
+fn upload_png(draw: &mut DrawList, assets: &tr_assets::content_boot::ContentAssets, path: &Path) -> Option<(TextureId, u32, u32)> {
+    let (w, h, rgba) = assets.decode_png(path)?;
     let id = upload_rgba(draw, w, h, rgba)?;
     Some((id, w, h))
 }

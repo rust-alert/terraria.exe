@@ -26,6 +26,14 @@ struct AvatarEntry {
 }
 
 impl AvatarCache {
+    /// 交还存档头像纹理并清空条目。
+    pub fn release(&mut self, draw: &mut DrawList) {
+        for entry in self.entries.drain(..).flatten() {
+            draw.release_texture(entry.tex);
+        }
+        self.paths.clear();
+    }
+
     pub fn sync(
         &mut self,
         draw: &mut DrawList,
@@ -35,7 +43,9 @@ impl AvatarCache {
         let paths: Vec<std::path::PathBuf> = characters.iter().map(|c| c.path.clone()).collect();
         if self.paths != paths {
             self.paths = paths;
-            self.entries.clear();
+            for entry in self.entries.drain(..).flatten() {
+                draw.release_texture(entry.tex);
+            }
             self.entries.resize_with(characters.len(), || None);
         }
         for (i, ch) in characters.iter().enumerate() {
@@ -49,19 +59,20 @@ impl AvatarCache {
             }
             let Some(load) = tr_world::load_plr_loadout(&ch.path).ok() else {
                 if let Some(slot) = self.entries.get_mut(i) {
-                    *slot = None;
+                    if let Some(old) = slot.take() { draw.release_texture(old.tex); }
                 }
                 continue;
             };
             let appearance = PlayerAppearance::from_loadout(&load);
             let Some((rgba, w, h)) = PlayerAtlas::compose_vanilla(assets, &appearance) else {
                 if let Some(slot) = self.entries.get_mut(i) {
-                    *slot = None;
+                    if let Some(old) = slot.take() { draw.release_texture(old.tex); }
                 }
                 continue;
             };
             if let Ok(tex) = draw.create_texture(w, h, rgba) {
                 if let Some(slot) = self.entries.get_mut(i) {
+                    if let Some(old) = slot.take() { draw.release_texture(old.tex); }
                     *slot = Some(AvatarEntry { modified, tex, w, h });
                 }
             }
@@ -184,6 +195,14 @@ impl PlayerAtlas {
         Self::default()
     }
 
+    /// 交还玩家图集 GPU 纹理并清空外观缓存与头像像素。
+    pub fn release(&mut self, draw: &mut DrawList) {
+        if let Some(sheet) = self.sheet.take() {
+            draw.release_texture(sheet.tex);
+        }
+        *self = Self::default();
+    }
+
     pub fn ensure(&mut self, draw: &mut DrawList, assets: &tr_assets::content_boot::ContentAssets) {
         if self.sheet.is_none() {
             self.ensure_for(draw, assets, &PlayerAppearance::default());
@@ -245,13 +264,13 @@ impl PlayerAtlas {
         let load = |id: u8| {
             find_player_layer(assets, appearance.skin_variant, id)
                 .or_else(|| find_player_layer(assets, 0, id))
-                .and_then(|p| tr_assets::xnb::decode_texture_file(p).ok())
+                .and_then(|p| assets.decode_xnb(p).ok())
         };
         let head = load(0)?;
         let eye_white = load(1);
         let eye = load(2);
         let hair = find_hair_layer(assets, appearance.hair_style)
-            .and_then(|p| tr_assets::xnb::decode_texture_file(p).ok());
+            .and_then(|p| assets.decode_xnb(p).ok());
         let (w, h) = (84u32, 84u32);
         let mut rgba = vec![0u8; (w * h * 4) as usize];
         // 原版：position = (42,42)，origin = 40×56 格中心 (20,28) → 左上角 (22,14)。
@@ -286,14 +305,14 @@ impl PlayerAtlas {
             let path = find_player_layer(assets, appearance.skin_variant, id)
                 .or_else(|| find_player_layer(assets, 0, id));
             let Some(path) = path else { continue };
-            match tr_assets::xnb::decode_texture_file(path) {
+            match assets.decode_xnb(path) {
                 Ok(tex) if layer_layout_ok(&tex) => by_id[id as usize] = Some(tex),
                 Ok(tex) => tracing::warn!(id, w = tex.width, h = tex.height, "玩家图层尺寸未识别"),
                 Err(e) => tracing::warn!(id, error = %e, "玩家图层解码失败"),
             }
         }
         let hair_tex = find_hair_layer(assets, appearance.hair_style)
-            .and_then(|p| tr_assets::xnb::decode_texture_file(p).ok());
+            .and_then(|p| assets.decode_xnb(p).ok());
 
         if by_id[0].is_none() && by_id[3].is_none() && by_id[7].is_none() {
             tracing::warn!("玩家基础图层全部缺失，跳过角色绘制");

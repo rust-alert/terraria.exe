@@ -6,6 +6,7 @@
 
 use tr_content::queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries};
 
+use tr_assets::content_boot::ContentAssets;
 use spark_types::{Color, Rect};
 use spark_renderer::{DrawList, TextureId};
 use tr_types::BlockId;
@@ -52,22 +53,33 @@ impl TreeAtlas {
         Self::default()
     }
 
+    /// 交还树干/树冠/侧枝纹理并清空装载状态。
+    pub fn release(&mut self, draw: &mut DrawList) {
+        for sheet in [self.trunks.take(), self.tops.take(), self.branches.take()]
+            .into_iter()
+            .flatten()
+        {
+            draw.release_texture(sheet.tex);
+        }
+        self.ready = false;
+    }
+
     pub fn ready(&self) -> bool {
         self.trunks.is_some() || self.tops.is_some()
     }
 
-    pub fn ensure(&mut self, draw: &mut DrawList, install: Option<&std::path::Path>) {
+    pub fn ensure(&mut self, draw: &mut DrawList, assets: &ContentAssets) {
         if self.ready {
             return;
         }
         self.ready = true;
-        let Some(root) = install else {
+        let Some(root) = assets.install_root.as_deref() else {
             return;
         };
         let images = root.join("Content").join("Images");
-        self.trunks = upload(draw, &images.join("Tiles_5.xnb"));
-        self.tops = upload(draw, &images.join("Tree_Tops_0.xnb"));
-        self.branches = upload(draw, &images.join("Tree_Branches_0.xnb"));
+        self.trunks = upload(draw, assets, &images.join("Tiles_5.xnb"));
+        self.tops = upload(draw, assets, &images.join("Tree_Tops_0.xnb"));
+        self.branches = upload(draw, assets, &images.join("Tree_Branches_0.xnb"));
         tracing::info!(
             trunks = self.trunks.is_some(),
             tops = self.tops.is_some(),
@@ -151,12 +163,12 @@ impl TreeAtlas {
     }
 }
 
-fn upload(draw: &mut DrawList, path: &std::path::Path) -> Option<Sheet> {
+fn upload(draw: &mut DrawList, assets: &ContentAssets, path: &std::path::Path) -> Option<Sheet> {
     if !path.is_file() {
         tracing::warn!(path = %path.display(), "缺少树贴图");
         return None;
     }
-    let tex = tr_assets::xnb::decode_texture_file(path).ok()?;
+    let tex = assets.decode_xnb(path).ok()?;
     if tex.width == 0 || tex.height == 0 {
         return None;
     }

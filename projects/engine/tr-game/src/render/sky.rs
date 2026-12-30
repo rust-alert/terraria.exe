@@ -2,6 +2,7 @@
 
 use std::sync::Mutex;
 
+use tr_assets::content_boot::ContentAssets;
 use spark_types::{Color, Rect};
 use spark_renderer::{DrawList, TextureId};
 use tr_world::BiomeId;
@@ -375,6 +376,34 @@ impl SkyAtlas {
         Self::default()
     }
 
+    /// 交还天空、日月星、云层与全部背景层纹理并重置装载状态。
+    pub fn release(&mut self, draw: &mut DrawList) {
+        let mut ids = Vec::new();
+        for layer in [
+            self.sky.as_ref(),
+            self.sun.as_ref(),
+            self.moon.as_ref(),
+            self.bg_mount_far.as_ref(),
+            self.bg_mount_near.as_ref(),
+            self.bg_forest_far.as_ref(),
+            self.bg_forest_mid.as_ref(),
+            self.bg_forest_near.as_ref(),
+            self.bg_cave_lip.as_ref(),
+            self.bg_cave_fill.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .chain(self.stars.iter())
+        .chain(self.cloud_layers.iter())
+        {
+            ids.push(layer.tex);
+        }
+        for id in ids {
+            draw.release_texture(id);
+        }
+        *self = Self::default();
+    }
+
     /// 原版森林地下背景贴图（`Background_1` 唇边、`Background_2` 洞穴土壁）。
     pub(crate) fn cave_layers(&self) -> (Option<SkyLayer>, Option<SkyLayer>) {
         (self.bg_cave_lip, self.bg_cave_fill)
@@ -396,12 +425,12 @@ impl SkyAtlas {
         let root = assets.install_root.as_deref();
         if let Some(root) = root {
             let images = root.join("Content").join("Images");
-            self.sky = upload_path(draw, Some(images.join("Background_0.xnb")).as_deref());
-            self.sun = upload_path(draw, Some(images.join("Sun.xnb")).as_deref());
-            self.moon = upload_path(draw, Some(images.join("Moon_0.xnb")).as_deref());
+            self.sky = upload_path(draw, assets, Some(images.join("Background_0.xnb")).as_deref());
+            self.sun = upload_path(draw, assets, Some(images.join("Sun.xnb")).as_deref());
+            self.moon = upload_path(draw, assets, Some(images.join("Moon_0.xnb")).as_deref());
             self.star_sprites = spawn_star_field(0x5EED_1234_ABCD_0001);
         for i in 0..4 {
-            if let Some(s) = upload_path(draw, Some(images.join(format!("Star_{i}.xnb"))).as_deref()) {
+            if let Some(s) = upload_path(draw, assets, Some(images.join(format!("Star_{i}.xnb"))).as_deref()) {
                 self.stars.push(s);
             }
         }
@@ -411,7 +440,7 @@ impl SkyAtlas {
             // 原版 `TextureAssets.Cloud[0..21]`：普通云 0..3、中距 4..8、远云 9..13、近云 14..17、风雨云 18..21。
             for i in 0..22 {
                 let p = images.join(format!("Cloud_{i}.xnb"));
-                if let Some(c) = upload_path(draw, Some(p.as_path())) {
+                if let Some(c) = upload_path(draw, assets, Some(p.as_path())) {
                     self.cloud_layers.push(c);
                 }
             }
@@ -419,14 +448,14 @@ impl SkyAtlas {
         if let Some(root) = root {
             let images = root.join("Content").join("Images");
             // 原版森林 bgStyle=0 默认组（WorldGen.SetForestBGSet）：山层 7/8，林带层 9/10/11。
-            self.bg_mount_far = upload_path(draw, Some(images.join("Background_7.xnb").as_path()));
-            self.bg_mount_near = upload_path(draw, Some(images.join("Background_8.xnb").as_path()));
-            self.bg_forest_far = upload_path(draw, Some(images.join("Background_9.xnb").as_path()));
-            self.bg_forest_mid = upload_path(draw, Some(images.join("Background_10.xnb").as_path()));
-            self.bg_forest_near = upload_path(draw, Some(images.join("Background_11.xnb").as_path()));
+            self.bg_mount_far = upload_path(draw, assets, Some(images.join("Background_7.xnb").as_path()));
+            self.bg_mount_near = upload_path(draw, assets, Some(images.join("Background_8.xnb").as_path()));
+            self.bg_forest_far = upload_path(draw, assets, Some(images.join("Background_9.xnb").as_path()));
+            self.bg_forest_mid = upload_path(draw, assets, Some(images.join("Background_10.xnb").as_path()));
+            self.bg_forest_near = upload_path(draw, assets, Some(images.join("Background_11.xnb").as_path()));
             // 原版 `OldDrawBackground` 森林 undergroundBackground=0：array3[0]=1, array3[1]=2。
-            self.bg_cave_lip = upload_path(draw, Some(images.join("Background_1.xnb").as_path()));
-            self.bg_cave_fill = upload_path(draw, Some(images.join("Background_2.xnb").as_path()));
+            self.bg_cave_lip = upload_path(draw, assets, Some(images.join("Background_1.xnb").as_path()));
+            self.bg_cave_fill = upload_path(draw, assets, Some(images.join("Background_2.xnb").as_path()));
         }
         tracing::info!(
             sky = self.sky.is_some(),
@@ -441,12 +470,12 @@ impl SkyAtlas {
     }
 }
 
-fn upload_path(draw: &mut DrawList, path: Option<&std::path::Path>) -> Option<SkyLayer> {
+fn upload_path(draw: &mut DrawList, assets: &ContentAssets, path: Option<&std::path::Path>) -> Option<SkyLayer> {
     let path = path?;
     if !path.is_file() {
         return None;
     }
-    let tex = tr_assets::xnb::decode_texture_file(path).ok()?;
+    let tex = assets.decode_xnb(path).ok()?;
     if tex.width == 0 || tex.height == 0 {
         return None;
     }

@@ -12,6 +12,11 @@ pub struct ProjectileAtlas {
 }
 
 impl ProjectileAtlas {
+    /// 交还全部投射物纹理。
+    pub fn release(&mut self, draw: &mut DrawList) {
+        for (_, (tex, _, _)) in self.textures.drain() { draw.release_texture(tex); }
+    }
+
     pub fn ensure(&mut self, draw: &mut DrawList, assets: &ContentAssets, type_id: u16) {
         if self.textures.contains_key(&type_id) {
             return;
@@ -20,7 +25,7 @@ impl ProjectileAtlas {
             return;
         };
         let path = root.join(format!("Content/Images/Projectile_{type_id}.xnb"));
-        let Ok(decoded) = tr_assets::xnb::decode_texture_file(&path) else {
+        let Ok(decoded) = assets.decode_xnb(&path) else {
             return;
         };
         let Ok(tex) = draw.create_texture(decoded.width, decoded.height, decoded.rgba) else {

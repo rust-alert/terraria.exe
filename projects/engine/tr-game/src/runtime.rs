@@ -181,6 +181,36 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
     let Some(mut state) = world.resources.remove::<TerrariaState>() else {
         return;
     };
+    // 资源生命周期：轮询安装贴图变化 -> 交还全部 GPU 纹理并清空解码缓存，下一帧按新文件重建。
+    let reload_polled = state.content_assets.poll_resource_changes_throttled();
+    let cache_generation = state.content_assets.resource_generation();
+    if reload_polled || state.render.assets_generation != cache_generation {
+        let before = state.content_assets.resource_stats();
+        state.render.release_all(draw);
+        let freed = state.content_assets.release_decoded_resources();
+        state.render.assets_generation = state.content_assets.resource_generation();
+        tracing::info!(
+            event = "tr.resource.hot_reload",
+            previous_entries = before.entries,
+            freed_bytes = freed,
+            generation = state.render.assets_generation,
+            "资源发生变化，已释放 GPU 图集与 CPU 解码缓存"
+        );
+    }
+    let is_playing = matches!(state.ui.screen, Screen::Playing);
+    if !is_playing && state.render.gameplay_resident {
+        state.render.release_gameplay(draw);
+        let stats = state.content_assets.resource_stats();
+        tracing::info!(
+            event = "tr.resource.unload",
+            entries = stats.entries,
+            bytes = stats.bytes,
+            "退出游玩，已释放游玩期 GPU 图集"
+        );
+    }
+    if is_playing {
+        state.render.gameplay_resident = true;
+    }
     let mut ui_batch = UiRenderBatch::new();
     match state.ui.screen {
         Screen::Title
@@ -197,7 +227,7 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
             state
                 .render
                 .tree_atlas
-                .ensure(draw, state.content_assets.install_root.as_deref());
+                .ensure(draw, &state.content_assets);
             if state.title_world.is_none() {
                 state.title_world = Some(tr_world::World::generate(7));
             }
@@ -230,7 +260,7 @@ fn terraria_draw(world: &mut World, _frame: &spark_engine::RenderFrame2d, draw: 
             state
                 .render
                 .tree_atlas
-                .ensure(draw, state.content_assets.install_root.as_deref());
+                .ensure(draw, &state.content_assets);
             if let Some(p) = state.play.player.as_ref() {
                 let mut nets: Vec<u32> = p
                     .inv

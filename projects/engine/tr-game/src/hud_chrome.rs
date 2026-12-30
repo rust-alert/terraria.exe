@@ -5,7 +5,6 @@ use std::path::Path;
 
 use spark_renderer::{DrawList, TextureId};
 
-use tr_assets::xnb::decode_texture_file;
 
 #[derive(Debug, Clone, Copy)]
 struct Tex {
@@ -178,6 +177,49 @@ impl HudChrome {
         Self::default()
     }
 
+    /// 交还 HUD 持有的纹理并清空装载状态；下次 `ensure` 会重新上传。
+    pub fn release(&mut self, draw: &mut DrawList) {
+        let mut ids = std::collections::HashSet::new();
+        for id in [
+            self.white,
+            self.minimap_map,
+            self.heart,
+            self.mana,
+            self.inv_back,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            ids.insert(id);
+        }
+        for tex in [
+            self.world_crimson.as_ref(),
+            self.world_corruption.as_ref(),
+            self.player_background.as_ref(),
+            self.panel_background.as_ref(),
+            self.panel_border.as_ref(),
+            self.inner_panel_background.as_ref(),
+            self.divider.as_ref(),
+            self.btn_play.as_ref(),
+            self.btn_delete.as_ref(),
+            self.btn_fav_active.as_ref(),
+            self.btn_fav_inactive.as_ref(),
+            self.btn_cloud_active.as_ref(),
+            self.btn_cloud_inactive.as_ref(),
+            self.btn_rename.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        .chain(self.fancy.iter().flatten())
+        {
+            ids.insert(tex.id);
+        }
+        for id in ids {
+            draw.release_texture(id);
+        }
+        *self = Self::default();
+    }
+
     pub fn ensure(&mut self, draw: &mut DrawList, assets: &tr_assets::content_boot::ContentAssets) {
         if self.ready {
             return;
@@ -186,55 +228,48 @@ impl HudChrome {
         self.white = draw.create_texture(4, 4, vec![255u8; 4 * 4 * 4]).ok();
         let images = assets.install_root.as_ref().map(|r| r.join("Content").join("Images"));
         let images_ui = images.as_ref().map(|p| p.join("UI"));
-        self.world_crimson = upload_named(
-            draw,
+        self.world_crimson = upload_named(draw, assets,
             images_ui.as_ref().map(|p| p.join("IconCrimson.xnb")).as_deref(),
         );
-        self.world_corruption = upload_named(
-            draw,
+        self.world_corruption = upload_named(draw, assets,
             images_ui.as_ref().map(|p| p.join("IconCorruption.xnb")).as_deref(),
         );
         // 原版 `UICharacter._texture = Images/UI/PlayerBackground`（59×58）。
-        self.player_background = upload_named(
-            draw,
+        self.player_background = upload_named(draw, assets,
             images_ui.as_ref().map(|p| p.join("PlayerBackground.xnb")).as_deref(),
         );
         // 原版 `UIPanel` 的 9-slice 底图/边框（`Images/UI/PanelBackground`、`PanelBorder`）。
-        self.panel_background = upload_named(
-            draw,
+        self.panel_background = upload_named(draw, assets,
             images_ui.as_ref().map(|p| p.join("PanelBackground.xnb")).as_deref(),
         );
-        self.panel_border = upload_named(
-            draw,
+        self.panel_border = upload_named(draw, assets,
             images_ui.as_ref().map(|p| p.join("PanelBorder.xnb")).as_deref(),
         );
         // 原版列表行内部信息条与分隔线：`Images/UI/InnerPanelBackground`（24×27，三段横向拉伸）、
         // `Images/UI/Divider`（8×4，横向拉伸）。
-        self.inner_panel_background = upload_named(
-            draw,
+        self.inner_panel_background = upload_named(draw, assets,
             images_ui.as_ref().map(|p| p.join("InnerPanelBackground.xnb")).as_deref(),
         );
-        self.divider = upload_named(
-            draw,
+        self.divider = upload_named(draw, assets,
             images_ui.as_ref().map(|p| p.join("Divider.xnb")).as_deref(),
         );
-        self.heart = upload_named(draw, assets.hud_heart.as_deref()).map(|t| t.id);
-        self.mana = upload_named(draw, assets.hud_mana.as_deref()).map(|t| t.id);
+        self.heart = upload_named(draw, assets, assets.hud_heart.as_deref()).map(|t| t.id);
+        self.mana = upload_named(draw, assets, assets.hud_mana.as_deref()).map(|t| t.id);
         for (i, kind) in FancyTex::ALL.iter().copied().enumerate() {
             let path = images.as_ref().map(|p| p.join(kind.rel_path()));
-            self.fancy[i] = upload_named(draw, path.as_deref());
+            self.fancy[i] = upload_named(draw, assets, path.as_deref());
         }
         self.inv_back = self
             .fancy(FancyTex::InvBack)
             .map(|(tex, _, _)| tex)
-            .or_else(|| upload_named(draw, assets.hud_inv_back.as_deref()).map(|t| t.id));
-        self.btn_play = upload_named(draw, assets.ui_btn_play.as_deref());
-        self.btn_delete = upload_named(draw, assets.ui_btn_delete.as_deref());
-        self.btn_fav_active = upload_named(draw, assets.ui_btn_fav_active.as_deref());
-        self.btn_fav_inactive = upload_named(draw, assets.ui_btn_fav_inactive.as_deref());
-        self.btn_cloud_active = upload_named(draw, assets.ui_btn_cloud_active.as_deref());
-        self.btn_cloud_inactive = upload_named(draw, assets.ui_btn_cloud_inactive.as_deref());
-        self.btn_rename = upload_named(draw, assets.ui_btn_rename.as_deref());
+            .or_else(|| upload_named(draw, assets, assets.hud_inv_back.as_deref()).map(|t| t.id));
+        self.btn_play = upload_named(draw, assets, assets.ui_btn_play.as_deref());
+        self.btn_delete = upload_named(draw, assets, assets.ui_btn_delete.as_deref());
+        self.btn_fav_active = upload_named(draw, assets, assets.ui_btn_fav_active.as_deref());
+        self.btn_fav_inactive = upload_named(draw, assets, assets.ui_btn_fav_inactive.as_deref());
+        self.btn_cloud_active = upload_named(draw, assets, assets.ui_btn_cloud_active.as_deref());
+        self.btn_cloud_inactive = upload_named(draw, assets, assets.ui_btn_cloud_inactive.as_deref());
+        self.btn_rename = upload_named(draw, assets, assets.ui_btn_rename.as_deref());
         let fancy_loaded = self.fancy.iter().filter(|t| t.is_some()).count();
         tracing::info!(
             heart = self.heart.is_some(),
@@ -358,9 +393,9 @@ impl HudChrome {
     }
 }
 
-fn upload_named(draw: &mut DrawList, path: Option<&Path>) -> Option<Tex> {
+fn upload_named(draw: &mut DrawList, assets: &tr_assets::content_boot::ContentAssets, path: Option<&Path>) -> Option<Tex> {
     let path = path?;
-    let tex = match decode_texture_file(path) {
+    let tex = match assets.decode_xnb(path) {
         Ok(t) => t,
         Err(e) => {
             tracing::warn!(path = %path.display(), %e, "HUD 铬件解码失败");

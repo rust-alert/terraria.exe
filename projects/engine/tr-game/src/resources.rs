@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use spark_audio::AudioBus;
-use spark_renderer::TextureId;
+use spark_renderer::{DrawList, TextureId};
 
 use tr_assets::content_boot::ContentAssets;
 use tr_world::{HouseSlot, World};
@@ -242,6 +242,10 @@ pub struct RenderKit {
     pub minimap_tex: Option<(TextureId, u32, u32)>,
     /// 上次上传小地图贴图的输入签名：尺寸、视口中心、玩家位置、地图版本。
     pub minimap_key: Option<(u32, u32, u32, u32, u32, u64)>,
+    /// 已同步的资源缓存世代号；变化时重建全部 GPU 图集。
+    pub assets_generation: u64,
+    /// 当前是否驻留游玩期图集；退出游玩时释放。
+    pub gameplay_resident: bool,
 }
 
 impl Default for RenderKit {
@@ -262,7 +266,40 @@ impl Default for RenderKit {
             proof_gpu: ProofGpu::new(),
             minimap_tex: None,
             minimap_key: None,
+            assets_generation: 0,
+            gameplay_resident: false,
         }
+    }
+}
+
+impl RenderKit {
+    /// 释放仅游玩期持有的 GPU 图集（返回标题/菜单时调用），下次进入世界重新上传。
+    pub fn release_gameplay(&mut self, draw: &mut DrawList) {
+        self.icon_atlas.release(draw);
+        self.player_atlas.release(draw);
+        self.npc_atlas.release(draw);
+        self.dust_atlas.release(draw);
+        self.projectile_atlas.release(draw);
+        self.grapple_atlas.release(draw);
+        // 小地图贴图是游玩期动态资源，也是 HudChrome::minimap_map 的别名；只交还一次。
+        if let Some((tex, _, _)) = self.minimap_tex.take() {
+            draw.release_texture(tex);
+        }
+        self.hud_chrome.set_minimap_map(None);
+        self.minimap_key = None;
+        self.gameplay_resident = false;
+    }
+
+    /// 交还所有渲染图集 GPU 纹理并重置装载状态；用于资源热更或卸载。
+    pub fn release_all(&mut self, draw: &mut DrawList) {
+        self.release_gameplay(draw);
+        self.hud_chrome.release(draw);
+        self.avatar_cache.release(draw);
+        self.title_chrome.release(draw);
+        self.tile_atlas.release(draw);
+        self.sky_atlas.release(draw);
+        self.tree_atlas.release(draw);
+        self.proof_gpu.release(draw);
     }
 }
 

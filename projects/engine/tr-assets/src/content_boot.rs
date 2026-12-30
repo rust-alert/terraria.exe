@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use tr_types::{BlockId, ItemId, WallId};
 
+use crate::resource_cache::{ResourceCache, ResourceStats};
 use crate::rgba::RgbaImage;
 use crate::xnb::{RgbaTexture, decode_texture_file};
 
@@ -336,6 +337,8 @@ pub struct ContentAssets {
     pub install_version: Option<String>,
     /// 从 `Terraria.exe` 提取的菜单等本地化字符串。
     pub locale: crate::locale::InstallLocale,
+    /// 贴图解码缓存与热更世代（克隆共享同一状态）。
+    resource_cache: ResourceCache,
 }
 
 impl ContentAssets {
@@ -347,6 +350,41 @@ impl ContentAssets {
     pub fn load_rgba(path: &Path) -> Option<(u32, u32, Vec<u8>)> {
         let img = RgbaImage::load_png(path).ok()?;
         Some((img.width(), img.height(), img.into_rgba()))
+    }
+
+    /// 从安装贴图路径读取 XNB，走共享解码缓存。
+    pub fn decode_xnb(&self, path: &Path) -> Result<RgbaTexture, String> {
+        self.resource_cache.load_xnb(path)
+    }
+
+    /// 读取 PNG 夹具图，走同一缓存。
+    pub fn decode_png(&self, path: &Path) -> Option<(u32, u32, Vec<u8>)> {
+        self.resource_cache.load_png(path).ok()
+    }
+
+    /// 立即轮询已解码贴图是否变化；有变化时返回 `true`。
+    pub fn poll_resource_changes(&self) -> bool {
+        !self.resource_cache.poll_changes().is_empty()
+    }
+
+    /// 运行时轮询（节流）；有变化时返回 `true`，调用方应丢弃并重新上传 GPU 纹理。
+    pub fn poll_resource_changes_throttled(&self) -> bool {
+        self.resource_cache.poll_changes_throttled()
+    }
+
+    /// 当前资源缓存世代号。
+    pub fn resource_generation(&self) -> u64 {
+        self.resource_cache.generation()
+    }
+
+    /// 资源缓存统计快照。
+    pub fn resource_stats(&self) -> ResourceStats {
+        self.resource_cache.stats()
+    }
+
+    /// 释放全部已解码 CPU 像素缓存，返回释放字节数。
+    pub fn release_decoded_resources(&self) -> usize {
+        self.resource_cache.release_all()
     }
 }
 

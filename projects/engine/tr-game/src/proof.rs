@@ -29,6 +29,15 @@ impl ProofGpu {
         }
     }
 
+    /// 交还启动证明贴图并允许下次绘制重新上传。
+    pub(crate) fn release(&mut self, draw: &mut DrawList) {
+        for slot in self.slots.drain(..) {
+            draw.release_texture(slot.tex);
+        }
+        self.done = false;
+        self.logged = false;
+    }
+
     fn upload(&mut self, draw: &mut DrawList, images: &[RgbaTexture]) {
         self.done = true;
         for image in images {

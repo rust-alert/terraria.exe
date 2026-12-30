@@ -29,6 +29,13 @@ impl Default for DustAtlas {
 }
 
 impl DustAtlas {
+    /// 交还尘粒图集纹理并清空尺寸缓存。
+    pub fn release(&mut self, draw: &mut DrawList) {
+        if let Some(tex) = self.tex.take() { draw.release_texture(tex); }
+        self.w = 0;
+        self.h = 0;
+    }
+
     pub fn ensure(&mut self, draw: &mut DrawList, assets: &ContentAssets) {
         if self.tex.is_some() {
             return;
@@ -37,7 +44,7 @@ impl DustAtlas {
             return;
         };
         let path = root.join(DUST_SHEET);
-        let Ok(decoded) = tr_assets::xnb::decode_texture_file(&path) else {
+        let Ok(decoded) = assets.decode_xnb(&path) else {
             return;
         };
         let Ok(tex) = draw.create_texture(decoded.width, decoded.height, decoded.rgba) else {

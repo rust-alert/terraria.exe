@@ -236,6 +236,24 @@ impl NpcAtlas {
         }
     }
 
+    /// 交还全部 NPC 图集纹理并清空装载状态。
+    pub fn release(&mut self, draw: &mut DrawList) {
+        for sheet in [
+            self.guide,
+            self.merchant,
+            self.dye_trader,
+            self.zombie,
+            self.demon_eye,
+            self.slime,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            draw.release_texture(sheet.tex);
+        }
+        *self = Self::new();
+    }
+
     pub fn ensure(&mut self, draw: &mut DrawList, assets: &tr_assets::content_boot::ContentAssets) {
         if self.ready {
             return;
@@ -314,7 +332,7 @@ fn upload_npc_sheet(
 ) -> Option<CharacterSheet> {
     let file = tr_assets::sheets::npc_file(id)?;
     let path = assets.npc_sheets.get(&file)?;
-    let tex = tr_assets::xnb::decode_texture_file(path).ok()?;
+    let tex = assets.decode_xnb(path).ok()?;
     if tex.width == 0 || tex.height == 0 {
         return None;
     }

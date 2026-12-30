@@ -11,6 +11,11 @@ pub struct GrappleAtlas {
 }
 
 impl GrappleAtlas {
+    /// 交还抓钩链条纹理。
+    pub fn release(&mut self, draw: &mut DrawList) {
+        if let Some((tex, _, _)) = self.chain.take() { draw.release_texture(tex); }
+    }
+
     pub fn ensure(&mut self, draw: &mut DrawList, assets: &ContentAssets) {
         if self.chain.is_some() {
             return;
@@ -19,7 +24,7 @@ impl GrappleAtlas {
             return;
         };
         let path = root.join(CHAIN_SHEET);
-        let Ok(decoded) = tr_assets::xnb::decode_texture_file(&path) else {
+        let Ok(decoded) = assets.decode_xnb(&path) else {
             return;
         };
         let Ok(tex) = draw.create_texture(decoded.width, decoded.height, decoded.rgba) else {

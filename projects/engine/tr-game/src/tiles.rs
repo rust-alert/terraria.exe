@@ -64,6 +64,26 @@ impl TileAtlas {
         self.ready
     }
 
+    /// 交还方块/墙/裂纹/液体等全部瓦片纹理并清空缓存。
+    pub fn release(&mut self, draw: &mut DrawList) {
+        let mut ids = std::collections::HashSet::new();
+        for id in self.sheets.values().map(|s| s.tex)
+            .chain(self.blocks.values().copied())
+            .chain(self.wall_sheets.values().map(|s| s.tex))
+            .chain(self.walls.values().copied())
+            .chain(self.white)
+            .chain(self.crack_sheet.as_ref().map(|s| s.tex))
+            .chain(self.liquid_water.as_ref().map(|s| s.tex))
+            .chain(self.liquid_lava.as_ref().map(|s| s.tex))
+        {
+            ids.insert(id);
+        }
+        for id in ids {
+            draw.release_texture(id);
+        }
+        *self = Self::new();
+    }
+
     /// 上传常用真图集与 `TileCracks.xnb`；不生成任何程序化兜底贴图。
     pub fn ensure(&mut self, draw: &mut DrawList, assets: &tr_assets::content_boot::ContentAssets) {
         if self.ready {
@@ -76,7 +96,7 @@ impl TileAtlas {
             if self.walls.contains_key(&wall.0) {
                 continue;
             }
-            if let Some(tex) = upload_png(draw, path) {
+            if let Some(tex) = upload_png(draw, assets, path) {
                 self.walls.insert(wall.0, tex);
             }
         }
@@ -111,7 +131,7 @@ impl TileAtlas {
             .and_then(|p| p.parent().map(Path::to_path_buf))
             .or_else(|| assets.tile_sheets.values().next().and_then(|p| p.parent().map(Path::to_path_buf)))?;
         let path: PathBuf = dir.join("TileCracks.xnb");
-        let tex = tr_assets::xnb::decode_texture_file(&path).ok()?;
+        let tex = assets.decode_xnb(&path).ok()?;
         let w = tex.width;
         let h = tex.height;
         let gpu = upload_rgba(draw, w, h, tex.rgba)?;
@@ -136,7 +156,7 @@ impl TileAtlas {
             .and_then(|p| p.parent().map(Path::to_path_buf))
             .or_else(|| assets.tile_sheets.values().next().and_then(|p| p.parent().map(Path::to_path_buf)))?;
         let path = dir.join("Misc").join(file);
-        let tex = tr_assets::xnb::decode_texture_file(&path).ok()?;
+        let tex = assets.decode_xnb(&path).ok()?;
         let w = tex.width;
         let h = tex.height;
         let gpu = upload_rgba(draw, w, h, tex.rgba)?;
@@ -220,7 +240,7 @@ impl TileAtlas {
         let Some(path) = assets.tile_sheets.get(&file_id) else {
             return false;
         };
-        let Ok(tex) = tr_assets::xnb::decode_texture_file(path) else {
+        let Ok(tex) = assets.decode_xnb(path) else {
             tracing::warn!(file = file_id, "Content 方块图集解码失败");
             return false;
         };
@@ -259,7 +279,7 @@ impl TileAtlas {
         let Some(path) = assets.wall_sheets.get(&file_id) else {
             return false;
         };
-        let Ok(tex) = tr_assets::xnb::decode_texture_file(path) else {
+        let Ok(tex) = assets.decode_xnb(path) else {
             tracing::warn!(file = file_id, "Content 墙图集解码失败");
             return false;
         };
@@ -531,7 +551,7 @@ mod liquid_frame_tests {
     }
 }
 
-fn upload_png(draw: &mut DrawList, path: &Path) -> Option<TextureId> {
-    let (w, h, rgba) = tr_assets::content_boot::ContentAssets::load_rgba(path)?;
+fn upload_png(draw: &mut DrawList, assets: &tr_assets::content_boot::ContentAssets, path: &Path) -> Option<TextureId> {
+    let (w, h, rgba) = assets.decode_png(path)?;
     upload_rgba(draw, w, h, rgba)
 }
