@@ -307,6 +307,7 @@ impl TerrariaState {
         )
         .map_err(|e| e.to_string())?;
         let wld_bytes = tr_world::encode_world_to_wld(&world_path, world, &props, None)?;
+        verify_staged_formal_save(&plr_bytes, &loadout, &wld_bytes, &props)?;
         commit_save_bundle(
             &world_path,
             &[
@@ -414,6 +415,42 @@ impl TerrariaState {
         self.render.tile_atlas
             .ensure_visible(draw, &self.content_assets, block_ids, wall_ids);
     }
+}
+
+/// 提交前用独立读取路径校验两代待提交字节；校验失败时磁盘原文件保持不动。
+fn verify_staged_formal_save(
+    plr_bytes: &[u8],
+    expected_plr: &tr_world::PlrLoadout,
+    wld_bytes: &[u8],
+    expected_props: &tr_world::WldProperties,
+) -> Result<(), String> {
+    let plain = tr_world::decrypt_plr(plr_bytes).map_err(|e| format!("待提交角色字节无法解密：{e}"))?;
+    let parsed = tr_world::read_plr_loadout(&plain).map_err(|e| format!("待提交角色字节无法读回：{e}"))?;
+    if parsed.summary.life != expected_plr.summary.life
+        || parsed.summary.max_life != expected_plr.summary.max_life
+        || parsed.summary.mana != expected_plr.summary.mana
+        || parsed.summary.max_mana != expected_plr.summary.max_mana
+        || parsed.inventory != expected_plr.inventory
+        || parsed.armor_slots != expected_plr.armor_slots
+        || parsed.dye_slots != expected_plr.dye_slots
+    {
+        return Err("待提交角色字节读回与待保存对象不一致".into());
+    }
+    let (header, header_len) =
+        tr_world::read_file_header(wld_bytes).map_err(|e| format!("待提交世界字节头无效：{e}"))?;
+    if header.version != tr_world::WORLD_VERSION_1_4_5_8 {
+        return Err(format!("待提交世界版本异常：{}", header.version));
+    }
+    let (parsed_props, _) = tr_world::read_world_properties(&wld_bytes[header_len..], header.version)
+        .map_err(|e| format!("待提交世界属性无法读回：{e}"))?;
+    if parsed_props.tiles_wide != expected_props.tiles_wide
+        || parsed_props.tiles_high != expected_props.tiles_high
+        || (parsed_props.time - expected_props.time).abs() > 1e-6
+        || parsed_props.day_time != expected_props.day_time
+    {
+        return Err("待提交世界属性读回与权威时间/尺寸不一致".into());
+    }
+    Ok(())
 }
 
 /// 把游戏内 `day_t`（0..180）换回原版 `time` / `day_time`。
