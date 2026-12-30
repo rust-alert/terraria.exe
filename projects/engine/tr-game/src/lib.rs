@@ -142,4 +142,6 @@ pub fn run_emulate(opts: EmulateOptions) -> Result<(), String> {
 #[cfg(test)]
 mod runtime_qa;
 #[cfg(test)]
+mod picture_qa;
+#[cfg(test)]
 mod input_qa;
