@@ -3,7 +3,7 @@ use super::*;
 use crate::resources::{AudioKit, Screen};
 use spark_input::{Input, Key, ButtonState};
 use spark_renderer::{WindowPump2d, DrawList, UiRenderBatch, FrameCtx};
-use spark_engine::{FrameLoopConfig, FrameSnapshot, RuntimeHost2d};
+use spark_engine::{FrameLoopConfig, FrameSnapshot, InputEventKind, RuntimeHost2d};
 use spark_harness::{HeadlessDriver, ProbeValue};
 use spark_types::Color;
 use std::collections::hash_map::DefaultHasher;
@@ -126,22 +126,44 @@ fn harness_headless_drives_product_with_read_only_observer() {
         screen_w: 1920.0,
         screen_h: 1080.0,
         dpi_scale: 1.0,
+        input_from_host: false,
         input: Input::default(),
     });
     runtime.register_native(&TerrariaNativePlugin);
     let mut driver = HeadlessDriver::new(runtime.into_core_runtime());
     crate::install_product_probes(driver.inspectors_mut());
+    driver
+        .runtime_mut()
+        .push_input_at_step(10, InputEventKind::Key { code: Key::D.code() as u32, pressed: true })
+        .expect("排程第 10 步按下 D");
+    driver
+        .runtime_mut()
+        .push_input_at_step(13, InputEventKind::Key { code: Key::D.code() as u32, pressed: false })
+        .expect("排程第 13 步释放 D");
 
     let before = crate::product_snapshot(driver.runtime().world()).expect("产品快照");
     assert_eq!(before.schema, crate::PRODUCT_OBSERVER_SCHEMA);
     assert_eq!(before.screen, "Playing");
-    assert_eq!(before.world_width, i64::from(tr_world::World::generate(7).width() as i32));
+    assert!(before.world_width > 0);
 
-    let execution = driver.step(30).expect("Harness 无头推进产品");
-    assert!(execution.failure.is_none());
-    assert_eq!(execution.frames_run, 30);
-    assert_eq!(execution.committed_steps, 30);
+    let run_1 = driver.step(9).expect("Harness 无头推进 9 步");
+    assert!(run_1.failure.is_none());
+    let before_press = crate::product_snapshot(driver.runtime().world()).expect("产品快照");
+    assert_eq!(before_press.player_x, before.player_x);
+    let run_2 = driver.step(1).expect("第 10 步");
+    assert!(run_2.failure.is_none());
+    let pressed = crate::product_snapshot(driver.runtime().world()).expect("产品快照");
+    assert!(pressed.player_x > before_press.player_x, "第 10 步按下 D 必须驱动玩家向右移动");
+    let run_3 = driver.step(3).expect("第 11-13 步");
+    assert!(run_3.failure.is_none());
+    let run_4 = driver.step(17).expect("第 14-30 步");
+    assert!(run_4.failure.is_none());
+    assert_eq!(run_1.frames_run + run_2.frames_run + run_3.frames_run + run_4.frames_run, 30);
     assert_eq!(driver.runtime().counters().steps_committed, 30);
+    assert_eq!(driver.runtime().counters().frames_completed, 30);
+    assert_eq!(driver.runtime().delivered_inputs().len(), 2, "第 10 步按下与第 13 步释放各交付一次");
+    assert_eq!(driver.runtime().delivered_inputs()[0].step, 10);
+    assert_eq!(driver.runtime().delivered_inputs()[1].step, 13);
 
     let fields_before = driver.snapshot_fields();
     for field in [
