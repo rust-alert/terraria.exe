@@ -182,6 +182,46 @@ fn probe_bool(world: &World, field: fn(&ProductSnapshot) -> bool) -> ProbeValue 
     }
 }
 
+/// 按稳定字段名比较两个产品权威快照；返回首个差异，供逐逻辑步首差报告使用。
+pub fn first_snapshot_diff(expected: &ProductSnapshot, actual: &ProductSnapshot) -> Option<String> {
+    macro_rules! cmp {
+        ($name:literal, $left:expr, $right:expr) => {
+            if $left != $right {
+                return Some(format!("field={} expected={:?} actual={:?}", $name, $left, $right));
+            }
+        };
+    }
+    cmp!("observer.schema", expected.schema, actual.schema);
+    cmp!("scene.screen", expected.screen, actual.screen);
+    cmp!("clock.day_t", expected.day_t, actual.day_t);
+    cmp!("input.mouse_x", expected.mouse_x, actual.mouse_x);
+    cmp!("input.mouse_y", expected.mouse_y, actual.mouse_y);
+    cmp!("world.width", expected.world_width, actual.world_width);
+    cmp!("world.height", expected.world_height, actual.world_height);
+    cmp!("actor.x", expected.player_x, actual.player_x);
+    cmp!("actor.y", expected.player_y, actual.player_y);
+    cmp!("actor.vx", expected.player_vx, actual.player_vx);
+    cmp!("actor.vy", expected.player_vy, actual.player_vy);
+    cmp!("actor.hp", expected.player_hp, actual.player_hp);
+    cmp!("actor.mp", expected.player_mp, actual.player_mp);
+    cmp!("inventory.hotbar_sel", expected.hotbar_sel, actual.hotbar_sel);
+    cmp!("inventory.filled", expected.inventory_filled, actual.inventory_filled);
+    cmp!("inventory.cursor_id", expected.cursor_item_id, actual.cursor_item_id);
+    cmp!("inventory.cursor_count", expected.cursor_item_count, actual.cursor_item_count);
+    cmp!("scene.enemies", expected.enemies, actual.enemies);
+    cmp!("scene.projectiles", expected.projectiles, actual.projectiles);
+    cmp!("scene.town_npcs", expected.town_npcs, actual.town_npcs);
+    cmp!("ui.bag_open", expected.bag_open, actual.bag_open);
+    cmp!("ui.craft_open", expected.craft_open, actual.craft_open);
+    cmp!("ui.shop_open", expected.shop_open, actual.shop_open);
+    cmp!("render.minimap_revision", expected.minimap_revision, actual.minimap_revision);
+    cmp!("session.character", expected.session_character, actual.session_character);
+    cmp!("session.world", expected.session_world, actual.session_world);
+    cmp!("save.autosave_t", expected.save_autosave_t, actual.save_autosave_t);
+    cmp!("save.formal", expected.save_formal, actual.save_formal);
+    None
+}
+
 /// 向 Boost Harness 探针集合安装产品只读字段。
 ///
 /// 字段全部来自 [`product_snapshot`]；探针只读 `World`，因此可安全用于

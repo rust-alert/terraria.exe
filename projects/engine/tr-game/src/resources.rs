@@ -160,6 +160,8 @@ pub struct PlayBoard {
     pub character_path: Option<PathBuf>,
     /// 当前世界的原版属性（正式保存时回写更新后的时间）。
     pub world_props: Option<tr_world::WldProperties>,
+    /// 降级读取原因；非空时所有保存入口（自动保存、主动退出、Drop）一律拒绝写回。
+    pub world_write_protected: Option<String>,
     /// 自动保存计时（秒）。
     pub autosave_t: f32,
     pub enemies: Vec<Enemy>,
@@ -198,6 +200,7 @@ impl Default for PlayBoard {
             world_path: None,
             character_path: None,
             world_props: None,
+            world_write_protected: None,
             autosave_t: 0.0,
             enemies: Vec::new(),
             town_npcs: Vec::new(),

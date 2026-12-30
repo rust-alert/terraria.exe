@@ -340,24 +340,22 @@ struct KeyCount {
     press: u32,
     hold: u32,
     release: u32,
-    prev_down: bool,
     down_steps: Vec<u32>,
 }
 
 impl KeyCount {
-    fn record(&mut self, down: bool) {
+    fn record(&mut self, pressed: bool, down: bool, released: bool) {
         self.step += 1;
-        if down && !self.prev_down {
+        if pressed {
             self.press += 1;
         }
         if down {
             self.hold += 1;
             self.down_steps.push(self.step);
         }
-        if !down && self.prev_down {
+        if released {
             self.release += 1;
         }
-        self.prev_down = down;
     }
 }
 
@@ -365,9 +363,11 @@ fn counting_key_update(world: &mut spark_ecs::World) {
     let Some(snap) = world.resources.get::<FrameSnapshot>().cloned() else {
         return;
     };
+    let pressed = snap.input.key_pressed(Key::D);
     let down = snap.input.key_down(Key::D);
+    let released = snap.input.key_released(Key::D);
     let mut count = world.resources.remove::<KeyCount>().unwrap_or_default();
-    count.record(down);
+    count.record(pressed, down, released);
     world.resources.insert(count);
 }
 
@@ -414,4 +414,157 @@ fn counting_plugin_press_step10_release_step13_edges_once() {
     assert_eq!(count.release, 1, "释放沿必须只交付一次");
     assert_eq!(count.hold, 3, "保持步数必须为 3（第 10/11/12 步）");
     assert_eq!(count.down_steps, vec![10, 11, 12], "按住的逻辑步必须为 10..12");
+}
+
+/// TR-8C：窗口宿主输入经 144Hz 零逻辑步视觉帧时，按下/释放沿只进入下一个有效逻辑步一次。
+#[test]
+fn host_input_144hz_zero_step_frames_deliver_once_per_edge() {
+    let mut runtime = SparkRuntime::new().with_loop_config(FrameLoopConfig::fixed_hz(60, 16));
+    runtime.insert_resource(fixture());
+    runtime.insert_resource(KeyCount::default());
+    runtime.insert_resource(FrameSnapshot {
+        dt: 0.0,
+        dt_ns: 0,
+        screen_w: 1920.0,
+        screen_h: 1080.0,
+        dpi_scale: 1.0,
+        input_from_host: true,
+        input: Input::default(),
+    });
+    runtime.register_native(&KeyCountingPlugin);
+    runtime.register_native(&TerrariaNativePlugin);
+    let mut host = runtime.into_host();
+    let mut input = Input::default();
+    let mut sent_press = false;
+    let mut sent_release = false;
+    let mut visual_frames = 0u64;
+    let mut zero_step_frames = 0u64;
+    let mut last_steps = 0u32;
+    loop {
+        let current = host.runtime.world().resources.get::<KeyCount>().expect("count").step;
+        if current >= 30 {
+            break;
+        }
+        input.begin_frame();
+        if current == 9 && !sent_press {
+            input.on_key(Key::D, ButtonState::Pressed);
+            sent_press = true;
+        }
+        if current == 12 && !sent_release {
+            input.on_key(Key::D, ButtonState::Released);
+            sent_release = true;
+        }
+        host.simulate(&FrameCtx {
+            input: &input,
+            dt: 1.0 / 144.0,
+            dt_ns: 6_944_444,
+            screen_w: 1920.0,
+            screen_h: 1080.0,
+            dpi_scale: 1.0,
+            timing: Default::default(),
+        });
+        let steps = host.runtime.world().resources.get::<KeyCount>().expect("count").step;
+        if steps == last_steps {
+            zero_step_frames += 1;
+        }
+        last_steps = steps;
+        visual_frames += 1;
+        assert!(visual_frames < 200, "144Hz 宿主输入测试未在预算内完成");
+    }
+    let count = host.runtime.world().resources.get::<KeyCount>().expect("count").clone();
+    println!(
+        "HOST_INPUT_RESULT press={} hold={} release={} down_steps={:?} steps={} frames={} zero_step_frames={}",
+        count.press, count.hold, count.release, count.down_steps, count.step, visual_frames, zero_step_frames
+    );
+    assert!(zero_step_frames > 0, "144Hz 必须覆盖零逻辑步视觉帧");
+    assert_eq!(count.press, 1, "宿主输入按下沿只能交付一次");
+    assert_eq!(count.release, 1, "宿主输入释放沿只能交付一次");
+    assert_eq!(count.hold, 3, "宿主输入保持步数必须为 3");
+    assert_eq!(count.down_steps, vec![10, 11, 12], "宿主输入按住逻辑步必须为 10..12");
+}
+
+fn authority_trace(corrupt_step: Option<u64>) -> Vec<(u64, crate::ProductSnapshot)> {
+    let mut runtime = SparkRuntime::new().with_loop_config(FrameLoopConfig::fixed_hz(60, 5));
+    runtime.insert_resource(fixture());
+    runtime.insert_resource(FrameSnapshot {
+        dt: 0.0,
+        dt_ns: 0,
+        screen_w: 1920.0,
+        screen_h: 1080.0,
+        dpi_scale: 1.0,
+        input_from_host: false,
+        input: Input::default(),
+    });
+    runtime.register_native(&TerrariaNativePlugin);
+    let mut driver = HeadlessDriver::new(runtime.into_core_runtime());
+    let mut trace = Vec::new();
+    for step in 1..=45u64 {
+        let exec = driver.frame(16_666_667).expect("逐逻辑步推进");
+        assert!(exec.failure.is_none(), "step={step}: {:?}", exec.failure);
+        assert_eq!(exec.committed_steps, step, "每次视觉帧必须恰好提交一个逻辑步");
+        if corrupt_step == Some(step) {
+            let state = driver.runtime_mut().world_mut().resources.get_mut::<TerrariaState>().expect("state");
+            if let Some(player) = state.play.player.as_mut() {
+                player.hp -= 1.0;
+            }
+        }
+        let snapshot = crate::product_snapshot(driver.runtime().world()).expect("产品快照");
+        if corrupt_step == Some(step) {
+            let state = driver.runtime_mut().world_mut().resources.get_mut::<TerrariaState>().expect("state");
+            if let Some(player) = state.play.player.as_mut() {
+                player.hp += 1.0;
+            }
+        }
+        trace.push((step, snapshot));
+    }
+    trace
+}
+
+/// TR-8D：逐逻辑步比较产品权威快照，并在第 37 步注入单步错误、第 38 步恢复时定位首个差异。
+#[test]
+fn harness_locates_transient_first_diff_at_step_37_and_recovers_at_38() {
+    let baseline = authority_trace(None);
+    let injected = authority_trace(Some(37));
+    let mut report: Option<String> = None;
+    for (expected, actual) in baseline.iter().zip(injected.iter()) {
+        assert_eq!(expected.0, actual.0);
+        if let Some(diff) = crate::first_snapshot_diff(&expected.1, &actual.1) {
+            report = Some(format!(
+                "step={}\nphase=update\nobject=actor\n{}\nlast_consumed_input=none\nsnapshot_revision={}",
+                expected.0, diff, expected.0
+            ));
+            break;
+        }
+    }
+    let report = report.expect("必须定位到第 37 步注入的差异");
+    assert!(report.contains("step=37"), "{report}");
+    assert!(report.contains("field=actor.hp"), "{report}");
+    assert!(report.contains("expected=100.0 actual=99.0"), "{report}");
+    assert!(
+        crate::first_snapshot_diff(&baseline[37].1, &injected[37].1).is_none(),
+        "第 38 步必须恢复与基线一致"
+    );
+    println!("FIRST_DIFF_REPORT\n{report}");
+}
+
+/// TR-8D：Terraria 场景通过 Harness 公开 CLI 适配器执行 `test` 并输出结构化报告。
+#[test]
+fn harness_cli_resolves_terraria_product_scenario() {
+    use spark_harness::{CliCommand, CliContext, TestCommand, execute_cli};
+    let resolver = crate::TerrariaHarnessResolver;
+    let work_dir = std::env::temp_dir().join("terraria-harness-cli-qa");
+    let ctx = CliContext { resolver: Some(&resolver), launcher: None, work_dir: &work_dir };
+    let outcome = execute_cli(
+        CliCommand::Test(TestCommand {
+            game: Some("terraria".to_string()),
+            case: Some("product-smoke".to_string()),
+            json: true,
+            ..Default::default()
+        }),
+        &ctx,
+    )
+    .expect("公开 CLI test 路径必须可解析 Terraria 场景");
+    assert_eq!(outcome.exit_code, 0, "output={}", outcome.output);
+    assert!(outcome.output.contains("\"status\":\"passed\""), "output={}", outcome.output);
+    assert!(outcome.output.contains("\"frames_completed\":30"), "output={}", outcome.output);
 }

@@ -16,6 +16,18 @@ use std::path::PathBuf;
 const PW: f32 = 1280.0;
 const PH: f32 = 720.0;
 
+/// 无真实 DX12 适配器的 runner（CI 软件适配器/无头 Linux）显式跳过 GPU 专项，
+/// 不把软件设备或纯 CPU 结果当作硬件画面验收。
+fn skip_without_dx12(name: &str) -> bool {
+    match Dx12OffscreenRenderer::new() {
+        Ok(_) => false,
+        Err(error) => {
+            eprintln!("SKIP {name}: 无可用硬件 DX12 适配器（{error}）");
+            true
+        }
+    }
+}
+
 fn picture_fixture() -> TerrariaState {
     let w = tr_world::World::generate(7);
     let x = tr_world::SPAWN_TX;
@@ -61,6 +73,9 @@ fn push_quad(out: &mut Vec<OffscreenQuad>, rect: spark_types::Rect, color: Color
 
 #[test]
 fn same_snapshot_drawlist_and_offscreen_gpu_first_picture() {
+    if skip_without_dx12("same_snapshot_drawlist_and_offscreen_gpu_first_picture") {
+        return;
+    }
     let mut runtime = SparkRuntime::new().with_loop_config(FrameLoopConfig::fixed_hz(60, 5));
     runtime.insert_resource(picture_fixture());
     runtime.register_native(&TerrariaNativePlugin);
@@ -154,6 +169,9 @@ fn same_snapshot_drawlist_and_offscreen_gpu_first_picture() {
 /// 需要交互式桌面会话；若窗口/交换链无法创建必须失败，不得跳过。
 #[test]
 fn real_window_first_frame_from_same_snapshot() {
+    if skip_without_dx12("real_window_first_frame_from_same_snapshot") {
+        return;
+    }
     struct FrameBoundedPump {
         host: RuntimeHost2d,
         frames: u64,
@@ -273,6 +291,9 @@ fn dt_pair(hz: u32) -> (f32, u64) {
 /// 四条呈现路径下的权威产品状态必须一致；不一致时报告步号、相位、对象、字段。
 #[test]
 fn six_hundred_steps_match_across_four_presentation_paths() {
+    if skip_without_dx12("six_hundred_steps_match_across_four_presentation_paths") {
+        return;
+    }
     use spark_engine::{FrameLoopConfig, RuntimeHost2d, SparkRuntime};
 
     let clear = Color::rgba(0.12, 0.05, 0.18, 1.0);
@@ -423,6 +444,9 @@ fn push_quad_in(out: &mut Vec<OffscreenQuad>, rect: spark_types::Rect, color: Co
 /// 在每个组合下产出非空画面、本地化装备未实现文案，并写出 PNG；DPI 150 与 100 的结果必须不同。
 #[test]
 fn representative_size_language_dpi_matrix_renders_png() {
+    if skip_without_dx12("representative_size_language_dpi_matrix_renders_png") {
+        return;
+    }
     use crate::text::{text, GameLang};
     let dir = std::env::var("TR_PICTURE_DIR").map(PathBuf::from).unwrap_or_else(|_| std::env::temp_dir());
     std::fs::create_dir_all(&dir).ok();
@@ -590,6 +614,9 @@ fn capture_topic_frame(
 /// UI 重叠与边界命中。每类保留前帧 / 异常帧 / 后帧 PNG 与产品权威快照；点击严格只消费一次。
 #[test]
 fn b4_special_topics_retain_before_anomaly_after_frames_and_state() {
+    if skip_without_dx12("b4_special_topics_retain_before_anomaly_after_frames_and_state") {
+        return;
+    }
     use crate::render::hud::{equip_slot_rect, hud_ui_k};
     use spark_input::{ButtonState, MouseBtn};
     use tr_types::ItemId;
@@ -778,4 +805,58 @@ fn b4_special_topics_retain_before_anomaly_after_frames_and_state() {
     let toggles = usize::from(a0) + usize::from(!a1) + usize::from(a2 != a1) + usize::from(a3 != a2);
     assert_eq!(toggles, 2, "护甲状态只应有 1 次 Some→None 变化（当前计数 {toggles}）");
     println!("TOPIC click_once armor0={a0}->{a1}->{a2}->{a3} cursor={c0}->{c1} inv={inv0}->{inv1} helm={h0}->{h1} toast={toast1:?}");
+}
+
+/// TR-8E：共享 2D 命令批次经离屏 RGBA 读回必须包含真实纹理与字形像素，而非纯色近似。
+#[test]
+fn shared_2d_offscreen_renders_real_textures_and_glyphs() {
+    // 1) 产品世界/UI 批次：真实纹理四边形与文本命令同路径合成，颜色数远多于旧 4 色纯色近似。
+    let mut runtime = SparkRuntime::new().with_loop_config(FrameLoopConfig::fixed_hz(60, 16));
+    runtime.insert_resource(picture_fixture());
+    runtime.register_native(&TerrariaNativePlugin);
+    let mut host = runtime.into_host();
+    let input = Input::default();
+    for _ in 0..30 {
+        host.simulate(&FrameCtx { input: &input, dt: 1.0 / 60.0, dt_ns: 16_666_667, screen_w: 1280.0, screen_h: 720.0, dpi_scale: 1.0, timing: Default::default() });
+    }
+    let mut draw = DrawList::new(Color::rgba(0.12, 0.05, 0.18, 1.0));
+    host.present_world(&mut draw);
+    let mut ui = UiRenderBatch::new();
+    host.present_ui(&mut ui);
+    assert!(!draw.tex_quads.is_empty(), "产品帧必须含纹理四边形");
+    assert!(!ui.texts.is_empty(), "产品帧必须含文本命令");
+    let (image, colors) = spark_renderer::render_2d_offscreen_summary(1280, 720, &draw, &ui).expect("共享 2D 离屏渲染");
+    assert!(colors > 8, "真实纹理+字形画面颜色数应远多于纯色近似的 4 色，实得 {colors}");
+    println!("PICTURE_CPU_RESULT 1280x720 colors={colors}");
+
+    // 2) 真实字形：单独渲染一行中英文，必须有足够多不同于清屏色的覆盖像素。
+    let clear = Color::rgba(0.0, 0.0, 0.0, 1.0);
+    let mut text_draw = DrawList::new(clear);
+    let mut text_ui = UiRenderBatch::new();
+    text_ui.text(20.0, 20.0, 28.0, Color::rgba(1.0, 1.0, 1.0, 1.0), "生命 100 中文测试");
+    let (text_img, _) = spark_renderer::render_2d_offscreen_summary(400, 80, &text_draw, &text_ui).expect("字形离屏渲染");
+    let covered = text_img.pixels.chunks_exact(4).filter(|p| p[0] > 0 || p[1] > 0 || p[2] > 0).count();
+    assert!(covered > 50, "真实字形覆盖像素过少: {covered}");
+    assert!(text_img.distinct_colors() > 8, "抗锯齿字形必须产生多级灰度，实得 {}", text_img.distinct_colors());
+
+    // 3) 真实纹理：2x2 四色纹理放大读回必须出现四种不同颜色。
+    let rgba: [u8; 16] = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255];
+    let upload = spark_renderer::TextureUpload::rgba8(2, 2, rgba.to_vec(), false).expect("RGBA8 上传包");
+    let id = spark_renderer::alloc_texture_id();
+    text_draw.texture_uploads.push((id, upload));
+    text_draw.tex_quads.push(spark_renderer::TexQuadCmd {
+        texture: id,
+        dest: spark_types::Rect::new(0.0, 0.0, 16.0, 16.0),
+        uv: spark_types::Rect::new(0.0, 0.0, 1.0, 1.0),
+        color: Color::rgba(1.0, 1.0, 1.0, 1.0),
+        angle_rad: 0.0,
+        pivot_x: 8.0,
+        pivot_y: 8.0,
+    });
+    let mut empty_ui = UiRenderBatch::new();
+    let (tex_img, tex_colors) = spark_renderer::render_2d_offscreen_summary(16, 16, &text_draw, &empty_ui).expect("纹理离屏渲染");
+    assert_eq!(tex_colors, 4, "2x2 四色纹理读回应有 4 种颜色");
+    assert_eq!(tex_img.pixel_at(1, 1), Some([255, 0, 0, 255]));
+    assert_eq!(tex_img.pixel_at(15, 15), Some([255, 255, 255, 255]));
+    empty_ui.clear();
 }

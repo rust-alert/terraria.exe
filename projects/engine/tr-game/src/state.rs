@@ -29,6 +29,7 @@ impl TerrariaState {
     /// 清掉进行中的世界，保留会话角色/世界列表。
     pub(crate) fn clear_play_session(&mut self) {
         self.play.world = None;
+        self.play.world_write_protected = None;
         self.minimap = Default::default();
         self.render.minimap_key = None;
         self.play.player = None;
@@ -73,7 +74,16 @@ impl TerrariaState {
             world,
             props,
             town_npcs: wld_npcs,
+            degraded_sections,
         } = loaded;
+        if degraded_sections.is_empty() {
+            self.play.world_write_protected = None;
+        } else {
+            let reason = format!("世界数据段读取不完整：{}", degraded_sections.join(", "));
+            tracing::warn!(%reason, path = %wld_path.display(), "降级读取：本会话禁止写回该世界");
+            self.set_toast(reason.clone());
+            self.play.world_write_protected = Some(reason);
+        }
         let world_name = if props.title.is_empty() {
             world_entry.name.clone()
         } else {
@@ -191,6 +201,9 @@ impl TerrariaState {
 
     /// 把当前游玩状态正式写回 `.plr` 与 `.wld`（不触碰 F5/F9 开发快照）。
     pub(crate) fn save_play_to_disk(&mut self) -> Result<(), String> {
+        if let Some(reason) = self.play.world_write_protected.clone() {
+            return Err(format!("世界为降级读取，已禁止写回：{reason}"));
+        }
         let Some(world_path) = self.play.world_path.clone() else {
             return Ok(());
         };
@@ -532,7 +545,16 @@ fn write_journal(path: &Path, status: &str, entries: &[BundleEntry]) -> Result<(
         .collect();
     let value = serde_json::json!({ "status": status, "entries": rows });
     let bytes = serde_json::to_vec_pretty(&value).map_err(|e| e.to_string())?;
-    write_synced(path, &bytes)
+    let tmp = path.with_file_name(format!(
+        ".{}.tmp.{}",
+        path.file_name().and_then(|s| s.to_str()).unwrap_or("tr-save-journal"),
+        std::process::id()
+    ));
+    write_synced(&tmp, &bytes)?;
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("提交保存事务日志失败：{e}")
+    })
 }
 
 fn read_journal(path: &Path) -> Result<(String, Vec<BundleEntry>), String> {
@@ -597,20 +619,40 @@ fn restore_bundle_backups(entries: &[BundleEntry], journal: &Path) -> Result<(),
     Ok(())
 }
 
+/// 恢复单个保存事务日志：prepared 回滚到完整旧代；legacy committed 只清理侧车。
+fn recover_journal_file(journal: &Path) -> Result<(), String> {
+    let (status, entries) = read_journal(journal)?;
+    if status == "committed" {
+        cleanup_bundle_sidecars(&entries);
+        let _ = std::fs::remove_file(journal);
+        Ok(())
+    } else {
+        restore_bundle_backups(&entries, journal)
+    }
+}
+
+/// 启动/列表刷新前扫描目录中的保存事务日志，先恢复完整代次，再枚举正式角色/世界文件。
+pub(crate) fn recover_pending_bundles_in(dir: &Path) -> Result<(), String> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return Ok(());
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with('.') && name.ends_with(".tr-save-journal") {
+            recover_journal_file(&entry.path())?;
+        }
+    }
+    Ok(())
+}
+
 /// 上次提交被中断时，恢复或清理同一代文件，避免把半代数据带入下一次保存/进档。
 fn recover_pending_bundle(world_path: &Path) -> Result<(), String> {
     let journal = journal_path(world_path);
     if !journal.exists() {
         return Ok(());
     }
-    let (status, entries) = read_journal(&journal)?;
-    if status == "committed" {
-        cleanup_bundle_sidecars(&entries);
-        let _ = std::fs::remove_file(&journal);
-        Ok(())
-    } else {
-        restore_bundle_backups(&entries, &journal)
-    }
+    recover_journal_file(&journal)
 }
 
 fn commit_save_bundle(world_path: &Path, files: &[(PathBuf, Vec<u8>)]) -> Result<(), String> {
@@ -644,8 +686,12 @@ fn commit_save_bundle(world_path: &Path, files: &[(PathBuf, Vec<u8>)]) -> Result
             });
             let prep = if existed {
                 std::fs::copy(target, &backup)
-                    .map_err(|e| format!("备份 {} 失败：{e}", target.display()))
-                    .map(|_| ())
+                    .map_err(|e| format!("备份 {} 失败：{e}", target.display()))?;
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(&backup)
+                    .and_then(|f| f.sync_all())
+                    .map_err(|e| format!("同步备份 {} 失败：{e}", backup.display()))
             } else {
                 let _ = std::fs::remove_file(&backup);
                 Ok(())
@@ -684,9 +730,10 @@ fn commit_save_bundle(world_path: &Path, files: &[(PathBuf, Vec<u8>)]) -> Result
             return Err(format!("提交文件 {} 失败：{err}", e.target.display()));
         }
     }
-    write_journal(&journal, "committed", &entries)?;
+    // 事务提交点定义为“日志删除”：两文件替换后若在删除日志前中断，重启按 prepared
+    // 回滚到完整旧代，绝不暴露半代。日志本身只写一次且经临时文件同步后改名。
+    std::fs::remove_file(&journal).map_err(|e| format!("完成保存事务（移除日志）失败：{e}"))?;
     cleanup_bundle_sidecars(&entries);
-    let _ = std::fs::remove_file(&journal);
     Ok(())
 }
 

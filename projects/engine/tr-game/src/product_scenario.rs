@@ -123,3 +123,20 @@ impl Scenario for TerrariaHarnessScenario {
 pub fn run_terraria_harness_smoke() -> TestReport {
     spark_harness::run_scenario(&TerrariaHarnessScenario::new())
 }
+
+/// 供 Harness CLI (`test`/`debug`/`replay`) 解析 Terraria 正式产品场景的适配器。
+pub struct TerrariaHarnessResolver;
+
+impl spark_harness::ScenarioResolver for TerrariaHarnessResolver {
+    fn resolve(&self, spec: &ScenarioSpec) -> Result<Box<dyn Scenario>, HarnessError> {
+        if spec.product.as_str() != "terraria" {
+            return Err(HarnessError::InvalidSpec(format!("unsupported Terraria harness product `{}`", spec.product)));
+        }
+        match spec.case.as_str() {
+            "product-smoke" => Ok(Box::new(TerrariaHarnessScenario::new())),
+            other => Err(HarnessError::InvalidSpec(format!(
+                "unsupported Terraria harness case `{other}`"
+            ))),
+        }
+    }
+}

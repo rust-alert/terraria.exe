@@ -28,6 +28,8 @@ pub struct LoadedWld {
     pub props: WldProperties,
     /// 城镇 NPC（已过滤为当前已实现种类）。
     pub town_npcs: Vec<WldTownNpc>,
+    /// 解析失败而未能完整载入的数据段名称；非空时产品必须禁止写回该世界。
+    pub degraded_sections: Vec<String>,
 }
 
 /// 读入 `.wld` 并填入全尺寸玩法网格。
@@ -105,97 +107,119 @@ fn load_world_from_wld_bytes(
     let sy = world.spawn_ty;
     world.rebuild_surface_columns(sx - LOAD_STAMP_PAD, sx + LOAD_STAMP_PAD);
 
+    let mut degraded_sections = Vec::new();
     let mut chest_n = 0usize;
-    if let Ok(chest_off) = header.chest_section_offset() {
-        if chest_off < bytes.len() {
-            match read_chests(&bytes[chest_off..], header.version) {
-                Ok(chests) => {
-                    chest_n = chests.len();
-                    for chest in chests {
-                        let cx = chest.x as i32;
-                        let cy = chest.y as i32;
-                        if !world.in_bounds(cx, cy) {
+    match header.chest_section_offset() {
+        Ok(chest_off) if chest_off < bytes.len() => match read_chests(&bytes[chest_off..], header.version) {
+            Ok(chests) => {
+                chest_n = chests.len();
+                for chest in chests {
+                    let cx = chest.x as i32;
+                    let cy = chest.y as i32;
+                    if !world.in_bounds(cx, cy) {
+                        continue;
+                    }
+                    let mut contents = ChestContents::empty();
+                    for it in chest.items {
+                        let count = it.stack.max(0) as u32;
+                        if count == 0 || it.slot >= CHEST_SLOTS {
                             continue;
                         }
-                        let mut contents = ChestContents::empty();
-                        for it in chest.items {
-                            let count = it.stack.max(0) as u32;
-                            if count == 0 || it.slot >= CHEST_SLOTS {
-                                continue;
-                            }
-                            contents.slots[it.slot] = Some(ChestItem {
-                                net_id: it.net_id,
-                                id: ItemId::from_net_id(it.net_id),
-                                count,
-                                prefix: it.prefix,
-                            });
-                        }
-                        contents.name = chest.name;
-                        let key = if world.get(cx, cy) == BlockId::CHEST {
-                            (cx, cy)
-                        } else {
-                            [(0, 0), (0, 1), (1, 0), (1, 1), (-1, 0), (0, -1)]
-                                .into_iter()
-                                .map(|(dx, dy)| (cx + dx, cy + dy))
-                                .find(|&(nx, ny)| world.get(nx, ny) == BlockId::CHEST)
-                                .unwrap_or((cx, cy))
-                        };
-                        world.chests.insert(key, contents);
+                        contents.slots[it.slot] = Some(ChestItem {
+                            net_id: it.net_id,
+                            id: ItemId::from_net_id(it.net_id),
+                            count,
+                            prefix: it.prefix,
+                        });
                     }
-                }
-                Err(e) => {
-                    tracing::warn!(error = %e, "箱子段解析失败，进档不带箱内物品");
+                    contents.name = chest.name;
+                    let key = if world.get(cx, cy) == BlockId::CHEST {
+                        (cx, cy)
+                    } else {
+                        [(0, 0), (0, 1), (1, 0), (1, 1), (-1, 0), (0, -1)]
+                            .into_iter()
+                            .map(|(dx, dy)| (cx + dx, cy + dy))
+                            .find(|&(nx, ny)| world.get(nx, ny) == BlockId::CHEST)
+                            .unwrap_or((cx, cy))
+                    };
+                    world.chests.insert(key, contents);
                 }
             }
+            Err(e) => {
+                degraded_sections.push("chests".to_string());
+                tracing::warn!(error = %e, "箱子段解析失败，进档不带箱内物品且禁止写回");
+            }
+        },
+        Ok(_) => {
+            degraded_sections.push("chests".to_string());
+            tracing::warn!("箱子段偏移越界，进档不带箱内物品且禁止写回");
+        }
+        Err(e) => {
+            degraded_sections.push("chests".to_string());
+            tracing::warn!(error = %e, "箱子段偏移无效，进档不带箱内物品且禁止写回");
         }
     }
 
     let mut sign_n = 0usize;
-    if let Ok(sign_off) = header.sign_section_offset() {
-        if sign_off < bytes.len() {
-            match read_signs(&bytes[sign_off..], header.version) {
-                Ok(signs) => {
-                    sign_n = signs.len();
-                    for sign in signs {
-                        let sx = sign.x;
-                        let sy = sign.y;
-                        if !world.in_bounds(sx, sy) {
-                            continue;
-                        }
-                        let key = if world.get(sx, sy) == BlockId::SIGN
-                            || world.signs.contains_key(&(sx, sy))
-                        {
-                            (sx, sy)
-                        } else {
-                            [(0, 0), (0, 1), (1, 0), (1, 1), (-1, 0), (0, -1)]
-                                .into_iter()
-                                .map(|(dx, dy)| (sx + dx, sy + dy))
-                                .find(|&(nx, ny)| {
-                                    world.in_bounds(nx, ny) && world.get(nx, ny) == BlockId::SIGN
-                                })
-                                .unwrap_or((sx, sy))
-                        };
-                        world.signs.insert(key, sign.text);
+    match header.sign_section_offset() {
+        Ok(sign_off) if sign_off < bytes.len() => match read_signs(&bytes[sign_off..], header.version) {
+            Ok(signs) => {
+                sign_n = signs.len();
+                for sign in signs {
+                    let sx = sign.x;
+                    let sy = sign.y;
+                    if !world.in_bounds(sx, sy) {
+                        continue;
                     }
-                }
-                Err(e) => {
-                    tracing::warn!(error = %e, "告示牌段解析失败，进档不带牌文");
+                    let key = if world.get(sx, sy) == BlockId::SIGN
+                        || world.signs.contains_key(&(sx, sy))
+                    {
+                        (sx, sy)
+                    } else {
+                        [(0, 0), (0, 1), (1, 0), (1, 1), (-1, 0), (0, -1)]
+                            .into_iter()
+                            .map(|(dx, dy)| (sx + dx, sy + dy))
+                            .find(|&(nx, ny)| {
+                                world.in_bounds(nx, ny) && world.get(nx, ny) == BlockId::SIGN
+                            })
+                            .unwrap_or((sx, sy))
+                    };
+                    world.signs.insert(key, sign.text);
                 }
             }
+            Err(e) => {
+                degraded_sections.push("signs".to_string());
+                tracing::warn!(error = %e, "告示牌段解析失败，进档不带牌文且禁止写回");
+            }
+        },
+        Ok(_) => {
+            degraded_sections.push("signs".to_string());
+            tracing::warn!("告示牌段偏移越界，进档不带牌文且禁止写回");
+        }
+        Err(e) => {
+            degraded_sections.push("signs".to_string());
+            tracing::warn!(error = %e, "告示牌段偏移无效，进档不带牌文且禁止写回");
         }
     }
 
     let mut town_npcs = Vec::new();
-    if let Ok(npc_off) = header.npc_section_offset() {
-        if npc_off < bytes.len() {
-            match read_town_npcs(&bytes[npc_off..], header.version) {
-                Ok(list) => {
-                    town_npcs = list;
-                }
-                Err(e) => {
-                    tracing::warn!(error = %e, "NPC 段解析失败，进档不带城镇 NPC");
-                }
+    match header.npc_section_offset() {
+        Ok(npc_off) if npc_off < bytes.len() => match read_town_npcs(&bytes[npc_off..], header.version) {
+            Ok(list) => {
+                town_npcs = list;
             }
+            Err(e) => {
+                degraded_sections.push("town_npcs".to_string());
+                tracing::warn!(error = %e, "NPC 段解析失败，进档不带城镇 NPC 且禁止写回");
+            }
+        },
+        Ok(_) => {
+            degraded_sections.push("town_npcs".to_string());
+            tracing::warn!("NPC 段偏移越界，进档不带城镇 NPC 且禁止写回");
+        }
+        Err(e) => {
+            degraded_sections.push("town_npcs".to_string());
+            tracing::warn!(error = %e, "NPC 段偏移无效，进档不带城镇 NPC 且禁止写回");
         }
     }
 
@@ -220,6 +244,7 @@ fn load_world_from_wld_bytes(
         world,
         props,
         town_npcs,
+        degraded_sections,
     })
 }
 

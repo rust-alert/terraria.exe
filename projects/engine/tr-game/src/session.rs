@@ -121,7 +121,43 @@ impl GameSession {
         let dir = players_dir().ok_or_else(|| {
             "UI.ErrPlayersDir".to_string()
         })?;
-        let list = list_named_files(&dir, "plr")?;
+        self.recover_both_save_dirs()?;
+        self.refresh_characters_in(&dir)
+    }
+
+    /// 从安装 `Worlds` 目录刷新世界列表。
+    pub fn refresh_worlds(&mut self) -> Result<(), String> {
+        let dir = worlds_dir().ok_or_else(|| {
+            "UI.ErrWorldsDir".to_string()
+        })?;
+        self.recover_both_save_dirs()?;
+        self.refresh_worlds_in(&dir)
+    }
+
+    /// 启动列表刷新前同时扫描角色目录与世界目录：世界侧车日志可能引用
+    /// 已暂时消失的 `.plr`，因此不能只扫描当前目录。
+    pub fn recover_both_save_dirs(&self) -> Result<(), String> {
+        if let Some(players) = players_dir() {
+            crate::state::recover_pending_bundles_in(&players)?;
+        }
+        if let Some(worlds) = worlds_dir() {
+            crate::state::recover_pending_bundles_in(&worlds)?;
+        }
+        Ok(())
+    }
+
+    /// 从显式角色/世界目录刷新列表（隔离测试/安装检查用），先恢复两侧日志再枚举。
+    pub fn refresh_all_in(&mut self, players: &Path, worlds: &Path) -> Result<(), String> {
+        crate::state::recover_pending_bundles_in(players)?;
+        crate::state::recover_pending_bundles_in(worlds)?;
+        self.refresh_characters_in(players)?;
+        self.refresh_worlds_in(worlds)
+    }
+
+    /// 从指定角色目录刷新列表：先恢复未完成保存事务，再枚举正式 `.plr`。
+    pub fn refresh_characters_in(&mut self, dir: &Path) -> Result<(), String> {
+        crate::state::recover_pending_bundles_in(dir)?;
+        let list = list_named_files(dir, "plr")?;
         let prev = self
             .current_character()
             .map(|c| c.path.clone());
@@ -148,12 +184,10 @@ impl GameSession {
         Ok(())
     }
 
-    /// 从安装 `Worlds` 目录刷新世界列表。
-    pub fn refresh_worlds(&mut self) -> Result<(), String> {
-        let dir = worlds_dir().ok_or_else(|| {
-            "UI.ErrWorldsDir".to_string()
-        })?;
-        let list = list_named_files(&dir, "wld")?;
+    /// 从指定世界目录刷新列表：先恢复未完成保存事务，再枚举正式 `.wld`。
+    pub fn refresh_worlds_in(&mut self, dir: &Path) -> Result<(), String> {
+        crate::state::recover_pending_bundles_in(dir)?;
+        let list = list_named_files(dir, "wld")?;
         let prev = self.current_world().map(|w| w.path.clone());
         self.worlds = list
             .into_iter()

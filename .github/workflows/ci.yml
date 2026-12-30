@@ -14,9 +14,13 @@ jobs:
           components: rustfmt, clippy
       - name: Install Linux audio headers
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - name: Build independent save oracle
+        run: cargo build --manifest-path tools/save_oracle/Cargo.toml --locked
       - name: Cargo locked check
         run: cargo check --workspace --locked
       - name: Cargo workspace tests
+        env:
+          TR_SAVE_ORACLE: ${{ github.workspace }}/tools/save_oracle/target/debug/save_oracle
         run: cargo test --workspace --locked --no-fail-fast
       - name: Cargo N-API node feature check
         run: cargo check -p tr-napi --features node --locked
@@ -74,6 +78,12 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      - name: Build independent save oracle
+        run: cargo build --manifest-path tools/save_oracle/Cargo.toml --locked
+      - name: Headless logic and persistence tests without GPU
+        env:
+          TR_SAVE_ORACLE: ${{ github.workspace }}\tools\save_oracle\target\debug\save_oracle.exe
+        run: cargo test --workspace --locked --no-fail-fast
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
       - name: Build native N-API addon from Cargo message artifacts
@@ -84,12 +94,24 @@ jobs:
         shell: pwsh
         run: |
           node -e "const {loadTerraria}=require('./projects/hosts/terraria'); const h=loadTerraria({platformPackage:'@game-gpt/terraria-win32-x64'}); const i=h.info(); if(i.name!=='Terraria'||h.vec2Length(3,4)!==5) process.exit(1); let badPath=false; try{h.validatePath('Z:\\no such path');}catch(e){badPath=true;} if(!badPath) process.exit(3); let rejected=false; try{loadTerraria({platformPackage:'@game-gpt/terraria-linux-arm64'});}catch(e){rejected=true;} if(!rejected) process.exit(2); console.log(JSON.stringify(i));"
-      - name: Installed CLI usage error exit code
+      - name: Installed CLI usage error exit code across launchers
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Continue'
-          pnpm exec terraria --path *> cli-usage.log
-          $code = $LASTEXITCODE
-          Get-Content cli-usage.log
-          if ($code -ne 2) { exit 1 }
-          if (Select-String -Path cli-usage.log -Pattern 'at main' -Quiet) { exit 1 }
+          function Check-Cli([string]$label, [scriptblock]$invoke) {
+            & $invoke *> "cli-$label.log"
+            $code = $LASTEXITCODE
+            Write-Host "[$label] exit=$code"
+            Get-Content "cli-$label.log"
+            if ($code -ne 2) { throw "CLI launcher $label exited $code, expected 2" }
+            if (Select-String -Path "cli-$label.log" -Pattern 'at main' -Quiet) { throw "CLI launcher $label printed a stack trace" }
+          }
+          Check-Cli 'pnpm-exec' { pnpm exec terraria --path }
+          Check-Cli 'direct-node' { node projects/hosts/terraria/bin/terraria.cjs --path }
+          if (Test-Path 'node_modules/.bin/terraria.CMD') {
+            Check-Cli 'installed-bin' { & (Join-Path $PWD 'node_modules/.bin/terraria.CMD') --path }
+          } else {
+            Write-Host '[installed-bin] not present in this workspace layout; direct node + pnpm exec cover both entry forms'
+          }
+          Check-Cli 'powershell-wrapper' { pwsh -NoProfile -Command "pnpm exec terraria --path" }
+          if (Test-Path 'terraria_status.txt') { throw 'CLI usage error created terraria_status.txt' }

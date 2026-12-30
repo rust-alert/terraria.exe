@@ -675,6 +675,195 @@ fn s14_refresh_failure_after_commit_keeps_committed_data() {
     assert!((jnum(&w, "time") - expected).abs() < 1e-3, "S14 已提交数据必须稳定");
 }
 
+// ---------------------------------------------------------------- P0-04 正常启动发现与恢复（S15–S21）
+
+struct DiskBundle {
+    root: PathBuf,
+    players: PathBuf,
+    worlds: PathBuf,
+    plr: PathBuf,
+    world: PathBuf,
+    entries: Vec<BundleEntry>,
+}
+
+impl DiskBundle {
+    fn new(tag: &str) -> Self {
+        static SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!("tr-boot-{tag}-{}-{seq}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let players = root.join("Players");
+        let worlds = root.join("Worlds");
+        std::fs::create_dir_all(&players).unwrap();
+        std::fs::create_dir_all(&worlds).unwrap();
+        let plr = players.join("Hero.plr");
+        let world = worlds.join("World.wld");
+        std::fs::write(&plr, b"gen1-player").unwrap();
+        std::fs::write(&world, b"gen1-world").unwrap();
+        std::fs::copy(&plr, backup_path(&plr)).unwrap();
+        std::fs::copy(&world, backup_path(&world)).unwrap();
+        let pid = std::process::id();
+        let entries = vec![
+            BundleEntry {
+                target: plr.clone(),
+                tmp: sidecar(&plr, &format!("tr-save.tmp.{pid}")),
+                old: sidecar(&plr, &format!("tr-save.old.{pid}")),
+                backup: backup_path(&plr),
+                existed: true,
+            },
+            BundleEntry {
+                target: world.clone(),
+                tmp: sidecar(&world, &format!("tr-save.tmp.{pid}")),
+                old: sidecar(&world, &format!("tr-save.old.{pid}")),
+                backup: backup_path(&world),
+                existed: true,
+            },
+        ];
+        for e in &entries {
+            let next = if e.target == plr { b"gen2-player".as_slice() } else { b"gen2-world".as_slice() };
+            write_synced(&e.tmp, next).unwrap();
+        }
+        write_journal(&journal_path(&world), "prepared", &entries).unwrap();
+        Self { root, players, worlds, plr, world, entries }
+    }
+
+    fn refresh(&self) -> GameSession {
+        let mut session = GameSession::default();
+        session.refresh_all_in(&self.players, &self.worlds).expect("正常启动列表刷新应恢复事务");
+        session
+    }
+}
+
+impl Drop for DiskBundle {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+/// S15：已写 prepared、未替换任何正式文件，正常列表刷新不改动旧代且清理日志。
+#[test]
+fn s15_prepared_before_replacement_keeps_old_generation_on_boot() {
+    let b = DiskBundle::new("s15");
+    let session = b.refresh();
+    assert_eq!(std::fs::read(&b.plr).unwrap(), b"gen1-player");
+    assert_eq!(std::fs::read(&b.world).unwrap(), b"gen1-world");
+    assert!(!journal_path(&b.world).exists());
+    assert_eq!(session.characters.len(), 1);
+    assert_eq!(session.worlds.len(), 1);
+}
+
+/// S16：第一文件（角色）被移走，正常启动扫描世界侧日志并恢复，再出现在角色列表。
+#[test]
+fn s16_missing_character_is_discovered_and_restored_by_normal_boot() {
+    let b = DiskBundle::new("s16");
+    std::fs::rename(&b.entries[0].target, &b.entries[0].old).unwrap();
+    assert!(!b.plr.exists(), "模拟中断点：正式角色路径不存在");
+    let session = b.refresh();
+    assert_eq!(std::fs::read(&b.plr).unwrap(), b"gen1-player");
+    assert_eq!(std::fs::read(&b.world).unwrap(), b"gen1-world");
+    assert!(!journal_path(&b.world).exists());
+    assert_eq!(session.characters.len(), 1, "恢复后角色必须在正常列表中可见");
+    assert_eq!(session.worlds.len(), 1);
+}
+
+/// S17：第一文件已提交新一代，第二文件仍为旧代，重启回滚到完整旧代，不暴露混合代。
+#[test]
+fn s17_half_committed_bundle_rolls_back_without_mixed_generation() {
+    let b = DiskBundle::new("s17");
+    std::fs::rename(&b.plr, &b.entries[0].old).unwrap();
+    std::fs::rename(&b.entries[0].tmp, &b.plr).unwrap();
+    assert_eq!(std::fs::read(&b.plr).unwrap(), b"gen2-player");
+    b.refresh();
+    assert_eq!(std::fs::read(&b.plr).unwrap(), b"gen1-player");
+    assert_eq!(std::fs::read(&b.world).unwrap(), b"gen1-world");
+}
+
+/// S18：第二文件（世界）被移走，正常启动不依赖人工选中缺失文件即可发现并恢复。
+#[test]
+fn s18_missing_world_is_discovered_and_restored_by_normal_boot() {
+    let b = DiskBundle::new("s18");
+    std::fs::rename(&b.world, &b.entries[1].old).unwrap();
+    assert!(!b.world.exists(), "模拟中断点：正式世界路径不存在");
+    let session = b.refresh();
+    assert_eq!(std::fs::read(&b.world).unwrap(), b"gen1-world");
+    assert_eq!(std::fs::read(&b.plr).unwrap(), b"gen1-player");
+    assert_eq!(session.worlds.len(), 1, "恢复后世界必须在正常列表中可见");
+}
+
+/// S19：两文件都已替换但提交日志仍在（日志删除前中断），按声明语义回滚到完整旧代。
+#[test]
+fn s19_both_replaced_before_journal_removal_rolls_back_whole_generation() {
+    let b = DiskBundle::new("s19");
+    for e in &b.entries {
+        std::fs::rename(&e.target, &e.old).unwrap();
+        std::fs::rename(&e.tmp, &e.target).unwrap();
+    }
+    assert_eq!(std::fs::read(&b.plr).unwrap(), b"gen2-player");
+    assert_eq!(std::fs::read(&b.world).unwrap(), b"gen2-world");
+    b.refresh();
+    assert_eq!(std::fs::read(&b.plr).unwrap(), b"gen1-player");
+    assert_eq!(std::fs::read(&b.world).unwrap(), b"gen1-world");
+    assert!(!journal_path(&b.world).exists());
+}
+
+/// S21：恢复过程可重复进入，第二次正常刷新保持幂等。
+#[test]
+fn s21_recovery_is_idempotent_on_repeated_boot() {
+    let b = DiskBundle::new("s21");
+    std::fs::rename(&b.world, &b.entries[1].old).unwrap();
+    // 第一次只恢复世界（只扫描世界目录，模拟恢复中断前已修复该文件）。
+    crate::state::recover_pending_bundles_in(&b.worlds).unwrap();
+    assert_eq!(std::fs::read(&b.world).unwrap(), b"gen1-world");
+    // 再次走完整正常启动，不得损坏已恢复文件。
+    b.refresh();
+    assert_eq!(std::fs::read(&b.plr).unwrap(), b"gen1-player");
+    assert_eq!(std::fs::read(&b.world).unwrap(), b"gen1-world");
+}
+
+/// S25/S26：降级读取后的自动保存、主动退出与 Drop 兜底共用同一写保护。
+#[test]
+fn s25_s26_degraded_world_blocks_all_save_entries_and_leaves_files_untouched() {
+    let env = standard_case(false);
+    let before_plr = std::fs::read(&env.plr).unwrap();
+    let before_wld = std::fs::read(&env.wld).unwrap();
+    let mut state = state_for(&env);
+    state.play.world_write_protected = Some("chests".into());
+    state.play.day_t = 111.0;
+    let explicit = state.save_play_to_disk().expect_err("降级读取必须拒绝主动保存");
+    assert!(explicit.contains("降级读取"), "{explicit}");
+    let exit = state.save_play_and_exit().expect_err("降级读取必须拒绝退出保存");
+    assert!(exit.contains("降级读取"), "{exit}");
+    // Drop 兜底同样走 save_play_to_disk；直接释放后文件保持原样。
+    drop(state);
+    assert_eq!(std::fs::read(&env.plr).unwrap(), before_plr, "写保护下角色文件不得被改写");
+    assert_eq!(std::fs::read(&env.wld).unwrap(), before_wld, "写保护下世界文件不得被改写");
+}
+
+/// S27：真实截断 `.wld` 的箱子段，正常启动必须记录降级段并自动进入写保护。
+#[test]
+fn s27_real_truncated_chest_section_sets_degraded_write_protection() {
+    let env = standard_case(false);
+    let mut bytes = std::fs::read(&env.wld).unwrap();
+    let (header, _) = tr_world::read_file_header(&bytes).expect("读取 WLD 头");
+    let chest_off = header.chest_section_offset().expect("WLD 头箱子段偏移");
+    bytes.truncate(chest_off);
+    std::fs::write(&env.wld, &bytes).unwrap();
+    let before_plr = std::fs::read(&env.plr).unwrap();
+    let before_wld = std::fs::read(&env.wld).unwrap();
+    let mut state = state_for(&env);
+    assert_eq!(state.ui.screen, Screen::Playing, "降级世界必须仍能进入游玩: toast={}", state.ui.toast);
+    assert!(
+        state.play.world_write_protected.as_deref().is_some_and(|s| s.contains("chests")),
+        "截断箱子段必须记录降级保护: {:?}",
+        state.play.world_write_protected
+    );
+    let err = state.save_play_to_disk().expect_err("真实降级读取必须拒绝保存");
+    assert!(err.contains("降级读取"), "{err}");
+    drop(state);
+    assert_eq!(std::fs::read(&env.plr).unwrap(), before_plr, "降级后角色文件不得被改写");
+    assert_eq!(std::fs::read(&env.wld).unwrap(), before_wld, "降级后世界文件不得被改写");
+}
+
 // ---------------------------------------------------------------- P0-03 留存样本时间复验
 
 fn write_minimal_plr(path: &Path) {
@@ -740,11 +929,12 @@ fn retained_samples_time_readback_equals_commit() {
         write_minimal_plr(&env.plr);
         assert_sample_time_roundtrip(&env, name, 101.25, 150.5);
     }
-    // 2) 真实 Terraria 1.4 世界文件（原版写出，产品只做时间属性段回填）。
-    let dir = std::env::var("TR_RETAINED_WORLD_DIR").map(PathBuf::from).unwrap_or_else(|_| {
-        PathBuf::from(std::env::var("USERPROFILE").unwrap_or_else(|_| "C:\\Users\\Administrator".into()))
-            .join("Documents").join("My Games").join("Terraria").join("Worlds")
-    });
+    // 2) 真实 Terraria 1.4 世界文件（私有留存样本只在本机专项显式提供时运行，普通 CI 不读取用户目录）。
+    let Ok(dir) = std::env::var("TR_RETAINED_WORLD_DIR") else {
+        eprintln!("SKIP retained real-world samples: TR_RETAINED_WORLD_DIR 未设置；仅运行合成留存样本");
+        return;
+    };
+    let dir = PathBuf::from(dir);
     let mut reals: Vec<PathBuf> = std::fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("留存真实世界目录不可用 {}: {e}", dir.display()))
         .filter_map(|e| e.ok().map(|e| e.path()))
