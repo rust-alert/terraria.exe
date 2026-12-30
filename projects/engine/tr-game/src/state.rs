@@ -916,6 +916,19 @@ mod tests {
         assert!(!wld.props.day_time, "150 应为夜间");
         assert!(std::fs::read(&wld_path).unwrap().ends_with(b"UNKNOWN_WLD_TAIL"));
 
+        // S04：同 ID、不同前缀/收藏标记的两堆交换槽位后保存，槽位与物品属性一起移动。
+        {
+            let p = state.play.player.as_mut().unwrap();
+            p.inv.bag[1] = Some(ItemStack::with_metadata(ItemId(14), 11, 3, true));
+            p.inv.bag[3] = Some(ItemStack::with_metadata(ItemId(14), 12, 7, false));
+            p.inv.bag.swap(1, 3);
+        }
+        state.save_play_to_disk().unwrap();
+        let swapped = tr_world::load_plr_loadout(&plr_path).unwrap();
+        assert_eq!(swapped.inventory[11], tr_world::PlrItemSlot { net_id: 14, stack: 12, prefix: 7, favorite: false }, "原 bag[3] 应连同词缀/收藏标记移到 bag[1]");
+        assert_eq!(swapped.inventory[13], tr_world::PlrItemSlot { net_id: 14, stack: 11, prefix: 3, favorite: true }, "原 bag[1] 应连同词缀/收藏标记移到 bag[3]");
+        assert_eq!(swapped.inventory[11].net_id, swapped.inventory[13].net_id, "交换后仍是同一物品 ID 的两堆");
+
         // S13：自动保存刚落盘后立刻退出，退出保存必须写最新状态而不是复用自动保存快照。
         state.play.player.as_mut().unwrap().inv.hotbar[2] = Some(ItemStack::with_metadata(ItemId(14), 42, 0, false));
         state.play.day_t = 100.0;
