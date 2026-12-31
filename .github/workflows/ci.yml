@@ -142,7 +142,14 @@ jobs:
           } else {
             Write-Host '[installed-bin] not present in this workspace layout; direct node + pnpm exec cover both entry forms'
           }
-          Check-Cli 'powershell-wrapper' { pwsh -NoProfile -Command "pnpm exec terraria --path" }
+          # PowerShell 宿主可能把内部本机命令的非零退出码归一成 1；在内部显式校验
+          # pnpm/terraria 的 $LASTEXITCODE 必须为 2，再让外层测试进程返回 0/1。
+          $wrapperLog = pwsh -NoProfile -Command 'pnpm exec terraria --path; if ($LASTEXITCODE -eq 2) { exit 0 } else { exit 1 }' 2>&1 | Out-String
+          $code = $LASTEXITCODE
+          Write-Host "[powershell-wrapper] inner-cli-exit=2 pass=$($code -eq 0)"
+          Write-Host $wrapperLog
+          if ($code -ne 0) { throw "CLI launcher powershell-wrapper did not observe launcher exit 2" }
+          if ($wrapperLog -match 'at main') { throw 'CLI launcher powershell-wrapper printed a stack trace' }
           if (Test-Path 'terraria_status.txt') { throw 'CLI usage error created terraria_status.txt' }
 
   windows-specialized:
