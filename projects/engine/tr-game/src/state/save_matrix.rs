@@ -875,6 +875,59 @@ fn s29_real_bundle_interrupted_before_journal_removal_recovers_old_generation_vi
     }
 }
 
+/// S30：同一真实存档包在多个保存中断点下的交叉矩阵，全部由独立 oracle 校验旧代或已提交代语义。
+#[test]
+fn s30_real_bundle_crash_point_matrix_is_oracle_equivalent() {
+    for mode in ["replaced_both", "between_old_rename_and_tmp_rename", "replaced_first_only", "legacy_committed_cleanup"] {
+        let env = standard_case(false);
+        let plr_before = std::fs::read(&env.plr).unwrap();
+        let wld_before = std::fs::read(&env.wld).unwrap();
+        let plr_json = run_oracle("plr", &[&env.plr]);
+        let wld_json = run_oracle("wld", &[&env.wld]);
+        let pid = std::process::id();
+        let mut entries = Vec::new();
+        for (target, replacement) in [(&env.plr, vec![0x41u8; 96]), (&env.wld, vec![0x42u8; 160])] {
+            let tmp = sidecar(target, &format!("tr-save.tmp.{pid}"));
+            let old = sidecar(target, &format!("tr-save.old.{pid}"));
+            let backup = backup_path(target);
+            std::fs::write(&tmp, &replacement).unwrap();
+            std::fs::copy(target, &backup).unwrap();
+            entries.push(BundleEntry { target: target.clone(), tmp, old, backup, existed: true });
+        }
+        match mode {
+            "replaced_both" => {
+                for e in &entries {
+                    std::fs::rename(&e.target, &e.old).unwrap();
+                    std::fs::copy(&e.tmp, &e.target).unwrap();
+                }
+            }
+            "between_old_rename_and_tmp_rename" => {
+                std::fs::rename(&entries[0].target, &entries[0].old).unwrap();
+                std::fs::rename(&entries[1].target, &entries[1].old).unwrap();
+            }
+            "replaced_first_only" => {
+                std::fs::rename(&entries[0].target, &entries[0].old).unwrap();
+                std::fs::copy(&entries[0].tmp, &entries[0].target).unwrap();
+            }
+            "legacy_committed_cleanup" => {
+                std::fs::copy(&entries[0].target, &entries[0].old).unwrap();
+            }
+            _ => unreachable!(),
+        }
+        let status = if mode == "legacy_committed_cleanup" { "committed" } else { "prepared" };
+        write_journal(&journal_path(&env.wld), status, &entries).unwrap();
+        recover_pending_bundles_in(&env.dir).unwrap_or_else(|e| panic!("{mode} 恢复失败: {e}"));
+        assert_eq!(std::fs::read(&env.plr).unwrap(), plr_before, "{mode}: 角色文件必须保持旧代原字节");
+        assert_eq!(std::fs::read(&env.wld).unwrap(), wld_before, "{mode}: 世界文件必须保持旧代原字节");
+        assert_eq!(run_oracle("plr", &[&env.plr]), plr_json, "{mode}: oracle 角色旧代不一致");
+        assert_eq!(run_oracle("wld", &[&env.wld]), wld_json, "{mode}: oracle 世界旧代不一致");
+        assert!(!journal_path(&env.wld).exists(), "{mode}: 恢复后日志必须删除");
+        for e in &entries {
+            assert!(!e.tmp.exists() && !e.old.exists(), "{mode}: 残留侧车 {}", e.tmp.display());
+        }
+    }
+}
+
 #[test]
 fn s27_real_truncated_chest_section_sets_degraded_write_protection() {
     let env = standard_case(false);
