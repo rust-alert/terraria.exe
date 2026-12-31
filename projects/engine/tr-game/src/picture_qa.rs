@@ -9,7 +9,7 @@ use crate::resources::{AudioKit, Screen};
 use spark_engine::{FrameLoopConfig, RuntimeHost2d, SparkRuntime};
 use spark_harness::{Dx12OffscreenRenderer, OffscreenQuad, OffscreenRenderer, OffscreenScene, OffscreenTexture};
 use spark_input::Input;
-use spark_renderer::{DrawList, FrameCtx, UiRenderBatch, WindowPump2d};
+use spark_renderer::{DrawList, FrameCtx, TextureId, UiRenderBatch, WindowPump2d};
 use spark_types::Color;
 use std::path::PathBuf;
 
@@ -218,6 +218,103 @@ fn shared_gpu_offscreen_samples_real_texture_and_glyph_atlas() {
     assert!(lit_gpu > 20, "GPU 离屏字形区域没有可见像素（{lit_gpu}）");
     assert!(distinct.len() > 4, "GPU 字形只有 {} 级灰度，疑似被压成纯色块", distinct.len());
     println!("PICTURE_GPU_TEXTURE glyph={}x{} lit_cpu={} lit_gpu={} gray_levels={} device={}", gw, gh, lit_textels, lit_gpu, distinct.len(), frame.device);
+}
+
+/// 将生产 DrawList/UI 批次按真实后端提交顺序转为 GPU 离屏场景：
+/// 上传的真实 RGBA8 纹理保留 UV 子区，系统文字逐条栅格化为真实字形图集，不做纯色近似。
+fn gpu_scene_from_product(draw: &DrawList, ui: &UiRenderBatch, width: u32, height: u32) -> Result<OffscreenScene, String> {
+    use std::collections::HashMap;
+    let mut textures: HashMap<TextureId, OffscreenTexture> = HashMap::new();
+    for (id, upload) in &draw.texture_uploads {
+        let w = upload.desc.width;
+        let h = upload.desc.height;
+        let expected = (w as usize) * (h as usize) * 4;
+        if upload.data.bytes.len() == expected && w > 0 && h > 0 {
+            textures.insert(*id, OffscreenTexture { width: w, height: h, rgba: upload.data.bytes.to_vec() });
+        }
+    }
+    let mut quads = Vec::new();
+    let clear = draw.clear;
+    let push_solid = |quads: &mut Vec<OffscreenQuad>, rect: spark_types::Rect, color: Color| {
+        if rect.w <= 0.0 || rect.h <= 0.0 || color.a <= 0.0 { return; }
+        let x0 = rect.x.max(0.0).min(width as f32);
+        let y0 = rect.y.max(0.0).min(height as f32);
+        let x1 = (rect.x + rect.w).max(0.0).min(width as f32);
+        let y1 = (rect.y + rect.h).max(0.0).min(height as f32);
+        if x1 > x0 && y1 > y0 {
+            quads.push(OffscreenQuad::new([x0, y0], [x1, y1], [color.r, color.g, color.b, color.a]));
+        }
+    };
+    let push_tex = |quads: &mut Vec<OffscreenQuad>, q: &spark_renderer::TexQuadCmd| -> Result<(), String> {
+        if q.dest.w <= 0.0 || q.dest.h <= 0.0 || q.color.a <= 0.0 { return Ok(()); }
+        if q.angle_rad.abs() > 1e-4 { return Err(format!("GPU 离屏场景尚不支持旋转纹理四边形 angle={}", q.angle_rad)); }
+        let texture = textures.get(&q.texture).cloned().ok_or_else(|| format!("DrawList 引用了未上传纹理 {:?}", q.texture))?;
+        let uv = [q.uv.x, q.uv.y, q.uv.x + q.uv.w, q.uv.y + q.uv.h];
+        quads.push(OffscreenQuad::textured(
+            [q.dest.x, q.dest.y],
+            [q.dest.x + q.dest.w, q.dest.y + q.dest.h],
+            [q.color.r, q.color.g, q.color.b, q.color.a],
+            texture,
+        ).with_uv(uv));
+        Ok(())
+    };
+    for q in &draw.quads { push_solid(&mut quads, q.rect, q.color); }
+    for q in &draw.tex_quads { push_tex(&mut quads, q)?; }
+    for q in &draw.hud_quads { push_solid(&mut quads, q.rect, q.color); }
+    for q in &draw.hud_tex_quads { push_tex(&mut quads, q)?; }
+    for q in &ui.quads { push_solid(&mut quads, q.rect, q.color); }
+    for q in &ui.tex_quads { push_tex(&mut quads, q)?; }
+    let push_text = |quads: &mut Vec<OffscreenQuad>, t: &spark_renderer::TextCmd| -> Result<(), String> {
+        if t.text.is_empty() || t.color.a <= 0.0 { return Ok(()); }
+        let px = t.size.round().max(1.0) as i32;
+        let (gw, gh, rgba) = spark_renderer::rasterize_text_run(&t.text, px, true)?;
+        quads.push(OffscreenQuad::textured(
+            [t.pos.x.round(), t.pos.y.round()],
+            [t.pos.x.round() + gw as f32, t.pos.y.round() + gh as f32],
+            [t.color.r, t.color.g, t.color.b, t.color.a],
+            OffscreenTexture { width: gw, height: gh, rgba },
+        ));
+        Ok(())
+    };
+    for t in &draw.texts { push_text(&mut quads, t)?; }
+    for t in &ui.texts { push_text(&mut quads, t)?; }
+    OffscreenScene::new(width, height, [clear.r, clear.g, clear.b, clear.a], quads)
+        .map_err(|e| format!("产品 GPU 离屏场景非法: {e}"))
+}
+
+/// 产品真实 DrawList/UI 批次经 DX12 共享离屏渲染：纹理批次保留真实采样、文本批次使用真实系统字形。
+#[test]
+fn product_drawlist_gpu_offscreen_uses_real_texture_and_glyph_batches() {
+    if skip_without_dx12("product_drawlist_gpu_offscreen_uses_real_texture_and_glyph_batches") {
+        return;
+    }
+    let mut runtime = SparkRuntime::new().with_loop_config(FrameLoopConfig::fixed_hz(60, 5));
+    runtime.insert_resource(picture_fixture());
+    runtime.register_native(&TerrariaNativePlugin);
+    let mut host = runtime.into_host();
+    let input = Input::default();
+    let dt = 1.0 / 60.0;
+    for _ in 0..30 {
+        host.simulate(&FrameCtx { input: &input, dt, dt_ns: 16_666_667, screen_w: PW, screen_h: PH, dpi_scale: 1.0, timing: Default::default() });
+    }
+    let mut draw = DrawList::new(Color::rgba(0.12, 0.05, 0.18, 1.0));
+    host.present_world(&mut draw);
+    let mut ui = UiRenderBatch::new();
+    host.present_ui(&mut ui);
+    let tex_cmds = draw.tex_quads.len() + draw.hud_tex_quads.len() + ui.tex_quads.len();
+    let text_cmds = draw.texts.len() + ui.texts.len();
+    assert!(tex_cmds > 0, "产品批次没有纹理命令，无法验证真实 GPU 纹理路径");
+    assert!(text_cmds > 0, "产品批次没有文本命令，无法验证真实 GPU 字形路径");
+    let scene = gpu_scene_from_product(&draw, &ui, PW as u32, PH as u32).expect("产品 DrawList 转 GPU 场景失败");
+    let textured = scene.quads.iter().filter(|q| q.texture.is_some()).count();
+    assert!(textured >= tex_cmds + text_cmds, "纹理/字形四边形数量 {textured} 少于命令数 {}", tex_cmds + text_cmds);
+    let mut renderer = Dx12OffscreenRenderer::new().expect("DX12 离屏渲染器不可用");
+    let frame = renderer.render(&scene).expect("产品离屏场景 GPU 渲染失败");
+    assert!(frame.visible_pixel_count() > 0, "产品 GPU 离屏画面全透明");
+    println!(
+        "PICTURE_PRODUCT_GPU tex_cmds={} text_cmds={} textured_quads={} visible={} digest={:016x} device={}",
+        tex_cmds, text_cmds, textured, frame.visible_pixel_count(), frame.digest(), frame.device
+    );
 }
 
 /// V3：同一夹具快照经真实窗口（Win32 + D3D12 交换链）呈现首帧并正常退出。
