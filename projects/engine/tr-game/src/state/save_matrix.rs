@@ -841,6 +841,41 @@ fn s25_s26_degraded_world_blocks_all_save_entries_and_leaves_files_untouched() {
 
 /// S27：真实截断 `.wld` 的箱子段，正常启动必须记录降级段并自动进入写保护。
 #[test]
+fn s29_real_bundle_interrupted_before_journal_removal_recovers_old_generation_via_oracle() {
+    let env = standard_case(false);
+    let plr_before = std::fs::read(&env.plr).unwrap();
+    let wld_before = std::fs::read(&env.wld).unwrap();
+    let plr_json_before = run_oracle("plr", &[&env.plr]);
+    let wld_json_before = run_oracle("wld", &[&env.wld]);
+    let pid = std::process::id();
+    let mut entries = Vec::new();
+    for (target, replacement) in [(&env.plr, vec![0x31u8; 64]), (&env.wld, vec![0x32u8; 128])] {
+        let tmp = sidecar(target, &format!("tr-save.tmp.{pid}"));
+        let old = sidecar(target, &format!("tr-save.old.{pid}"));
+        let backup = backup_path(target);
+        std::fs::write(&tmp, &replacement).unwrap();
+        std::fs::copy(target, &backup).unwrap();
+        entries.push(BundleEntry { target: target.clone(), tmp, old, backup, existed: true });
+    }
+    // 模拟“两文件已替换为新代，但删除日志前中断”：正式路径已是坏新字节，旧代只在备份。
+    for e in &entries {
+        std::fs::rename(&e.target, &e.old).unwrap();
+        std::fs::copy(&e.tmp, &e.target).unwrap();
+    }
+    write_journal(&journal_path(&env.wld), "prepared", &entries).unwrap();
+    // 新进程/正常启动只走生产目录扫描恢复，不直接调用内部回滚函数。
+    recover_pending_bundles_in(&env.dir).expect("真实存档包 prepared 恢复必须成功");
+    assert_eq!(std::fs::read(&env.plr).unwrap(), plr_before, "角色文件必须恢复旧代原字节");
+    assert_eq!(std::fs::read(&env.wld).unwrap(), wld_before, "世界文件必须恢复旧代原字节");
+    assert_eq!(run_oracle("plr", &[&env.plr]), plr_json_before, "独立 oracle 必须读回同一角色旧代");
+    assert_eq!(run_oracle("wld", &[&env.wld]), wld_json_before, "独立 oracle 必须读回同一世界旧代");
+    assert!(!journal_path(&env.wld).exists(), "恢复完成后事务日志必须删除");
+    for e in &entries {
+        assert!(!e.tmp.exists() && !e.old.exists(), "恢复后不得遗留临时/旧文件: {}", e.tmp.display());
+    }
+}
+
+#[test]
 fn s27_real_truncated_chest_section_sets_degraded_write_protection() {
     let env = standard_case(false);
     let mut bytes = std::fs::read(&env.wld).unwrap();
