@@ -317,6 +317,69 @@ fn product_drawlist_gpu_offscreen_uses_real_texture_and_glyph_batches() {
     );
 }
 
+/// V10 参考容差门：同一产品快照的 GPU 共享离屏结果必须与共享 CPU 参考接近到容差内；
+/// 去掉全部纹理/字形输入后同一画面判据必须显著失败（防止纯色四图通过）。
+#[test]
+fn product_gpu_offscreen_reference_tolerance_and_missing_texture_negative() {
+    if skip_without_dx12("product_gpu_offscreen_reference_tolerance_and_missing_texture_negative") {
+        return;
+    }
+    let mut runtime = SparkRuntime::new().with_loop_config(FrameLoopConfig::fixed_hz(60, 5));
+    runtime.insert_resource(picture_fixture());
+    runtime.register_native(&TerrariaNativePlugin);
+    let mut host = runtime.into_host();
+    let input = Input::default();
+    for _ in 0..30 {
+        host.simulate(&FrameCtx { input: &input, dt: 1.0 / 60.0, dt_ns: 16_666_667, screen_w: PW, screen_h: PH, dpi_scale: 1.0, timing: Default::default() });
+    }
+    let mut draw = DrawList::new(Color::rgba(0.12, 0.05, 0.18, 1.0));
+    let mut ui = UiRenderBatch::new();
+    host.present_world(&mut draw);
+    host.present_ui(&mut ui);
+    let w = PW as u32;
+    let h = PH as u32;
+    let (cpu, _) = spark_renderer::render_2d_offscreen_summary(w, h, &draw, &ui).expect("CPU 参考离屏失败");
+    let scene = gpu_scene_from_product(&draw, &ui, w, h).expect("产品 GPU 场景失败");
+    let mut renderer = Dx12OffscreenRenderer::new().expect("DX12 离屏渲染器不可用");
+    let gpu = renderer.render(&scene).expect("GPU 离屏渲染失败");
+    let mut abs_sum = 0u64;
+    let mut diff_pixels = 0usize;
+    for y in 0..h {
+        for x in 0..w {
+            let p = gpu.pixel_at(x, y).expect("GPU 像素越界");
+            let i = ((y * w + x) * 4) as usize;
+            let q = [cpu.pixels[i], cpu.pixels[i + 1], cpu.pixels[i + 2], cpu.pixels[i + 3]];
+            let d = (0..4).map(|c| (p[c] as i32 - q[c] as i32).abs()).sum::<i32>();
+            abs_sum += d as u64;
+            if d > 48 { diff_pixels += 1; }
+        }
+    }
+    let pixels = (w * h) as u64;
+    let mae_x100 = abs_sum * 100 / (pixels * 4);
+    let diff_ratio_bp = diff_pixels as u64 * 10_000 / pixels;
+    assert!(mae_x100 < 600, "GPU 与 CPU 参考平均绝对误差过大：{}.{:02}/255，差异像素比例 {} bp", mae_x100 / 100, mae_x100 % 100, diff_ratio_bp);
+    assert!(diff_ratio_bp < 400, "GPU 与 CPU 参考差异像素比例过大：{diff_ratio_bp} bp");
+
+    let mut stripped = scene.clone();
+    let mut removed = 0usize;
+    for quad in &mut stripped.quads {
+        if quad.texture.take().is_some() { removed += 1; }
+    }
+    assert!(removed > 0, "负向场景没有纹理/字形输入可去除");
+    let blank = renderer.render(&stripped).expect("去纹理负向 GPU 渲染失败");
+    let mut changed = 0usize;
+    for y in 0..h {
+        for x in 0..w {
+            if gpu.pixel_at(x, y) != blank.pixel_at(x, y) { changed += 1; }
+        }
+    }
+    assert!(changed * 100 / (w * h) as usize > 2, "去掉纹理与字形后画面几乎未变（仅 {changed} 像素变化），专项无法失败");
+    println!(
+        "PICTURE_GPU_REFERENCE mae_x100={mae_x100} diff_ratio_bp={diff_ratio_bp} removed_textures={removed} negative_changed_pixels={changed} device={}",
+        gpu.device
+    );
+}
+
 /// V3：同一夹具快照经真实窗口（Win32 + D3D12 交换链）呈现首帧并正常退出。
 ///
 /// 需要交互式桌面会话；若窗口/交换链无法创建必须失败，不得跳过。
