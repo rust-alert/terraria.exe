@@ -7,7 +7,7 @@
 use super::*;
 use crate::resources::{AudioKit, Screen};
 use spark_engine::{FrameLoopConfig, RuntimeHost2d, SparkRuntime};
-use spark_harness::{Dx12OffscreenRenderer, OffscreenQuad, OffscreenRenderer, OffscreenScene};
+use spark_harness::{Dx12OffscreenRenderer, OffscreenQuad, OffscreenRenderer, OffscreenScene, OffscreenTexture};
 use spark_input::Input;
 use spark_renderer::{DrawList, FrameCtx, UiRenderBatch, WindowPump2d};
 use spark_types::Color;
@@ -162,6 +162,62 @@ fn same_snapshot_drawlist_and_offscreen_gpu_first_picture() {
         f1.device,
         path.display()
     );
+}
+
+/// GPU 共享离屏目标必须真正采样上传纹理与系统字形图集，而不是把命令近似为纯色块。
+#[test]
+fn shared_gpu_offscreen_samples_real_texture_and_glyph_atlas() {
+    if skip_without_dx12("shared_gpu_offscreen_samples_real_texture_and_glyph_atlas") {
+        return;
+    }
+    let checker = OffscreenTexture {
+        width: 2,
+        height: 2,
+        rgba: vec![
+            255, 0, 0, 255, 0, 255, 0, 255,
+            0, 0, 255, 255, 255, 255, 255, 255,
+        ],
+    };
+    let (gw, gh, glyph_rgba) = spark_renderer::rasterize_text_run("生命 Life 100", 30, true)
+        .expect("系统 GDI 字形栅格化失败");
+    assert!(gw > 20 && gh > 10, "字形图集尺寸异常 {gw}x{gh}");
+    let lit_textels = glyph_rgba.chunks_exact(4).filter(|p| p[3] >= 128).count();
+    assert!(lit_textels > 20, "字形图集没有可用覆盖率（{lit_textels}）");
+    let glyph = OffscreenTexture { width: gw, height: gh, rgba: glyph_rgba };
+
+    let mut quads = vec![
+        OffscreenQuad::textured([0.0, 0.0], [40.0, 40.0], [1.0; 4], checker),
+    ];
+    quads.push(OffscreenQuad::textured(
+        [60.0, 20.0],
+        [60.0 + gw as f32, 20.0 + gh as f32],
+        [0.9, 0.9, 0.9, 1.0],
+        glyph,
+    ));
+    let scene = OffscreenScene::new(320, 140, [0.0, 0.0, 0.0, 1.0], quads).expect("纹理离屏场景非法");
+    let mut renderer = Dx12OffscreenRenderer::new().expect("DX12 离屏渲染器不可用");
+    let frame = renderer.render(&scene).expect("纹理离屏渲染失败");
+    let px = |x: u32, y: u32| frame.pixel_at(x, y).expect("像素越界");
+    assert!(px(10, 10)[0] > 230 && px(10, 10)[1] < 25 && px(10, 10)[2] < 25, "左上未采到红色纹素：{:?}", px(10, 10));
+    assert!(px(30, 10)[1] > 230 && px(30, 10)[0] < 25, "右上未采到绿色纹素：{:?}", px(30, 10));
+    assert!(px(10, 30)[2] > 230 && px(10, 30)[0] < 25, "左下未采到蓝色纹素：{:?}", px(10, 30));
+    assert!(px(30, 30)[0] > 230 && px(30, 30)[1] > 230 && px(30, 30)[2] > 230, "右下未采到白色纹素：{:?}", px(30, 30));
+    let mut lit_gpu = 0usize;
+    let mut distinct = std::collections::BTreeSet::new();
+    for y in 0..140u32 {
+        for x in 0..320u32 {
+            if x >= 60 && x < 60 + gw && y >= 20 && y < 20 + gh {
+                let p = px(x, y);
+                if p[0] > 8 || p[1] > 8 || p[2] > 8 {
+                    lit_gpu += 1;
+                    distinct.insert(p[0]);
+                }
+            }
+        }
+    }
+    assert!(lit_gpu > 20, "GPU 离屏字形区域没有可见像素（{lit_gpu}）");
+    assert!(distinct.len() > 4, "GPU 字形只有 {} 级灰度，疑似被压成纯色块", distinct.len());
+    println!("PICTURE_GPU_TEXTURE glyph={}x{} lit_cpu={} lit_gpu={} gray_levels={} device={}", gw, gh, lit_textels, lit_gpu, distinct.len(), frame.device);
 }
 
 /// V3：同一夹具快照经真实窗口（Win32 + D3D12 交换链）呈现首帧并正常退出。
