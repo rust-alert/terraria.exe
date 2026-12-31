@@ -16,6 +16,21 @@ fn fixture()->TerrariaState {
     let mut s=TerrariaState { ui:Default::default(),view:Default::default(),camera:Default::default(),play:Default::default(),title_world:None,render:Default::default(),audio:AudioKit{audio:spark_audio::AudioBus::silent(),sfx:sfx::SfxBank::new()},session:Default::default(),content_assets:tr_assets::content_boot::ContentAssets::empty(),game_ui:None,hud_ui:None,minimap:Default::default() };
     s.camera.x=p.x-480.0;s.camera.y=p.y-270.0;
     s.play.world=Some(w);s.play.player=Some(p);s.play.day_t=90.0;s.ui.screen=Screen::Playing;s }
+#[derive(Default)]
+struct StepTrace(Vec<crate::ProductSnapshot>);
+
+/// 每个逻辑步末尾记录权威产品快照，用于逐逻辑步比较而非只比末态。
+fn install_step_trace(runtime: &mut SparkRuntime) {
+    runtime.insert_resource(StepTrace::default());
+    runtime.add_system(spark_engine::RustPhase::LateUpdate, "qa_step_trace", |world| {
+        if let Some(snapshot) = crate::product_snapshot(world) {
+            if let Some(trace) = world.resources.get_mut::<StepTrace>() {
+                trace.0.push(snapshot);
+            }
+        }
+    });
+}
+
 #[test]
 fn schedule_compare(){
     let mut outcomes=vec![];
@@ -242,7 +257,7 @@ fn draw_phase_never_mutates_authoritative_state() {
 
 #[test]
 fn harness_600_steps_match_across_30_60_144hz_and_scheduled_input() {
-    let mut baseline: Option<(crate::ProductSnapshot, Vec<((i32, i32), [u8; 4])>)> = None;
+    let mut baseline: Option<(Vec<crate::ProductSnapshot>, Vec<((i32, i32), [u8; 4])>)> = None;
     for hz in [30u64, 60, 144] {
         let mut runtime = SparkRuntime::new().with_loop_config(FrameLoopConfig::fixed_hz(60, 16));
         runtime.insert_resource(fixture());
@@ -255,6 +270,7 @@ fn harness_600_steps_match_across_30_60_144hz_and_scheduled_input() {
             input_from_host: false,
             input: Input::default(),
         });
+        install_step_trace(&mut runtime);
         runtime.register_native(&TerrariaNativePlugin);
         let mut driver = HeadlessDriver::new(runtime.into_core_runtime());
         crate::install_product_probes(driver.inspectors_mut());
@@ -277,15 +293,21 @@ fn harness_600_steps_match_across_30_60_144hz_and_scheduled_input() {
         if hz == 144 { assert!(zero_step_frames > 0, "144Hz 必须覆盖零逻辑步视觉帧"); }
         let world = driver.runtime().world();
         let snap = crate::product_snapshot(world).expect("产品快照");
+        let trace = world.resources.get::<StepTrace>().expect("逐步权威轨迹").0.clone();
+        assert_eq!(trace.len(), 600, "hz={hz} 必须逐逻辑步记录 600 个快照");
+        assert_eq!(trace.last(), Some(&snap), "hz={hz} 末步轨迹必须等于末态快照");
         let map = world.resources.get::<TerrariaState>().unwrap().minimap.canonical_tiles();
-        if let Some((base_snap, base_map)) = &baseline {
-            assert_eq!(base_snap, &snap, "hz={hz} 的 600 步权威产品状态须一致");
+        if let Some((base_trace, base_map)) = &baseline {
+            for (index, (expected, actual)) in base_trace.iter().zip(trace.iter()).enumerate() {
+                assert_eq!(expected, actual, "hz={hz} 第 {} 步权威快照出现首差", index + 1);
+            }
             assert_eq!(base_map, &map, "hz={hz} 的小地图规范数据须一致");
         } else {
-            baseline = Some((snap, map));
+            baseline = Some((trace, map));
         }
     }
-    let (snap, _) = baseline.unwrap();
+    let (trace, _) = baseline.unwrap();
+    let snap = trace.last().unwrap();
     assert!(snap.player_x > 0.0);
     assert_eq!(snap.screen, "Playing");
 }
@@ -293,11 +315,12 @@ fn harness_600_steps_match_across_30_60_144hz_and_scheduled_input() {
 #[test]
 fn host_600_steps_draw_cadence_never_changes_authority() {
     use spark_engine::RuntimeHost2d;
-    let mut baseline: Option<(crate::ProductSnapshot, Vec<((i32, i32), [u8; 4])>, u64)> = None;
+    let mut baseline: Option<(Vec<crate::ProductSnapshot>, Vec<((i32, i32), [u8; 4])>, u64)> = None;
     for hz in [30u64, 60, 144] {
         for draw_every in [0u64, 60] {
             let mut runtime = SparkRuntime::new().with_loop_config(FrameLoopConfig::fixed_hz(60, 16));
             runtime.insert_resource(fixture());
+            install_step_trace(&mut runtime);
             runtime.register_native(&TerrariaNativePlugin);
             let mut host = runtime.into_host();
             let input = Input::default();
@@ -320,16 +343,21 @@ fn host_600_steps_draw_cadence_never_changes_authority() {
             assert_eq!(committed, 600, "hz={hz} draw={draw_every}");
             let world = host.runtime.world();
             let snap = crate::product_snapshot(world).expect("产品快照");
+            let trace = world.resources.get::<StepTrace>().expect("逐步权威轨迹").0.clone();
+            assert_eq!(trace.len(), 600, "hz={hz} draw={draw_every} 逐步轨迹长度");
             let state = world.resources.get::<TerrariaState>().unwrap();
             let map = state.minimap.canonical_tiles();
             let rev = state.minimap.revision();
-            if let Some((b_snap, b_map, b_rev)) = &baseline {
-                assert_eq!(b_snap, &snap, "hz={hz} draw={draw_every} 权威状态须一致");
+            if let Some((b_trace, b_map, b_rev)) = &baseline {
+                for (index, (expected, actual)) in b_trace.iter().zip(trace.iter()).enumerate() {
+                    assert_eq!(expected, actual, "hz={hz} draw={draw_every} 第 {} 步首差", index + 1);
+                }
                 assert_eq!(b_map, &map, "hz={hz} draw={draw_every} 小地图规范数据须一致");
                 assert_eq!(b_rev, &rev, "hz={hz} draw={draw_every} 小地图版本须一致");
             } else {
-                baseline = Some((snap, map, rev));
+                baseline = Some((trace, map, rev));
             }
+            let _ = snap;
         }
     }
 }
