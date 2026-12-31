@@ -11,7 +11,9 @@ const checks = [
 
 let failed = false;
 for (const [label, args] of checks) {
-  const result = spawnSync('cargo', ['tree', '--locked', '--offline', ...args, '-e', 'normal'], {
+  // 不在脚本里硬编码 --offline：全新 CI checkout 需先获取锁定的 git 依赖；
+  // 离线环境可通过 CARGO_NET_OFFLINE=true 让 cargo 自动保持离线。
+  const result = spawnSync('cargo', ['tree', '--locked', ...args, '-e', 'normal'], {
     encoding: 'utf8',
     shell: process.platform === 'win32',
   });
