@@ -684,18 +684,20 @@ fn commit_save_bundle(world_path: &Path, files: &[(PathBuf, Vec<u8>)]) -> Result
                 backup: backup.clone(),
                 existed,
             });
-            let prep = if existed {
-                std::fs::copy(target, &backup)
-                    .map_err(|e| format!("备份 {} 失败：{e}", target.display()))?;
-                std::fs::OpenOptions::new()
-                    .write(true)
-                    .open(&backup)
-                    .and_then(|f| f.sync_all())
-                    .map_err(|e| format!("同步备份 {} 失败：{e}", backup.display()))
-            } else {
-                let _ = std::fs::remove_file(&backup);
-                Ok(())
-            };
+            let prep: Result<(), String> = (|| {
+                if existed {
+                    std::fs::copy(target, &backup)
+                        .map_err(|e| format!("备份 {} 失败：{e}", target.display()))?;
+                    std::fs::OpenOptions::new()
+                        .write(true)
+                        .open(&backup)
+                        .and_then(|f| f.sync_all())
+                        .map_err(|e| format!("同步备份 {} 失败：{e}", backup.display()))
+                } else {
+                    let _ = std::fs::remove_file(&backup);
+                    Ok(())
+                }
+            })();
             if let Err(err) = prep {
                 cleanup_bundle_sidecars(&entries);
                 return Err(err);
@@ -827,6 +829,67 @@ mod tests {
         assert!(result.is_err());
         assert_eq!(std::fs::read(&world).unwrap(), b"keep-world");
         assert!(!journal_path(&world).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// S22：备份暂存失败（目标备份路径不可写）不得改正式文件、不得写日志或遗留临时件。
+    #[test]
+    fn s22_backup_staging_failure_leaves_formal_file_and_no_journal() {
+        let dir = test_dir("s22");
+        let world = dir.join("World.wld");
+        std::fs::write(&world, b"old-world").unwrap();
+        std::fs::create_dir_all(backup_path(&world)).unwrap();
+        let result = commit_save_bundle(&world, &[(world.clone(), b"new-world".to_vec())]);
+        assert!(result.is_err(), "备份路径为目录时暂存必须失败");
+        assert_eq!(std::fs::read(&world).unwrap(), b"old-world");
+        assert!(!journal_path(&world).exists(), "暂存失败不得留下事务日志");
+        assert!(
+            !sidecar(&world, &format!("tr-save.tmp.{}", std::process::id())).exists(),
+            "暂存失败必须清理临时文件"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// S23：恢复时缺少备份必须报错并保留日志与正式文件；补齐备份后重试恢复成功。
+    #[test]
+    fn s23_missing_backup_blocks_recovery_until_restored_then_retries() {
+        let dir = test_dir("s23");
+        let world = dir.join("World.wld");
+        std::fs::write(&world, b"old-world").unwrap();
+        let pid = std::process::id();
+        let entry = BundleEntry {
+            target: world.clone(),
+            tmp: sidecar(&world, &format!("tr-save.tmp.{pid}")),
+            old: sidecar(&world, &format!("tr-save.old.{pid}")),
+            backup: backup_path(&world),
+            existed: true,
+        };
+        write_synced(&entry.tmp, b"new-world").unwrap();
+        write_journal(&journal_path(&world), "prepared", std::slice::from_ref(&entry)).unwrap();
+        let err = recover_pending_bundles_in(&dir).expect_err("缺少备份必须拒绝恢复");
+        assert!(err.contains("缺少备份"), "{err}");
+        assert_eq!(std::fs::read(&world).unwrap(), b"old-world", "失败恢复不得破坏正式文件");
+        assert!(journal_path(&world).exists(), "恢复失败必须保留日志以便重试");
+        std::fs::copy(&world, &entry.backup).unwrap();
+        recover_pending_bundles_in(&dir).expect("补齐备份后恢复成功");
+        assert_eq!(std::fs::read(&world).unwrap(), b"old-world");
+        assert!(!journal_path(&world).exists());
+        assert!(!entry.tmp.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// S24：截断/损坏的事务日志必须显式报错，不得静默删除日志或改动正式文件。
+    #[test]
+    fn s24_corrupt_journal_fails_without_touching_formal_files() {
+        let dir = test_dir("s24");
+        let world = dir.join("World.wld");
+        std::fs::write(&world, b"old-world").unwrap();
+        let journal = journal_path(&world);
+        std::fs::write(&journal, b"{\"status\":\"prepared\",\"entries\":[").unwrap();
+        let err = recover_pending_bundles_in(&dir).expect_err("损坏日志必须报错");
+        assert!(!err.is_empty());
+        assert_eq!(std::fs::read(&world).unwrap(), b"old-world");
+        assert!(journal.exists(), "损坏日志必须保留供诊断");
         let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
