@@ -62,7 +62,10 @@ function Invoke-Observed([string]$File, [string[]]$ChildArgs, [hashtable]$ExtraE
   New-Item -ItemType Directory -Path $canary -Force | Out-Null
   $outFile = Join-Path $tmp ('stdout-' + [Guid]::NewGuid().ToString('N') + '.log')
   $errFile = Join-Path $tmp ('stderr-' + [Guid]::NewGuid().ToString('N') + '.log')
-  $envs = @{ USERPROFILE = $canary; HOME = $canary }
+  $childTmp = Join-Path $tmp ('tmp-' + [Guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Path $childTmp -Force | Out-Null
+  # 子进程临时目录放运行器独占临时区（E 盘），个人目录 canary 只用于检测私有目录写入。
+  $envs = @{ USERPROFILE = $canary; HOME = $canary; TMP = $childTmp; TEMP = $childTmp }
   if ($ExtraEnv) { foreach ($k in $ExtraEnv.Keys) { $envs[$k] = $ExtraEnv[$k] } }
   $proc = Start-Process -FilePath $File -ArgumentList $ChildArgs -PassThru -NoNewWindow -RedirectStandardOutput $outFile -RedirectStandardError $errFile -Environment $envs
   $childPid = $proc.Id
