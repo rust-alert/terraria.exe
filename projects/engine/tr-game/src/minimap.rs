@@ -35,6 +35,25 @@ pub struct MinimapMap {
     tiles: HashMap<(i32, i32), MapCell>,
     /// 已揭示内容每次真实变化递增；绘制缓存/纹理更新按它判断是否失效。
     revision: u64,
+    /// TR-9E：探索摘要的增量内容哈希与包围盒；等数量换格也会改变摘要。
+    content_digest: u64,
+    min_tx: Option<i32>,
+    max_tx: Option<i32>,
+    min_ty: Option<i32>,
+    max_ty: Option<i32>,
+}
+
+fn map_cell_hash(key: (i32, i32), cell: MapCell) -> u64 {
+    let mut z = (key.0 as u32 as u64)
+        | ((key.1 as u32 as u64) << 32);
+    z ^= u64::from(cell.base[0])
+        | (u64::from(cell.base[1]) << 8)
+        | (u64::from(cell.base[2]) << 16)
+        | (u64::from(cell.light) << 24);
+    z = z.wrapping_mul(0x9e3779b97f4a7c15);
+    z ^= z >> 29;
+    z = z.wrapping_mul(0xbf58476d1ce4e5b9);
+    z ^ (z >> 32)
 }
 
 fn block_map_color(id: BlockId) -> Option<[u8; 3]> {
@@ -130,6 +149,15 @@ impl MinimapMap {
                 if out_light > 0 {
                     let cell = MapCell { base, light: out_light };
                     if old != Some(cell) {
+                        if let Some(prev) = old {
+                            self.content_digest ^= map_cell_hash(key, prev);
+                        } else {
+                            self.min_tx = Some(self.min_tx.map_or(tx, |v| v.min(tx)));
+                            self.max_tx = Some(self.max_tx.map_or(tx, |v| v.max(tx)));
+                            self.min_ty = Some(self.min_ty.map_or(ty, |v| v.min(ty)));
+                            self.max_ty = Some(self.max_ty.map_or(ty, |v| v.max(ty)));
+                        }
+                        self.content_digest ^= map_cell_hash(key, cell);
                         self.tiles.insert(key, cell);
                         self.revision = self.revision.wrapping_add(1);
                     }
@@ -141,6 +169,15 @@ impl MinimapMap {
     /// 当前已揭示数据的版本号（只增不减）。
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    /// TR-9E：探索摘要（揭示格数、包围盒、增量内容哈希与更新序号）。
+    pub fn exploration_summary(&self) -> (usize, Option<(i32, i32, i32, i32)>, u64, u64) {
+        let bounds = match (self.min_tx, self.min_ty, self.max_tx, self.max_ty) {
+            (Some(x0), Some(y0), Some(x1), Some(y1)) => Some((x0, y0, x1, y1)),
+            _ => None,
+        };
+        (self.tiles.len(), bounds, self.content_digest, self.revision)
     }
 
     /// 规范化内容摘要，供跨绘制频率的状态一致性比较。

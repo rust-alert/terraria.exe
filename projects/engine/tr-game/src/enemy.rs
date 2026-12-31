@@ -189,6 +189,8 @@ const NPC_GRAVITY: f32 = 0.1;
 
 #[derive(Debug, Clone)]
 pub struct Enemy {
+    /// TR-9E：实体稳定标识（仅生成时分配，快照/绘制只读）。
+    pub uid: u64,
     pub kind: EnemyKind,
     pub x: f32,
     pub y: f32,
@@ -227,6 +229,7 @@ impl Enemy {
     fn fresh(kind: EnemyKind, x: f32, y: f32) -> Self {
         let hp = kind.max_hp();
         Self {
+            uid: crate::entity_id::next_entity_uid(),
             kind,
             x,
             y,

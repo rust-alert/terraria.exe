@@ -73,6 +73,8 @@ impl TownKind {
 /// 一个城镇 NPC。
 #[derive(Debug, Clone)]
 pub struct TownNpc {
+    /// TR-9E：城镇 NPC 实体稳定标识。
+    pub uid: u64,
     pub kind: TownKind,
     pub x: f32,
     pub y: f32,
@@ -92,6 +94,7 @@ impl TownNpc {
         let hit_w = TILE * (20.0 / 16.0);
         let feet_y = sh as f32 * TILE;
         Self {
+            uid: crate::entity_id::next_entity_uid(),
             kind,
             x: tx as f32 * TILE + (TILE - hit_w) * 0.5,
             y: feet_y - hit_h,
@@ -106,6 +109,7 @@ impl TownNpc {
     pub fn from_wld(rec: &tr_world::WldTownNpc) -> Option<Self> {
         let kind = TownKind::from_npc_id(rec.net_id)?;
         Some(Self {
+            uid: crate::entity_id::next_entity_uid(),
             kind,
             x: rec.x,
             y: rec.y,

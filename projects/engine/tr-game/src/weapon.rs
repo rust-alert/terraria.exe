@@ -42,6 +42,8 @@ pub enum ProjectileMotion {
 
 #[derive(Debug, Clone)]
 pub struct Projectile {
+    /// TR-9E：弹幕实体稳定标识。
+    pub uid: u64,
     pub x: f32,
     pub y: f32,
     pub vx: f32,
@@ -160,6 +162,7 @@ pub fn try_fire_result(
         }
         let sprite_dir = if vx < 0.0 { -1 } else { 1 };
         out.push(Projectile {
+            uid: crate::entity_id::next_entity_uid(),
             x: ox,
             y: oy,
             vx,
@@ -205,6 +208,7 @@ pub fn try_fire_result(
 
     let is_wood_arrow = type_id == 1;
     out.push(Projectile {
+        uid: crate::entity_id::next_entity_uid(),
         x: ox,
         y: oy,
         vx,

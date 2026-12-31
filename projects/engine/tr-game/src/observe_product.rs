@@ -8,7 +8,67 @@ use spark_ecs::World;
 use crate::resources::{Screen, TerrariaState};
 
 /// 产品观察 schema 版本（字段名与含义变更时递增主版本）。
-pub const PRODUCT_OBSERVER_SCHEMA: &str = "terraria.product/v1";
+pub const PRODUCT_OBSERVER_SCHEMA: &str = "terraria.product/v2";
+
+/// TR-9E：单个物品槽的可比较内容（空槽用 `item_id=-1,count=0`）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SlotSnapshot {
+    /// 稳定槽名，例如 `inventory.slot[0]`、`armor.slot[1]`、`cursor.stack`。
+    pub key: String,
+    /// 物品 ID；空槽为 -1。
+    pub item_id: i64,
+    /// 堆叠数量。
+    pub count: u32,
+    /// 词缀编号。
+    pub prefix: u8,
+    /// 收藏标记。
+    pub favorite: bool,
+}
+
+/// TR-9E：实体稳定标识及关键状态。
+#[derive(Debug, Clone, PartialEq)]
+pub struct EntitySnapshot {
+    /// 生成时分配的稳定标识。
+    pub uid: u64,
+    /// 实体种类（调试名）。
+    pub kind: String,
+    /// 世界横坐标。
+    pub x: f64,
+    /// 世界纵坐标。
+    pub y: f64,
+    /// 横向速度。
+    pub vx: f64,
+    /// 纵向速度。
+    pub vy: f64,
+    /// 生命（NPC/敌人；弹幕为 0）。
+    pub hp: f64,
+    /// 关键行为状态摘要。
+    pub state: String,
+}
+
+/// TR-9E：已变更世界区块的内容摘要。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChunkSnapshot {
+    /// 区块列。
+    pub cx: i32,
+    /// 区块行。
+    pub cy: i32,
+    /// 区块内容异或哈希（同内容同哈希）。
+    pub digest: u64,
+}
+
+/// TR-9E：小地图探索摘要（数量、包围盒、内容哈希与更新序号）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExplorationSnapshot {
+    /// 已揭示格数。
+    pub revealed_tiles: i64,
+    /// 已揭示包围盒 `(min_x, min_y, max_x, max_y)`。
+    pub bounds: Option<(i32, i32, i32, i32)>,
+    /// 增量内容哈希，等数量换格也会改变。
+    pub content_digest: u64,
+    /// 小地图更新序号。
+    pub revision: i64,
+}
 
 /// 版本化不可变产品快照（由只读探针和调试/重放共用）。
 #[derive(Debug, Clone, PartialEq)]
@@ -69,6 +129,20 @@ pub struct ProductSnapshot {
     pub save_autosave_t: f64,
     /// 当前是否绑定正式存档路径（可正式保存）。
     pub save_formal: bool,
+    /// TR-9E：58 格背包逐槽内容（热栏、口袋、钱币、弹药）。
+    pub inventory_slots: Vec<SlotSnapshot>,
+    /// TR-9E：护甲 3 槽、饰品、垃圾槽与光标持物逐槽内容。
+    pub equipment_slots: Vec<SlotSnapshot>,
+    /// TR-9E：敌人稳定标识与关键状态。
+    pub enemy_entities: Vec<EntitySnapshot>,
+    /// TR-9E：投射物稳定标识与关键状态。
+    pub projectile_entities: Vec<EntitySnapshot>,
+    /// TR-9E：城镇 NPC 稳定标识与关键状态。
+    pub town_npc_entities: Vec<EntitySnapshot>,
+    /// TR-9E：相对载入基线仍变更的世界区块及内容哈希。
+    pub changed_world_chunks: Vec<ChunkSnapshot>,
+    /// TR-9E：探索摘要。
+    pub exploration: ExplorationSnapshot,
 }
 
 fn screen_name(screen: Screen) -> &'static str {
@@ -79,6 +153,19 @@ fn screen_name(screen: Screen) -> &'static str {
         Screen::WorldSelect => "WorldSelect",
         Screen::WorldCreate => "WorldCreate",
         Screen::Playing => "Playing",
+    }
+}
+
+fn slot_snapshot(key: String, stack: Option<&crate::player::ItemStack>) -> SlotSnapshot {
+    match stack {
+        Some(stack) => SlotSnapshot {
+            key,
+            item_id: i64::from(stack.id.0),
+            count: stack.count,
+            prefix: stack.prefix,
+            favorite: stack.favorite,
+        },
+        None => SlotSnapshot { key, item_id: -1, count: 0, prefix: 0, favorite: false },
     }
 }
 
@@ -119,6 +206,86 @@ pub fn product_snapshot(world: &World) -> Option<ProductSnapshot> {
         .as_ref()
         .map(|stack| (i64::from(stack.id.0), i64::from(stack.count)))
         .unwrap_or((-1, 0));
+
+    let mut inventory_slots = Vec::new();
+    let mut equipment_slots = Vec::new();
+    if let Some(player) = state.play.player.as_ref() {
+        for (i, stack) in player.inv.all_slots().enumerate() {
+            inventory_slots.push(slot_snapshot(format!("inventory.slot[{i}]"), stack.as_ref()));
+        }
+        for (i, stack) in player.inv.armor.iter().enumerate() {
+            equipment_slots.push(slot_snapshot(format!("armor.slot[{i}]"), stack.as_ref()));
+        }
+        equipment_slots.push(slot_snapshot("accessory.slot".to_string(), player.inv.accessory.as_ref()));
+        equipment_slots.push(slot_snapshot("trash.slot".to_string(), player.inv.trash.as_ref()));
+    }
+    equipment_slots.push(slot_snapshot("cursor.stack".to_string(), state.play.cursor_stack.as_ref()));
+
+    let enemy_entities = state
+        .play
+        .enemies
+        .iter()
+        .map(|enemy| EntitySnapshot {
+            uid: enemy.uid,
+            kind: format!("{:?}", enemy.kind),
+            x: f64::from(enemy.x),
+            y: f64::from(enemy.y),
+            vx: f64::from(enemy.vx),
+            vy: f64::from(enemy.vy),
+            hp: f64::from(enemy.hp),
+            state: format!("wander={} ground={} facing={}", enemy.wander_state, enemy.on_ground, enemy.facing),
+        })
+        .collect();
+    let projectile_entities = state
+        .play
+        .projectiles
+        .iter()
+        .map(|projectile| EntitySnapshot {
+            uid: projectile.uid,
+            kind: format!("type={} motion={:?}", projectile.type_id, projectile.motion),
+            x: f64::from(projectile.x),
+            y: f64::from(projectile.y),
+            vx: f64::from(projectile.vx),
+            vy: f64::from(projectile.vy),
+            hp: 0.0,
+            state: format!("life={:.4} damage={}", projectile.life, projectile.damage),
+        })
+        .collect();
+    let town_npc_entities = state
+        .play
+        .town_npcs
+        .iter()
+        .map(|npc| EntitySnapshot {
+            uid: npc.uid,
+            kind: format!("{:?}", npc.kind),
+            x: f64::from(npc.x),
+            y: f64::from(npc.y),
+            vx: 0.0,
+            vy: 0.0,
+            hp: 0.0,
+            state: format!("facing={} line={} home={}", npc.facing, npc.line_i, npc.home.is_some()),
+        })
+        .collect();
+
+    let changed_world_chunks = state
+        .play
+        .world
+        .as_ref()
+        .map(|w| {
+            w.changed_chunk_digests()
+                .into_iter()
+                .map(|((cx, cy), digest)| ChunkSnapshot { cx, cy, digest })
+                .collect()
+        })
+        .unwrap_or_default();
+    let (revealed_tiles, bounds, content_digest, revision) = state.minimap.exploration_summary();
+    let exploration = ExplorationSnapshot {
+        revealed_tiles: revealed_tiles as i64,
+        bounds,
+        content_digest,
+        revision: revision as i64,
+    };
+
     Some(ProductSnapshot {
         schema: PRODUCT_OBSERVER_SCHEMA.to_string(),
         screen: screen_name(state.ui.screen).to_string(),
@@ -158,7 +325,86 @@ pub fn product_snapshot(world: &World) -> Option<ProductSnapshot> {
             .unwrap_or_default(),
         save_autosave_t: f64::from(state.play.autosave_t),
         save_formal: state.play.world_path.is_some() && state.play.character_path.is_some(),
+        inventory_slots,
+        equipment_slots,
+        enemy_entities,
+        projectile_entities,
+        town_npc_entities,
+        changed_world_chunks,
+        exploration,
     })
+}
+
+fn diff_slots(prefix: &str, expected: &[SlotSnapshot], actual: &[SlotSnapshot]) -> Option<String> {
+    if expected.len() != actual.len() {
+        return Some(format!("field={prefix}.len expected={} actual={}", expected.len(), actual.len()));
+    }
+    for (left, right) in expected.iter().zip(actual.iter()) {
+        if left.key != right.key {
+            return Some(format!("field={prefix}.key expected={} actual={}", left.key, right.key));
+        }
+        for (field, (a, b)) in [
+            ("item_id", (left.item_id, right.item_id)),
+            ("count", (left.count as i64, right.count as i64)),
+            ("prefix", (left.prefix as i64, right.prefix as i64)),
+            ("favorite", (i64::from(left.favorite), i64::from(right.favorite))),
+        ] {
+            if a != b {
+                return Some(format!("field={}.{} expected={} actual={}", left.key, field, a, b));
+            }
+        }
+    }
+    None
+}
+
+fn diff_entities(prefix: &str, expected: &[EntitySnapshot], actual: &[EntitySnapshot]) -> Option<String> {
+    if expected.len() != actual.len() {
+        return Some(format!("field={prefix}.len expected={} actual={}", expected.len(), actual.len()));
+    }
+    for (i, (left, right)) in expected.iter().zip(actual.iter()).enumerate() {
+        if left.uid != right.uid {
+            return Some(format!("field={prefix}[{i}].uid expected={} actual={}", left.uid, right.uid));
+        }
+        if left.kind != right.kind {
+            return Some(format!("field={prefix}[uid={}].kind expected={} actual={}", left.uid, left.kind, right.kind));
+        }
+        for (field, a, b) in [
+            ("x", left.x, right.x),
+            ("y", left.y, right.y),
+            ("vx", left.vx, right.vx),
+            ("vy", left.vy, right.vy),
+            ("hp", left.hp, right.hp),
+        ] {
+            if a != b {
+                return Some(format!("field={prefix}[uid={}].{} expected={} actual={}", left.uid, field, a, b));
+            }
+        }
+        if left.state != right.state {
+            return Some(format!("field={prefix}[uid={}].state expected={} actual={}", left.uid, left.state, right.state));
+        }
+    }
+    None
+}
+
+fn diff_chunks(expected: &[ChunkSnapshot], actual: &[ChunkSnapshot]) -> Option<String> {
+    if expected.len() != actual.len() {
+        return Some(format!("field=world.changed_chunks.len expected={} actual={}", expected.len(), actual.len()));
+    }
+    for (i, (left, right)) in expected.iter().zip(actual.iter()).enumerate() {
+        if (left.cx, left.cy) != (right.cx, right.cy) {
+            return Some(format!(
+                "field=world.changed_chunks[{i}].coord expected=({},{}) actual=({},{})",
+                left.cx, left.cy, right.cx, right.cy
+            ));
+        }
+        if left.digest != right.digest {
+            return Some(format!(
+                "field=world.changed_chunks[{i}].digest@({},{}) expected={:016x} actual={:016x}",
+                left.cx, left.cy, left.digest, right.digest
+            ));
+        }
+    }
+    None
 }
 
 /// 按稳定字段名比较两个产品权威快照；返回首个差异，供逐逻辑步首差报告使用。
@@ -198,5 +444,27 @@ pub fn first_snapshot_diff(expected: &ProductSnapshot, actual: &ProductSnapshot)
     cmp!("session.world", expected.session_world, actual.session_world);
     cmp!("save.autosave_t", expected.save_autosave_t, actual.save_autosave_t);
     cmp!("save.formal", expected.save_formal, actual.save_formal);
+    if let Some(diff) = diff_slots("inventory", &expected.inventory_slots, &actual.inventory_slots) {
+        return Some(diff);
+    }
+    if let Some(diff) = diff_slots("equipment", &expected.equipment_slots, &actual.equipment_slots) {
+        return Some(diff);
+    }
+    if let Some(diff) = diff_entities("scene.enemy", &expected.enemy_entities, &actual.enemy_entities) {
+        return Some(diff);
+    }
+    if let Some(diff) = diff_entities("scene.projectile", &expected.projectile_entities, &actual.projectile_entities) {
+        return Some(diff);
+    }
+    if let Some(diff) = diff_entities("scene.town_npc", &expected.town_npc_entities, &actual.town_npc_entities) {
+        return Some(diff);
+    }
+    if let Some(diff) = diff_chunks(&expected.changed_world_chunks, &actual.changed_world_chunks) {
+        return Some(diff);
+    }
+    cmp!("world.exploration.revealed_tiles", expected.exploration.revealed_tiles, actual.exploration.revealed_tiles);
+    cmp!("world.exploration.bounds", expected.exploration.bounds, actual.exploration.bounds);
+    cmp!("world.exploration.content_digest", expected.exploration.content_digest, actual.exploration.content_digest);
+    cmp!("world.exploration.revision", expected.exploration.revision, actual.exploration.revision);
     None
 }

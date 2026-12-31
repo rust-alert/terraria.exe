@@ -6,7 +6,7 @@
 
 use tr_content::queries::{BlockQueries, ItemQueries, WallQueries};
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use tr_types::{BlockId, ItemId, WallId};
 use crate::biome::{BiomeId, biome_at};
 use crate::fluid::FluidLevel;
@@ -20,6 +20,9 @@ pub const SPAWN_TX: i32 = WORLD_W / 2;
 pub const TILE: f32 = 16.0;
 /// 整数显示倍率。相机把逻辑像素乘这个数得到屏幕像素。
 pub const DISPLAY_SCALE: i32 = 2;
+
+/// TR-9E：产品快照按 32×32 格统计已变更世界区块（区块坐标 + 内容哈希）。
+pub const SNAPSHOT_CHUNK_TILES: i32 = 32;
 
 /// 逻辑坐标到屏幕像素：`(world - cam) * DISPLAY_SCALE`。
 pub fn screen_of(world: f32, cam: f32) -> f32 {
@@ -157,6 +160,10 @@ pub struct World {
     wall_frames: HashMap<(i32, i32), (i16, i16)>,
     /// 斜坡 / 半砖（仅非默认时写入）。
     shapes: HashMap<(i32, i32), (tr_types::SlopeKind, bool)>,
+    /// TR-9E：已接触过的区块内容哈希与基线哈希；内容回到基线后不再报变更。
+    chunk_hashes: HashMap<(i32, i32), u64>,
+    baseline_chunk_hashes: HashMap<(i32, i32), u64>,
+    touched_chunks: BTreeSet<(i32, i32)>,
     /// 世界属性级地表基准。
     pub surface_level: i32,
     /// 世界属性级岩石层基准。
@@ -235,6 +242,9 @@ impl World {
             frames: HashMap::new(),
             wall_frames: HashMap::new(),
             shapes: HashMap::new(),
+            chunk_hashes: HashMap::new(),
+            baseline_chunk_hashes: HashMap::new(),
+            touched_chunks: BTreeSet::new(),
             surface_level: height / 4,
             rock_level: height / 2,
             lava_line: (height as f32 * 0.8) as i32,
@@ -278,6 +288,9 @@ impl World {
             frames: HashMap::new(),
             wall_frames: HashMap::new(),
             shapes: HashMap::new(),
+            chunk_hashes: HashMap::new(),
+            baseline_chunk_hashes: HashMap::new(),
+            touched_chunks: BTreeSet::new(),
             surface_level: height / 4,
             rock_level: height / 2,
             lava_line: (height as f32 * 0.8) as i32,
@@ -323,6 +336,10 @@ impl World {
         crate::tile_frame::stamp_terrain_all(&mut w);
         crate::tile_frame::stamp_walls_all(&mut w);
         crate::tree_frame::stamp_frames(&mut w);
+        // 生成完成即基线：初始火把/补给箱等生成期写入不算运行时区块变更。
+        w.chunk_hashes.clear();
+        w.baseline_chunk_hashes.clear();
+        w.touched_chunks.clear();
         w
     }
 
@@ -504,10 +521,13 @@ impl World {
         }
         let idx = (y * self.width + x) as usize;
         if self.blocks[idx] == BlockId::WATER {
+            let old_visual = self.cell_visual_hash(x, y);
             self.blocks[idx] = BlockId::AIR;
             self.fluid[idx] = FluidLevel::SOURCE;
             self.frames.remove(&(x, y));
             crate::tile_frame::stamp_terrain_around(self, x, y);
+            let new_visual = self.cell_visual_hash(x, y);
+            self.note_cell_visual_change(x, y, old_visual, new_visual);
         }
     }
 
@@ -567,12 +587,15 @@ impl World {
             return;
         }
         let idx = (y * self.width + x) as usize;
+        let old_visual = self.cell_visual_hash(x, y);
         self.blocks[idx] = BlockId::WATER;
         self.fluid[idx] = level.clamp_valid();
         self.damage_hp.remove(&(x, y));
         self.grow_t.remove(&(x, y));
         self.frames.remove(&(x, y));
         crate::tile_frame::stamp_terrain_around(self, x, y);
+        let new_visual = self.cell_visual_hash(x, y);
+        self.note_cell_visual_change(x, y, old_visual, new_visual);
     }
 
     /// 在地表草皮上长出一棵树（`surface_y` 为草皮格 Y）。
@@ -840,6 +863,75 @@ impl World {
         self.x_in_bounds(x) && self.y_in_bounds(y)
     }
 
+    fn cell_visual_hash(&self, x: i32, y: i32) -> u64 {
+        if !self.in_bounds(x, y) {
+            return 0;
+        }
+        let idx = (y * self.width + x) as usize;
+        let block = u64::from(self.blocks[idx].0);
+        let wall = u64::from(self.walls[idx].0);
+        let fluid = u64::from(self.fluid[idx].0);
+        let shape = self.shapes.get(&(x, y)).map_or(0u64, |(kind, half)| {
+            (u64::from(*kind as u8) << 1) | u64::from(*half)
+        });
+        let packed = block | (wall << 32) | (fluid << 40) | (shape << 48);
+        // splitmix64：把一格内容稳定混入区块异或哈希，同内容必然同值。
+        let mut z = packed.wrapping_add(0x9e3779b97f4a7c15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
+        z ^ (z >> 31)
+    }
+
+    fn chunk_bounds(&self, cx: i32, cy: i32) -> (i32, i32, i32, i32) {
+        let c = SNAPSHOT_CHUNK_TILES;
+        let x0 = cx * c;
+        let y0 = cy * c;
+        (x0, y0, (x0 + c - 1).min(self.width - 1), (y0 + c - 1).min(self.height - 1))
+    }
+
+    fn hash_chunk_content(&self, cx: i32, cy: i32) -> u64 {
+        let (x0, y0, x1, y1) = self.chunk_bounds(cx, cy);
+        let mut hash = 0x243f6a8885a308d3u64 ^ (cx as u64).wrapping_mul(0x9e3779b97f4a7c15) ^ ((cy as u64) << 32);
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                hash = hash.rotate_left(5) ^ self.cell_visual_hash(x, y);
+            }
+        }
+        hash
+    }
+
+    /// 记录一格在正式更新相位发生的可见内容变化（旧值→新值），供 TR-9E 快照定位区块。
+    fn note_cell_visual_change(&mut self, x: i32, y: i32, old_hash: u64, new_hash: u64) {
+        if !self.in_bounds(x, y) || old_hash == new_hash {
+            return;
+        }
+        let c = SNAPSHOT_CHUNK_TILES;
+        let key = (x.div_euclid(c), y.div_euclid(c));
+        if !self.chunk_hashes.contains_key(&key) {
+            // 调用发生在写入之后：当前区块异或哈希含 new_hash；换回 old_hash 即为改动前基线。
+            let post = self.hash_chunk_content(key.0, key.1);
+            let pre = post ^ old_hash ^ new_hash;
+            self.baseline_chunk_hashes.insert(key, pre);
+            self.chunk_hashes.insert(key, post);
+        } else {
+            let next = *self.chunk_hashes.get(&key).unwrap_or(&0) ^ old_hash ^ new_hash;
+            self.chunk_hashes.insert(key, next);
+        }
+        self.touched_chunks.insert(key);
+    }
+
+    /// 相对载入基线仍发生内容变化的区块坐标与哈希（按坐标排序）。
+    pub fn changed_chunk_digests(&self) -> Vec<((i32, i32), u64)> {
+        self.touched_chunks
+            .iter()
+            .filter_map(|key| {
+                let hash = *self.chunk_hashes.get(key)?;
+                let baseline = self.baseline_chunk_hashes.get(key).copied().unwrap_or(hash);
+                (hash != baseline).then_some((*key, hash))
+            })
+            .collect()
+    }
+
     /// 该类型在 `.wld` / 内容表中是否为 frameImportant（家具等，勿被地形 stamp 覆盖）。
     pub fn type_frame_important(&self, id: BlockId) -> bool {
         if id.frame_important() {
@@ -877,10 +969,13 @@ impl World {
         if !self.in_bounds(x, y) {
             return;
         }
+        let old_visual = self.cell_visual_hash(x, y);
         self.walls[(y * self.width + x) as usize] = id;
         self.wall_hp.remove(&(x, y));
         self.wall_frames.remove(&(x, y));
         crate::tile_frame::stamp_walls_around(self, x, y);
+        let new_visual = self.cell_visual_hash(x, y);
+        self.note_cell_visual_change(x, y, old_visual, new_visual);
     }
 
     /// 墙剩余 HP。
@@ -917,10 +1012,13 @@ impl World {
         let left = self.wall_hp.get(&key).copied().unwrap_or(max);
         let next = left.saturating_sub(dmg);
         if next == 0 {
+            let old_visual = self.cell_visual_hash(x, y);
             self.wall_hp.remove(&key);
             self.walls[(y * self.width + x) as usize] = WallId::NONE;
             self.wall_frames.remove(&key);
             crate::tile_frame::stamp_walls_around(self, x, y);
+            let new_visual = self.cell_visual_hash(x, y);
+            self.note_cell_visual_change(x, y, old_visual, new_visual);
             Some(id)
         } else {
             self.wall_hp.insert(key, next);
@@ -932,6 +1030,7 @@ impl World {
         if !self.in_bounds(x, y) {
             return;
         }
+        let old_visual = self.cell_visual_hash(x, y);
         let prev = self.blocks[(y * self.width + x) as usize];
         self.blocks[(y * self.width + x) as usize] = id;
         self.damage_hp.remove(&(x, y));
@@ -969,6 +1068,8 @@ impl World {
             self.chests.entry((x, y)).or_insert_with(ChestContents::empty);
         }
         crate::tile_frame::stamp_terrain_around(self, x, y);
+        let new_visual = self.cell_visual_hash(x, y);
+        self.note_cell_visual_change(x, y, old_visual, new_visual);
     }
 
     pub fn chest_at(&mut self, x: i32, y: i32) -> Option<&mut ChestContents> {
@@ -1041,12 +1142,15 @@ impl World {
             return;
         }
         let fr = self.frame(x, y);
+        let old_visual = self.cell_visual_hash(x, y);
         let idx = (y * self.width + x) as usize;
         self.blocks[idx] = id;
         self.damage_hp.remove(&(x, y));
         if let Some((fx, fy)) = fr {
             self.frames.insert((x, y), (fx, fy));
         }
+        let new_visual = self.cell_visual_hash(x, y);
+        self.note_cell_visual_change(x, y, old_visual, new_visual);
     }
 
     /// 切换一扇门（同列相连的门格一起开/关）。返回是否改为打开。

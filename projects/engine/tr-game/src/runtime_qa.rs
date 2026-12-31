@@ -706,3 +706,347 @@ fn harness_cli_two_process_sessions_are_isolated() {
     assert!(replayed.contains("\"execution_error\":null"), "{replayed}");
     let _ = std::fs::remove_dir_all(&work);
 }
+
+/// TR-9E：快照能定位等数量槽位互换、实体稳定标识状态与已变更世界区块，并在内容回退后恢复一致。
+#[test]
+fn tr9e_snapshot_diff_locates_slot_swap_entity_and_changed_world_chunk() {
+    let mut rt = SparkRuntime::new();
+    rt.insert_resource(fixture());
+    let base = crate::product_snapshot(rt.world()).expect("base snapshot");
+    assert_eq!(base.schema, "terraria.product/v2");
+    assert_eq!(base.inventory_slots.len(), 58);
+    assert!(base.equipment_slots.len() >= 5);
+    assert!(base.changed_world_chunks.is_empty(), "fresh generated world has no runtime changed chunks");
+
+    {
+        let state = rt.world_mut().resources.get_mut::<TerrariaState>().unwrap();
+        let p = state.play.player.as_mut().unwrap();
+        let a = p.inv.hotbar[0].clone();
+        p.inv.hotbar[0] = p.inv.hotbar[1].clone();
+        p.inv.hotbar[1] = a;
+        assert!(p.inv.hotbar[0].is_some() && p.inv.hotbar[1].is_some());
+    }
+    let swapped = crate::product_snapshot(rt.world()).expect("swapped");
+    assert_eq!(base.inventory_filled, swapped.inventory_filled, "slot swap keeps filled count");
+    let diff = crate::first_snapshot_diff(&base, &swapped).expect("slot swap must diff");
+    assert!(diff.contains("inventory.slot[0].item_id"), "diff={diff}");
+
+    {
+        let state = rt.world_mut().resources.get_mut::<TerrariaState>().unwrap();
+        let p = state.play.player.as_ref().unwrap();
+        let enemy = crate::enemy::Enemy::slime(p.x + 24.0, p.y);
+        state.play.enemies.push(enemy);
+    }
+    let with_enemy = crate::product_snapshot(rt.world()).expect("enemy snapshot");
+    assert_eq!(with_enemy.enemy_entities.len(), 1);
+    let uid = with_enemy.enemy_entities[0].uid;
+    assert!(uid > 0);
+    {
+        let state = rt.world_mut().resources.get_mut::<TerrariaState>().unwrap();
+        state.play.enemies[0].x += 3.0;
+    }
+    let moved = crate::product_snapshot(rt.world()).expect("moved");
+    let diff = crate::first_snapshot_diff(&with_enemy, &moved).expect("entity state must diff");
+    assert!(diff.contains(&format!("scene.enemy[uid={uid}].x")), "diff={diff}");
+
+    // 世界区块：写入一格后报告区块，写回原内容后快照完全恢复（不因变更计数器残留而永久不同）。
+    let mut rt2 = SparkRuntime::new();
+    rt2.insert_resource(fixture());
+    let before = crate::product_snapshot(rt2.world()).expect("before world");
+    let (tx, ty, old_block) = {
+        let state = rt2.world_mut().resources.get_mut::<TerrariaState>().unwrap();
+        let world = state.play.world.as_mut().unwrap();
+        let (tx, ty) = (tr_world::SPAWN_TX + 1, world.surface_at(tr_world::SPAWN_TX + 1));
+        let old = world.get(tx, ty);
+        let replacement = if old == tr_types::BlockId::AIR { tr_types::BlockId::DIRT } else { tr_types::BlockId::AIR };
+        world.set(tx, ty, replacement);
+        (tx, ty, old)
+    };
+    let changed = crate::product_snapshot(rt2.world()).expect("changed world");
+    assert!(!changed.changed_world_chunks.is_empty(), "runtime tile write must report a changed chunk");
+    let diff = crate::first_snapshot_diff(&before, &changed).expect("changed chunk must diff");
+    assert!(diff.contains("world.changed_chunks"), "diff={diff}");
+    assert_eq!(changed.changed_world_chunks[0].cx, tx.div_euclid(tr_world::SNAPSHOT_CHUNK_TILES));
+    assert_eq!(changed.changed_world_chunks[0].cy, ty.div_euclid(tr_world::SNAPSHOT_CHUNK_TILES));
+    {
+        let state = rt2.world_mut().resources.get_mut::<TerrariaState>().unwrap();
+        state.play.world.as_mut().unwrap().set(tx, ty, old_block);
+    }
+    let restored = crate::product_snapshot(rt2.world()).expect("restored world");
+    assert_eq!(before, restored, "restoring tile content must restore identical snapshot");
+    println!("TR9E_SNAPSHOT_DIFF slot_swap=inventory.slot[0].item_id entity_uid={uid} chunk=({},{}) restore=identical", tx.div_euclid(tr_world::SNAPSHOT_CHUNK_TILES), ty.div_euclid(tr_world::SNAPSHOT_CHUNK_TILES));
+}
+
+/// TR-9E：第 37 步正式更新相位出现已知差异、第 38 步恢复，同一份失败报告跨进程 debug/replay 可复核。
+#[test]
+fn tr9e_transient_step37_report_debug_replay_cross_process() {
+    use spark_harness::{CliCommand, CliContext, DebugCommand, ReplayCommand, TestCommand, execute_cli};
+    let work = std::env::temp_dir().join(format!("terraria-tr9e-transient-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work).unwrap();
+    let exe = std::env::current_exe().expect("current test exe");
+    let child = |role: &str| {
+        let output = std::process::Command::new(&exe)
+            .args(["--exact", "runtime_qa::tr9e_transient_child", "--ignored", "--nocapture"])
+            .env("TR_TR9E_ROLE", role)
+            .env("TR_TR9E_WORK", &work)
+            .output()
+            .expect("spawn tr9e child");
+        assert!(output.status.success(), "child {role} failed: {:?}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8_lossy(&output.stdout).to_string()
+    };
+    let produced = child("produce");
+    assert!(produced.contains("TR9E_CHILD_ROLE=produce"), "{produced}");
+    assert!(produced.contains("\"status\":\"assertion_failed\""), "{produced}");
+    let report_path = work.join("transient.json");
+    assert!(report_path.exists(), "failure report must exist");
+    let raw = std::fs::read_to_string(&report_path).unwrap();
+    let report: serde_json::Value = serde_json::from_str(&raw).expect("report JSON");
+    let failure = &report["failure"];
+    assert_eq!(failure["first_diff"]["step"].as_u64(), Some(37), "first diff must be at step 37: {}", report_path.display());
+    assert!(failure["first_diff"]["field"].as_str().unwrap_or("").contains("actor.hp"), "first_diff={}", failure["first_diff"]);
+    assert_eq!(failure["first_diff"]["expected"].as_f64(), Some(100.0));
+    assert_eq!(failure["first_diff"]["actual"].as_f64(), Some(99.0));
+
+    // 同一报告跨进程 debug：在第 37 步停点读到瞬时值 99。
+    let debug = child("debug");
+    assert!(debug.contains("TR9E_CHILD_ROLE=debug"), "{debug}");
+    assert!(debug.contains("actor.hp=99"), "debug at step 37 must see transient hp=99: {debug}");
+
+    // 同一报告跨进程 replay：完整 40 步重放恢复一致（第 38 步恢复为 100 已由观测序列无差异证明）。
+    let replayed = child("replay");
+    assert!(replayed.contains("TR9E_CHILD_ROLE=replay"), "{replayed}");
+    assert!(replayed.contains("\"steps_committed\":40"), "{replayed}");
+    assert!(replayed.contains("\"diff\":null"), "replay must match recorded observations: {replayed}");
+    assert!(replayed.contains("\"execution_error\":null"), "{replayed}");
+    assert!(replayed.contains("\"exit_code\":0") || replayed.contains("TR9E_CHILD_EXIT=0"), "{replayed}");
+
+    // 篡改输入指纹：必须明确拒绝，不执行回放。
+    let tampered = raw.replacen("fixture_fingerprint\":\"", "fixture_fingerprint\":\"00000000", 1);
+    assert_ne!(tampered, raw);
+    let tampered_path = work.join("tampered-fingerprint.json");
+    std::fs::write(&tampered_path, tampered).unwrap();
+    let bad_fp = child("replay-tampered-fp");
+    assert!(bad_fp.contains("TR9E_CHILD_ERROR=1"), "tampered fingerprint must be rejected: {bad_fp}");
+    assert!(bad_fp.to_lowercase().contains("fingerprint"), "rejection must mention fingerprint: {bad_fp}");
+
+    // 篡改场景版本：旧版本 case 名必须被解析器明确拒绝。
+    let tampered_scene = raw.replacen(crate::product_scenario::TRANSIENT_CASE_V2, "product-transient@terraria.scene/v1", 2);
+    assert_ne!(tampered_scene, raw);
+    let scene_path = work.join("tampered-scene.json");
+    std::fs::write(&scene_path, tampered_scene).unwrap();
+    let bad_scene = child("replay-tampered-scene");
+    assert!(bad_scene.contains("TR9E_CHILD_ERROR=1"), "tampered scene version must be rejected: {bad_scene}");
+    assert!(bad_scene.to_lowercase().contains("unsupported") || bad_scene.to_lowercase().contains("scene"), "rejection must mention scene/unsupported: {bad_scene}");
+    let _ = std::fs::remove_dir_all(&work);
+    println!("TR9E_TRANSIENT step=37 field=actor.hp expected=100 actual=99 step38_recovered=true replay_diff=null tamper_fp=rejected tamper_scene_v1=rejected");
+}
+
+#[test]
+#[ignore]
+fn tr9e_transient_child() {
+    use spark_harness::{CliCommand, CliContext, DebugCommand, ReplayCommand, TestCommand, execute_cli};
+    let Ok(role) = std::env::var("TR_TR9E_ROLE") else { return; };
+    let work = std::path::PathBuf::from(std::env::var("TR_TR9E_WORK").expect("work"));
+    let resolver = crate::TerrariaHarnessResolver;
+    let ctx = CliContext { resolver: Some(&resolver), launcher: None, work_dir: &work };
+    let report = work.join("transient.json");
+    println!("TR9E_CHILD_ROLE={role}");
+    match role.as_str() {
+        "produce" => {
+            let outcome = execute_cli(
+                CliCommand::Test(TestCommand {
+                    game: Some("terraria".to_string()),
+                    case: Some(crate::product_scenario::TRANSIENT_CASE_V2.to_string()),
+                    report: Some(report),
+                    json: true,
+                    ..Default::default()
+                }),
+                &ctx,
+            )
+            .expect("produce transient report");
+            println!("TR9E_CHILD_EXIT={}", outcome.exit_code);
+            println!("TR9E_CHILD_OUTPUT_BEGIN\n{}\nTR9E_CHILD_OUTPUT_END", outcome.output);
+        }
+        "debug" => {
+            let outcome = execute_cli(
+                CliCommand::Debug(DebugCommand {
+                    from: report,
+                    break_tick: Some(37),
+                    break_phase: None,
+                    break_event: None,
+                    break_field: None,
+                    break_script_error: false,
+                    max_frames: 100,
+                    steps: 1,
+                    inspect: vec!["actor.hp".to_string()],
+                    json: false,
+                }),
+                &ctx,
+            )
+            .expect("debug transient report");
+            println!("TR9E_CHILD_EXIT={}", outcome.exit_code);
+            println!("TR9E_CHILD_OUTPUT_BEGIN\n{}\nTR9E_CHILD_OUTPUT_END", outcome.output);
+        }
+        "replay" | "replay-tampered-fp" | "replay-tampered-scene" => {
+            let path = match role.as_str() {
+                "replay" => report,
+                "replay-tampered-fp" => work.join("tampered-fingerprint.json"),
+                _ => work.join("tampered-scene.json"),
+            };
+            match execute_cli(CliCommand::Replay(ReplayCommand { from: path, until_tick: None, json: true }), &ctx) {
+                Ok(outcome) => {
+                    println!("TR9E_CHILD_EXIT={}", outcome.exit_code);
+                    println!("TR9E_CHILD_OUTPUT_BEGIN\n{}\nTR9E_CHILD_OUTPUT_END", outcome.output);
+                }
+                Err(error) => {
+                    println!("TR9E_CHILD_EXIT=0");
+                    println!("TR9E_CHILD_ERROR=1");
+                    println!("TR9E_CHILD_ERROR_TEXT={error}");
+                }
+            }
+        }
+        other => panic!("unknown role {other}"),
+    }
+}
+
+/// TR-9E：统一运行时内核在 30/60/144 Hz 视觉节奏下保持同一逻辑步序列，暂停清零积压且丢弃暂停期输入，
+/// 焦点丢失以显式抬起结束持续输入，退出游玩再进入不丢世界且时钟继续由唯一内核推进。
+#[test]
+fn tr9e_unified_schedule_pause_focus_exit_600_steps() {
+    let mut baseline: Option<Vec<crate::ProductSnapshot>> = None;
+    for hz in [30u64, 60, 144] {
+        let mut runtime = SparkRuntime::new().with_loop_config(FrameLoopConfig::fixed_hz(60, 5));
+        runtime.insert_resource(fixture());
+        install_step_trace(&mut runtime);
+        runtime.register_native(&TerrariaNativePlugin);
+        let mut host = runtime.into_host();
+        let dt_ns = (1_000_000_000u64 + hz - 1) / hz;
+        let dt = dt_ns as f32 / 1_000_000_000.0;
+        let step_ns = 1_000_000_000u64.div_ceil(60);
+        let mut committed = 0u64;
+        let mut frames = 0u64;
+        let mut zero_step_frames = 0u64;
+        let mut paused_once = false;
+        let mut paused_frames = 0u64;
+        let mut x_after_release: Option<(u64, f64)> = None;
+        let mut focus_release_frames = 0u32;
+        let mut held_input = Input::default();
+        while committed < 600 {
+            held_input.begin_frame();
+            match committed {
+                10 => held_input.on_key(Key::D, ButtonState::Pressed),
+                200 => held_input.on_key(Key::D, ButtonState::Released),
+                220 => held_input.on_key(Key::D, ButtonState::Pressed),
+                240 => held_input.on_key(Key::D, ButtonState::Released),
+                _ => {}
+            }
+            if committed == 100 && !paused_once {
+                host.frame_loop_mut().set_paused(true);
+                let before_pause = crate::product_snapshot(host.runtime.world()).unwrap();
+                for _ in 0..10 {
+                    let mut pi = Input::default();
+                    pi.on_key(Key::W, ButtonState::Pressed);
+                    pi.begin_frame();
+                    host.simulate(&FrameCtx { input: &pi, dt, dt_ns, screen_w: 1920.0, screen_h: 1080.0, dpi_scale: 1.0, timing: Default::default() });
+                    let report = host.frame_loop().last_report();
+                    assert!(report.paused, "hz={hz} paused report");
+                    assert_eq!(report.planned_steps, 0, "hz={hz} paused must plan 0");
+                    assert_eq!(host.runtime.core_runtime().counters().steps_committed, committed, "hz={hz} paused frame committed steps");
+                    assert_eq!(crate::product_snapshot(host.runtime.world()).unwrap(), before_pause, "hz={hz} paused frames must not change authority");
+                    paused_frames += 1;
+                }
+                host.frame_loop_mut().set_paused(false);
+                paused_once = true;
+                continue;
+            }
+            let before = committed;
+            host.simulate(&FrameCtx { input: &held_input, dt, dt_ns, screen_w: 1920.0, screen_h: 1080.0, dpi_scale: 1.0, timing: Default::default() });
+            frames += 1;
+            let report = host.frame_loop().last_report();
+            let after = host.runtime.core_runtime().counters().steps_committed;
+            assert!(host.runtime.last_failure().is_none(), "hz={hz} failure: {:?}", host.runtime.last_failure());
+            assert_eq!(u64::from(report.committed_steps), after - before, "hz={hz} report committed must equal counters");
+            assert!(after - before <= 5, "hz={hz} formal max_substeps=5 exceeded");
+            assert_eq!(report.dropped_steps, 0, "hz={hz} paused frames must not leave backlog to drop");
+            assert!(report.remainder_ns < step_ns, "hz={hz} remainder must stay below one logical step: {}", report.remainder_ns);
+            assert_eq!(report.requested_steps, u64::from(report.planned_steps), "hz={hz} no clamping in formal budget");
+            committed = after;
+            if committed == before { zero_step_frames += 1; }
+            if committed >= 204 && x_after_release.is_none() {
+                let s = crate::product_snapshot(host.runtime.world()).unwrap();
+                x_after_release = Some((committed, s.player_x));
+            } else if let Some((at, x0)) = x_after_release {
+                if committed > at && committed <= at + 4 {
+                    let s = crate::product_snapshot(host.runtime.world()).unwrap();
+                    assert!((s.player_x - x0).abs() < 0.001, "hz={hz} focus release at step 201 must stop held movement by step {at}: {} vs {x0} at {committed}", s.player_x);
+                    focus_release_frames += 1;
+                }
+            }
+            assert!(frames < 4000, "hz={hz} frame budget");
+        }
+        assert_eq!(committed, 600, "hz={hz} exactly 600 committed steps before exit");
+        assert_eq!(paused_frames, 10, "hz={hz} pause coverage");
+        if hz == 144 { assert!(zero_step_frames > 0, "144Hz must cover zero-step frames"); }
+        assert!(focus_release_frames > 0, "hz={hz} focus release coverage");
+        let trace = host.runtime.world().resources.get::<StepTrace>().unwrap().0.clone();
+        assert_eq!(trace.len(), 600, "hz={hz} one snapshot per committed step");
+        if let Some(base) = &baseline {
+            for (i, (a, b)) in base.iter().zip(trace.iter()).enumerate() {
+                assert_eq!(a, b, "hz={hz} step {} differs from 30Hz baseline", i + 1);
+            }
+        } else {
+            baseline = Some(trace);
+        }
+        // 场景退出重进：切回标题后逻辑步仍按唯一内核提交，但游玩世界保持原态；重新进入后继续推进且不丢世界。
+        let at_exit = crate::product_snapshot(host.runtime.world()).unwrap();
+        let committed_at_exit = committed;
+        host.runtime.world_mut().resources.get_mut::<TerrariaState>().unwrap().ui.screen = Screen::Title;
+        for _ in 0..5 {
+            let input = Input::default();
+            host.simulate(&FrameCtx { input: &input, dt, dt_ns, screen_w: 1920.0, screen_h: 1080.0, dpi_scale: 1.0, timing: Default::default() });
+        }
+        let in_title = crate::product_snapshot(host.runtime.world()).unwrap();
+        assert_eq!(in_title.screen, "Title", "hz={hz} exited to title");
+        assert_eq!(in_title.world_width, at_exit.world_width);
+        assert_eq!(in_title.player_x, at_exit.player_x, "hz={hz} title must not move player");
+        assert_eq!(in_title.inventory_filled, at_exit.inventory_filled);
+        assert!(host.runtime.core_runtime().counters().steps_committed > committed_at_exit, "hz={hz} title frames still use the one clock");
+        let committed_in_title = host.runtime.core_runtime().counters().steps_committed;
+        host.runtime.world_mut().resources.get_mut::<TerrariaState>().unwrap().ui.screen = Screen::Playing;
+        for _ in 0..5 {
+            let input = Input::default();
+            host.simulate(&FrameCtx { input: &input, dt, dt_ns, screen_w: 1920.0, screen_h: 1080.0, dpi_scale: 1.0, timing: Default::default() });
+        }
+        let reentered = crate::product_snapshot(host.runtime.world()).unwrap();
+        assert_eq!(reentered.screen, "Playing", "hz={hz} re-entered playing");
+        assert_eq!(reentered.player_x, at_exit.player_x, "hz={hz} re-entered world keeps player position");
+        assert_eq!(reentered.player_hp, at_exit.player_hp);
+        assert!(host.runtime.core_runtime().counters().steps_committed > committed_in_title, "hz={hz} re-enter continues on the same clock");
+        println!("TR9E_SCHEDULE hz={hz} committed=600 paused_frames=10 zero_step_frames={zero_step_frames} dropped=0 max_substeps=5 focus_release_at=201 exit_then_reenter=ok");
+    }
+}
+
+/// TR-9E：瞬时卡顿超预算时必须报告 clamped/dropped，正式上限 5 与独立压力参数 16 各按自身预算提交。
+#[test]
+fn tr9e_stall_over_budget_reports_dropped_formal5_and_stress16() {
+    for (max_substeps, expected_dropped) in [(5u32, 55u64), (16, 44)] {
+        let mut runtime = SparkRuntime::new().with_loop_config(FrameLoopConfig::fixed_hz(60, max_substeps));
+        runtime.insert_resource(fixture());
+        install_step_trace(&mut runtime);
+        runtime.register_native(&TerrariaNativePlugin);
+        let mut host = runtime.into_host();
+        let input = Input::default();
+        host.simulate(&FrameCtx { input: &input, dt: 1.0, dt_ns: 1_000_000_000, screen_w: 1920.0, screen_h: 1080.0, dpi_scale: 1.0, timing: Default::default() });
+        let report = host.frame_loop().last_report();
+        assert!(report.clamped, "stall must clamp budget={max_substeps}");
+        assert_eq!(report.requested_steps, 60);
+        assert_eq!(report.planned_steps, max_substeps);
+        assert_eq!(report.committed_steps, max_substeps);
+        assert_eq!(report.dropped_steps, expected_dropped);
+        let trace = host.runtime.world().resources.get::<StepTrace>().unwrap().0.clone();
+        assert_eq!(trace.len(), max_substeps as usize, "one trace entry per committed substep");
+        assert!(report.remainder_ns < 16_666_667, "backlog remains under one step: {}", report.remainder_ns);
+        println!("TR9E_STALL max_substeps={max_substeps} requested=60 planned={} committed={} dropped={} clamped=true remainder_ns={}", report.planned_steps, report.committed_steps, report.dropped_steps, report.remainder_ns);
+    }
+}

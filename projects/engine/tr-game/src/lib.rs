@@ -19,6 +19,7 @@ mod coin;
 mod container;
 mod craft;
 mod demo;
+mod entity_id;
 mod enemy;
 mod fx;
 mod grapple;

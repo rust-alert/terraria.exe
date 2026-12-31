@@ -52,7 +52,7 @@ pub use wld::{
 pub use wld_load::{LoadedWld, load_world_from_wld};
 pub use wld_write::{create_world_file, encode_world_to_wld, save_world_favorite, save_world_to_wld};
 pub use world::{
-    CHEST_SLOTS, ChestContents, ChestItem, SPAWN_TX, TILE, WORLD_H, WORLD_W, World, screen_len,
+    CHEST_SLOTS, ChestContents, ChestItem, SNAPSHOT_CHUNK_TILES, SPAWN_TX, TILE, WORLD_H, WORLD_W, World, screen_len,
     screen_of, view_extent, world_of_screen, wrap_delta_x,
 };
 pub use worldgen::generate_into;
