@@ -5,6 +5,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+    chmodSync,
     copyFileSync,
     existsSync,
     mkdirSync,
@@ -127,6 +128,40 @@ checks.push({ name: "cli-usage-error", exit_code: usage.status, stdout: (usage.s
 const badPath = spawnSync(process.execPath, [cli, "emulate", "--path", "Z:\\tr9g-no-such"], { cwd, encoding: "utf8", windowsHide: true });
 checks.push({ name: "cli-runtime-error", exit_code: badPath.status, stdout: (badPath.stdout || "").trim(), stderr: (badPath.stderr || "").trim().slice(0, 600) });
 
+// TR-9G 启动级诊断：这些场景都在打开窗口前失败，不会弹出交互窗口。
+const fakeRoot = path.join(out, "fake-installs");
+mkdirSync(fakeRoot, { recursive: true });
+const missingContent = path.join(fakeRoot, "missing-content");
+mkdirSync(missingContent, { recursive: true });
+const missingImages = path.join(fakeRoot, "missing-images");
+mkdirSync(missingImages, { recursive: true });
+mkdirSync(path.join(missingImages, "Content"), { recursive: true });
+const emptyImages = path.join(fakeRoot, "empty-images");
+mkdirSync(path.join(emptyImages, "Content/Images"), { recursive: true });
+const badImages = path.join(fakeRoot, "corrupt-images");
+mkdirSync(path.join(badImages, "Content/Images"), { recursive: true });
+for (const name of ["Tiles_0.xnb", "Item_0.xnb", "Player_0_0.xnb"]) {
+    writeFileSync(path.join(badImages, "Content/Images", name), Buffer.from("not-xnb"));
+}
+const readonlyImages = path.join(fakeRoot, "readonly-empty-images");
+const roDir = path.join(readonlyImages, "Content/Images");
+mkdirSync(roDir, { recursive: true });
+chmodSync(roDir, 0o555);
+const beforeRo = walk(readonlyImages).length;
+function startupCase(name, dir, pattern) {
+    const r = spawnSync(process.execPath, [cli, "emulate", "--path", dir], { cwd, encoding: "utf8", windowsHide: true, timeout: 15000 });
+    const stderr = (r.stderr || "").trim();
+    const passed = r.status === 1 && pattern.test(stderr) && !/at main/.test(stderr);
+    checks.push({ name, exit_code: r.status, stdout: (r.stdout || "").trim().slice(0, 600), stderr: stderr.slice(0, 600), passed });
+}
+startupCase("startup-missing-content", missingContent, /未找到 Content\//);
+startupCase("startup-missing-images", missingImages, /未找到 Content\/Images\//);
+startupCase("startup-empty-images", emptyImages, /缺少 Tiles_0\.xnb/);
+startupCase("startup-corrupt-xnb", badImages, /XNB|贴图|解码|读取/);
+startupCase("startup-readonly-empty-images", readonlyImages, /缺少 Tiles_0\.xnb/);
+chmodSync(roDir, 0o755);
+const readonlyNoWrites = walk(readonlyImages).length === beforeRo;
+
 const identities = [];
 for (let i = 0; i < 3; i += 1) {
     const r = spawnSync(
@@ -148,11 +183,11 @@ const expect = {
     "cli-usage-error": (c) => c.exit_code === 2 && !/at main/.test(c.stderr),
     "cli-runtime-error": (c) => c.exit_code === 1,
 };
-for (const c of checks) c.passed = Boolean(expect[c.name]?.(c));
+for (const c of checks) if (expect[c.name]) c.passed = Boolean(expect[c.name](c));
 const failed = checks.filter((c) => !c.passed).map((c) => c.name);
 const report = {
     schema: "terraria.install-fixture/v1",
-    status: failed.length === 0 && sameIdentity && !strayStatus ? "passed" : "failed",
+    status: failed.length === 0 && sameIdentity && !strayStatus && readonlyNoWrites ? "passed" : "failed",
     note: "隔离安装夹具：装载、平台分派、参数/环境/运行错误区分与产物哈希；未自动打开真实窗口，未执行进场/退出重开全流程。",
     fixture: out,
     file_count: files.length,
@@ -160,9 +195,10 @@ const report = {
     checks,
     three_fresh_loads_same_identity: sameIdentity,
     stray_status_file: strayStatus,
+    readonly_fixture_no_writes: readonlyNoWrites,
     failed,
 };
 mkdirSync(path.dirname(reportPath), { recursive: true });
 writeFileSync(reportPath, JSON.stringify(report, null, 2));
-console.log(JSON.stringify({ status: report.status, file_count: files.length, checks: checks.map((c) => [c.name, c.exit_code, c.passed]), sameIdentity, strayStatus }));
+console.log(JSON.stringify({ status: report.status, file_count: files.length, checks: checks.map((c) => [c.name, c.exit_code, c.passed]), sameIdentity, strayStatus, readonlyNoWrites }));
 process.exit(report.status === "passed" ? 0 : 1);
