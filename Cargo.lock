@@ -95,7 +95,7 @@ dependencies = [
 [[package]]
 name = "boost-collection"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "boost-collection-macro",
 ]
@@ -103,7 +103,7 @@ dependencies = [
 [[package]]
 name = "boost-collection-macro"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -113,17 +113,17 @@ dependencies = [
 [[package]]
 name = "boost-console"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 
 [[package]]
 name = "boost-dynamic"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 
 [[package]]
 name = "boost-error"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -133,7 +133,7 @@ dependencies = [
 [[package]]
 name = "boost-harness"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "boost-console",
  "boost-harness-macro",
@@ -144,7 +144,7 @@ dependencies = [
 [[package]]
 name = "boost-harness-macro"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -154,7 +154,7 @@ dependencies = [
 [[package]]
 name = "boost-math"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "boost-collection",
 ]
@@ -162,7 +162,7 @@ dependencies = [
 [[package]]
 name = "boost-source"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 
 [[package]]
 name = "bumpalo"
@@ -330,7 +330,7 @@ checksum = "0c87e182de0887fd5361989c677c4e8f5000cd9491d6d563161a8f3a5519fc7f"
 [[package]]
 name = "data-binary-core"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "boost-harness",
 ]
@@ -338,7 +338,7 @@ dependencies = [
 [[package]]
 name = "data-binary-png"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "boost-error",
  "data-checksum",
@@ -348,12 +348,12 @@ dependencies = [
 [[package]]
 name = "data-checksum"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 
 [[package]]
 name = "data-compression"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "data-binary-core",
  "data-checksum",
@@ -449,7 +449,7 @@ dependencies = [
 [[package]]
 name = "geometry-types"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "serde",
 ]
@@ -469,7 +469,7 @@ dependencies = [
 [[package]]
 name = "hardware-backend-dx12"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "hardware-capability",
  "hardware-emitter",
@@ -484,7 +484,7 @@ dependencies = [
 [[package]]
 name = "hardware-capability"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "serde",
 ]
@@ -492,7 +492,7 @@ dependencies = [
 [[package]]
 name = "hardware-emitter"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "boost-dynamic",
  "hardware-harness",
@@ -504,12 +504,12 @@ dependencies = [
 [[package]]
 name = "hardware-harness"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 
 [[package]]
 name = "hardware-ir"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "boost-collection",
  "boost-error",
@@ -522,7 +522,7 @@ dependencies = [
 [[package]]
 name = "hardware-optimize"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "hardware-ir",
  "hardware-program",
@@ -533,7 +533,7 @@ dependencies = [
 [[package]]
 name = "hardware-program"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "boost-error",
  "serde",
@@ -543,7 +543,7 @@ dependencies = [
 [[package]]
 name = "hardware-scheduler"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "boost-error",
  "boost-math",
@@ -555,7 +555,7 @@ dependencies = [
 [[package]]
 name = "hardware-types"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "serde",
 ]
@@ -719,7 +719,7 @@ dependencies = [
 [[package]]
 name = "media-image"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "data-checksum",
  "data-compression",
@@ -1209,7 +1209,7 @@ checksum = "ba467056f1b547ed52077911161fc86985becbc60e8e1857c8a144dab0def891"
 [[package]]
 name = "sparkle-asset"
 version = "0.0.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "serde",
  "sparkle-types",
@@ -1219,7 +1219,7 @@ dependencies = [
 [[package]]
 name = "sparkle-audio"
 version = "0.0.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "rodio",
  "sparkle-media",
@@ -1230,7 +1230,7 @@ dependencies = [
 [[package]]
 name = "sparkle-ecs"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "sparkle-types",
 ]
@@ -1238,7 +1238,7 @@ dependencies = [
 [[package]]
 name = "sparkle-font"
 version = "0.0.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "fontdue",
  "sparkle-types",
@@ -1248,7 +1248,7 @@ dependencies = [
 [[package]]
 name = "sparkle-geometry"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "sparkle-types",
 ]
@@ -1256,7 +1256,7 @@ dependencies = [
 [[package]]
 name = "sparkle-harness"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "data-binary-png",
  "hardware-backend-dx12",
@@ -1269,12 +1269,12 @@ dependencies = [
 [[package]]
 name = "sparkle-input"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 
 [[package]]
 name = "sparkle-localization"
 version = "0.0.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "serde",
  "serde_json",
@@ -1285,7 +1285,7 @@ dependencies = [
 [[package]]
 name = "sparkle-media"
 version = "0.0.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "sparkle-types",
  "symphonia 0.6.1",
@@ -1295,7 +1295,7 @@ dependencies = [
 [[package]]
 name = "sparkle-renderer"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "data-binary-png",
  "hardware-backend-dx12",
@@ -1309,7 +1309,7 @@ dependencies = [
 [[package]]
 name = "sparkle-runtime"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "boost-collection",
  "boost-math",
@@ -1322,7 +1322,7 @@ dependencies = [
 [[package]]
 name = "sparkle-texture"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "sparkle-types",
 ]
@@ -1330,12 +1330,12 @@ dependencies = [
 [[package]]
 name = "sparkle-types"
 version = "0.1.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 
 [[package]]
 name = "sparkle-widget"
 version = "0.0.0"
-source = "git+https://github.com/oovm/boost.rs.git?rev=f720b00ca034fc4f938eb4a8c3a054a3283f48fa#f720b00ca034fc4f938eb4a8c3a054a3283f48fa"
+source = "git+https://github.com/oovm/boost.rs.git?rev=0bb11ef9de496af9000068d811a6ba05feef47bb#0bb11ef9de496af9000068d811a6ba05feef47bb"
 dependencies = [
  "sparkle-asset",
  "sparkle-font",
