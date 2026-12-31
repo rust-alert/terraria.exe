@@ -69,20 +69,6 @@ fn picture_fixture() -> TerrariaState {
     s
 }
 
-fn push_quad(out: &mut Vec<OffscreenQuad>, rect: spark_types::Rect, color: Color) {
-    if rect.w <= 0.0 || rect.h <= 0.0 || color.a <= 0.0 {
-        return;
-    }
-    let x0 = rect.x.max(0.0).min(PW);
-    let y0 = rect.y.max(0.0).min(PH);
-    let x1 = (rect.x + rect.w).max(0.0).min(PW);
-    let y1 = (rect.y + rect.h).max(0.0).min(PH);
-    if x1 <= x0 || y1 <= y0 {
-        return;
-    }
-    out.push(OffscreenQuad::new([x0, y0], [x1, y1], [color.r, color.g, color.b, color.a]));
-}
-
 #[test]
 #[ignore = "specialized:offscreen"]
 fn same_snapshot_drawlist_and_offscreen_gpu_first_picture() {
@@ -124,31 +110,10 @@ fn same_snapshot_drawlist_and_offscreen_gpu_first_picture() {
     assert!(world_cmds > 0, "V1 世界 DrawList 为空（quads={} tex={} hud={}）", draw.quads.len(), draw.tex_quads.len(), draw.hud_quads.len());
     assert!(ui_cmds > 0, "V1 UI 批次为空");
 
-    // 把同一命令列表按提交顺序转成离屏纯色四边形（无纹理批次以顶点色近似）。
-    let clear = draw.clear;
-    let mut quads = Vec::new();
-    for q in &draw.quads {
-        push_quad(&mut quads, q.rect, q.color);
-    }
-    for q in &draw.tex_quads {
-        push_quad(&mut quads, q.dest, q.color);
-    }
-    for q in &draw.hud_quads {
-        push_quad(&mut quads, q.rect, q.color);
-    }
-    for q in &draw.hud_tex_quads {
-        push_quad(&mut quads, q.dest, q.color);
-    }
-    for q in &ui.quads {
-        push_quad(&mut quads, q.rect, q.color);
-    }
-    for q in &ui.tex_quads {
-        push_quad(&mut quads, q.dest, q.color);
-    }
-    assert!(!quads.is_empty(), "V1 命令列表无可渲染四边形");
-
-    // V2：同一快照 → 同一命令列表 → DX12 离屏 GPU 像素读回。
-    let scene = OffscreenScene::new(PW as u32, PH as u32, [clear.r, clear.g, clear.b, clear.a], quads).expect("离屏场景非法");
+    // 经 Boost 共享批次转换：真实纹理/UV/字形/排序，不做纯色近似。
+    let scene = gpu_scene_from_product(&mut draw, &mut ui, PW as u32, PH as u32)
+        .unwrap_or_else(|e| panic!("产品批次转换失败: {e}"));
+    assert!(!scene.quads.is_empty(), "V1 转换后无可渲染四边形");
     let mut renderer = Dx12OffscreenRenderer::new().expect("DX12 离屏渲染器不可用");
     let f1 = renderer.render(&scene).expect("离屏渲染失败");
     let f2 = renderer.render(&scene).expect("第二次离屏渲染失败");
@@ -623,20 +588,6 @@ fn six_hundred_steps_match_across_four_presentation_paths() {
 }
 
 
-fn push_quad_in(out: &mut Vec<OffscreenQuad>, rect: spark_types::Rect, color: Color, w: f32, h: f32) {
-    if rect.w <= 0.0 || rect.h <= 0.0 || color.a <= 0.0 {
-        return;
-    }
-    let x0 = rect.x.max(0.0).min(w);
-    let y0 = rect.y.max(0.0).min(h);
-    let x1 = (rect.x + rect.w).max(0.0).min(w);
-    let y1 = (rect.y + rect.h).max(0.0).min(h);
-    if x1 <= x0 || y1 <= y0 {
-        return;
-    }
-    out.push(OffscreenQuad::new([x0, y0], [x1, y1], [color.r, color.g, color.b, color.a]));
-}
-
 /// B4 代表尺寸 × 语言 × DPI 矩阵：同一产品呈现链路（权威快照 → DrawList/UI 批次 → DX12 离屏）
 /// 在每个组合下产出非空画面、本地化装备未实现文案，并写出 PNG；DPI 150 与 100 的结果必须不同。
 #[test]
@@ -660,6 +611,7 @@ fn representative_size_language_dpi_matrix_renders_png() {
         let mut s = picture_fixture();
         s.content_assets.locale.language = tag.to_string();
         s.play.bag_open = true;
+        s.play.player.as_mut().unwrap().inv.armor[0] = Some(player::ItemStack::new(tr_types::ItemId::COPPER_HELMET, 1));
         let mut runtime = SparkRuntime::new().with_loop_config(FrameLoopConfig::fixed_hz(60, 5));
         runtime.insert_resource(s);
         runtime.register_native(&TerrariaNativePlugin);
@@ -669,7 +621,18 @@ fn representative_size_language_dpi_matrix_renders_png() {
         for _ in 0..30 {
             host.simulate(&FrameCtx { input: &input, dt: 1.0 / 60.0, dt_ns: 16_666_667, screen_w: wf, screen_h: hf, dpi_scale: dpi, timing: Default::default() });
         }
-        let snap_before = crate::product_snapshot(host.runtime.world()).expect("产品快照");
+        let (snap_before, hit, gap) = {
+            use crate::render::hud::{equip_slot_rect, hud_ui_k};
+            let world = host.runtime.world();
+            let st = world.resources.get::<TerrariaState>().expect("state");
+            let k = hud_ui_k(hf, dpi);
+            let r = equip_slot_rect(wf, hf, k, 0, 0);
+            let cx = r.x + r.w * 0.5;
+            let cy = r.y + r.h * 0.5;
+            (crate::product_snapshot(world).expect("产品快照"), format!("{:?}", st.hud_pointer_at(cx, cy)), format!("{:?}", st.hud_pointer_at(r.x + r.w, cy)))
+        };
+        assert_eq!(hit, "ArmorSlot(0)", "{tag} {w}x{h} @{dpi} 遮挡下护甲槽中心必须命中");
+        assert_ne!(gap, "ArmorSlot(0)", "{tag} {w}x{h} @{dpi} 槽右边界外间隙不得命中护甲槽");
         let clear = Color::rgba(0.12, 0.05, 0.18, 1.0);
         let mut draw = DrawList::new(clear);
         host.present_world(&mut draw);
@@ -777,15 +740,8 @@ fn capture_topic_frame(
     let mut ui = UiRenderBatch::new();
     host.present_ui(&mut ui);
     let texts: Vec<String> = ui.texts.iter().map(|t| t.text.clone()).collect();
-    let mut quads = Vec::new();
-    let (wf, hf) = (w as f32, h as f32);
-    for q in &draw.quads { push_quad_in(&mut quads, q.rect, q.color, wf, hf); }
-    for q in &draw.tex_quads { push_quad_in(&mut quads, q.dest, q.color, wf, hf); }
-    for q in &draw.hud_quads { push_quad_in(&mut quads, q.rect, q.color, wf, hf); }
-    for q in &draw.hud_tex_quads { push_quad_in(&mut quads, q.dest, q.color, wf, hf); }
-    for q in &ui.quads { push_quad_in(&mut quads, q.rect, q.color, wf, hf); }
-    for q in &ui.tex_quads { push_quad_in(&mut quads, q.dest, q.color, wf, hf); }
-    let scene = OffscreenScene::new(w, h, [clear.r, clear.g, clear.b, clear.a], quads).expect("离屏场景非法");
+    let scene = gpu_scene_from_product(&mut draw, &mut ui, w, h)
+        .unwrap_or_else(|error| panic!("专题帧 {label} 真实批次转换失败: {error}"));
     let mut renderer = Dx12OffscreenRenderer::new().expect("DX12 离屏渲染器不可用");
     let frame = renderer.render(&scene).expect("离屏渲染失败");
     assert!(frame.visible_pixel_count() > 0, "专题帧 {label} 画面全透明");
@@ -833,6 +789,9 @@ fn b4_special_topics_retain_before_anomaly_after_frames_and_state() {
     assert_eq!(anomaly.camera, (0.5, 0.5), "异常帧必须停留在 0.5px 分数边缘相机");
     assert!(anomaly.visible > 0 && anomaly.quads > 0);
     assert_ne!(anomaly.digest, before.digest, "边缘相机异常帧应确实改变画面");
+    let pan = capture_topic_frame("viewport_pan", picture_fixture(), w, h, dpi, steps, None, Some((128.5, 90.5)), None, &dir);
+    assert_eq!(pan.camera, (128.5, 90.5), "视口平移帧必须保持设定相机坐标");
+    assert_ne!(pan.digest, before.digest, "世界坐标平移必须改变真实批次像素");
     let after = capture_topic_frame("viewport_after", picture_fixture(), w, h, dpi, steps, None, None, None, &dir);
     assert_eq!(after.digest, before.digest, "视口恢复后画面应回到前帧");
     println!("TOPIC viewport_edge_seam before={:016x} anomaly={:016x} after={:016x} anomaly_camera=({:.2},{:.2})", before.digest, anomaly.digest, after.digest, anomaly.camera.0, anomaly.camera.1);
