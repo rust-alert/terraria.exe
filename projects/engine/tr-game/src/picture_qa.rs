@@ -141,6 +141,7 @@ fn same_snapshot_drawlist_and_offscreen_gpu_first_picture() {
 }
 
 /// GPU 共享离屏目标必须真正采样上传纹理与系统字形图集，而不是把命令近似为纯色块。
+#[cfg(windows)]
 #[test]
 #[ignore = "specialized:offscreen"]
 fn shared_gpu_offscreen_samples_real_texture_and_glyph_atlas() {
@@ -238,6 +239,7 @@ fn product_drawlist_gpu_offscreen_uses_real_texture_and_glyph_batches() {
 
 /// V10 参考容差门：同一产品快照的 GPU 共享离屏结果必须与共享 CPU 参考接近到容差内；
 /// 去掉全部纹理/字形输入后同一画面判据必须显著失败（防止纯色四图通过）。
+#[cfg(windows)]
 #[test]
 #[ignore = "specialized:offscreen"]
 fn product_gpu_offscreen_reference_tolerance_and_missing_texture_negative() {
