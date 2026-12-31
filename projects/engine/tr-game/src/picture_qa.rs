@@ -289,6 +289,20 @@ fn dt_pair(hz: u32) -> (f32, u64) {
 
 /// 同一逻辑时点（600 步）在 30/60/144Hz 视觉帧率 × 不绘制/只记录命令/离屏 GPU/真实窗口
 /// 四条呈现路径下的权威产品状态必须一致；不一致时报告步号、相位、对象、字段。
+#[derive(Default)]
+struct PathStepTrace(Vec<crate::ProductSnapshot>);
+
+fn install_path_step_trace(runtime: &mut SparkRuntime) {
+    runtime.insert_resource(PathStepTrace::default());
+    runtime.add_system(spark_engine::RustPhase::LateUpdate, "picture_path_step_trace", |world| {
+        if let Some(snapshot) = crate::product_snapshot(world) {
+            if let Some(trace) = world.resources.get_mut::<PathStepTrace>() {
+                trace.0.push(snapshot);
+            }
+        }
+    });
+}
+
 #[test]
 fn six_hundred_steps_match_across_four_presentation_paths() {
     if skip_without_dx12("six_hundred_steps_match_across_four_presentation_paths") {
@@ -301,8 +315,8 @@ fn six_hundred_steps_match_across_four_presentation_paths() {
     // 再对后续 600 个逻辑步在四条呈现路径间比较（每条路径都从同一稳态快照继续）。
     const WARMUP: u64 = 8;
     let total = WARMUP + 600;
-    let mut baseline: Option<(&'static str, Authority)> = None;
-    let compare = |label: &'static str, got: &Authority, base: &(&'static str, Authority)| {
+    let mut baseline: Option<(&'static str, Authority, Vec<crate::ProductSnapshot>)> = None;
+    let compare = |label: &'static str, got: &Authority, base: &(&'static str, Authority, Vec<crate::ProductSnapshot>)| {
         if let Some(diff) = first_diff_report(total, base.0, label, &base.1, got) {
             panic!("600 步呈现路径权威状态不一致: {diff}");
         }
@@ -315,6 +329,7 @@ fn six_hundred_steps_match_across_four_presentation_paths() {
             let label: &'static str = match path { 0 => "no-draw", 1 => "drawlist-record", _ => "offscreen-gpu" };
             let mut runtime = SparkRuntime::new().with_loop_config(FrameLoopConfig::fixed_hz(60, 16));
             runtime.insert_resource(picture_fixture());
+            install_path_step_trace(&mut runtime);
             runtime.register_native(&TerrariaNativePlugin);
             let mut host = runtime.into_host();
             let input = Input::default();
@@ -366,10 +381,24 @@ fn six_hundred_steps_match_across_four_presentation_paths() {
             if path >= 1 { assert!(commands > 0, "{label}@{hz}Hz 未记录到绘制命令"); }
             if path == 2 { assert_eq!(renders, frames, "离屏路径每帧都必须真实渲染"); }
             let got = authority_of(host.runtime.world());
+            let trace = host
+                .runtime
+                .world()
+                .resources
+                .get::<PathStepTrace>()
+                .expect("600 步呈现路径逐步轨迹")
+                .0
+                .clone();
+            assert_eq!(trace.len(), total as usize, "{label}@{hz}Hz 必须逐逻辑步记录 {total} 个快照");
             println!("PATH600 path={label} hz={hz} frames={frames} renders={renders} commands={commands} digest={} rev={} x={:.3}", got.1, got.2, got.0.player_x);
             match &baseline {
-                None => baseline = Some((label, got)),
-                Some(base) => compare(label, &got, base),
+                None => baseline = Some((label, got, trace)),
+                Some(base) => {
+                    compare(label, &got, base);
+                    for (index, (expected, actual)) in base.2.iter().zip(trace.iter()).enumerate() {
+                        assert_eq!(expected, actual, "{label}@{hz}Hz 第 {} 个逻辑步权威快照首差", index + 1);
+                    }
+                }
             }
         }
     }
@@ -382,7 +411,7 @@ fn six_hundred_steps_match_across_four_presentation_paths() {
         dt_ns: u64,
         frames: u64,
         target: u64,
-        captured: std::sync::Arc<std::sync::Mutex<Option<Authority>>>,
+        captured: std::sync::Arc<std::sync::Mutex<Option<(Authority, Vec<crate::ProductSnapshot>)>>>,
     }
     impl WindowPump2d for WindowPathPump {
         fn simulate(&mut self, _frame: &FrameCtx<'_>) {
@@ -390,7 +419,8 @@ fn six_hundred_steps_match_across_four_presentation_paths() {
             self.frames += 1;
             if self.frames == self.target {
                 let got = authority_of(self.host.runtime.world());
-                *self.captured.lock().unwrap() = Some(got);
+                let trace = self.host.runtime.world().resources.get::<PathStepTrace>().map(|t| t.0.clone()).unwrap_or_default();
+                *self.captured.lock().unwrap() = Some((got, trace));
             }
         }
         fn present_world(&mut self, draw: &mut DrawList) { self.host.present_world(draw); }
@@ -406,6 +436,7 @@ fn six_hundred_steps_match_across_four_presentation_paths() {
         let target = (600u64 * hz as u64) / 60;
         let mut runtime = SparkRuntime::new().with_loop_config(FrameLoopConfig::fixed_hz(60, 5));
         runtime.insert_resource(picture_fixture());
+        install_path_step_trace(&mut runtime);
         runtime.register_native(&TerrariaNativePlugin);
         let captured = std::sync::Arc::new(std::sync::Mutex::new(None));
         let mut host = runtime.into_host();
@@ -418,10 +449,14 @@ fn six_hundred_steps_match_across_four_presentation_paths() {
         let pump = WindowPathPump { host, input: warm_input, dt, dt_ns, frames: 0, target, captured: captured.clone() };
         let window = spark_renderer::WindowConfig { title: "terraria-600-path".into(), width: PW as u32, height: PH as u32, clear_color: [clear.r as f64, clear.g as f64, clear.b as f64, clear.a as f64] };
         spark_engine::run_window_2d(window, pump).unwrap_or_else(|e| panic!("真实窗口路径失败 hz={hz}: {e}"));
-        let got = captured.lock().unwrap().take().expect("窗口路径未在第 600 步捕获权威状态");
+        let (got, trace) = captured.lock().unwrap().take().expect("窗口路径未在第 600 步捕获权威状态");
+        assert_eq!(trace.len(), total as usize, "window@{hz}Hz 必须逐逻辑步记录 {total} 个快照");
         println!("PATH600 path=window hz={hz} frames={target} digest={} rev={} x={:.3}", got.1, got.2, got.0.player_x);
         let base = baseline.as_ref().expect("基准路径");
         compare("window", &got, base);
+        for (index, (expected, actual)) in base.2.iter().zip(trace.iter()).enumerate() {
+            assert_eq!(expected, actual, "window@{hz}Hz 第 {} 个逻辑步权威快照首差", index + 1);
+        }
     }
 }
 
