@@ -648,3 +648,61 @@ fn harness_cli_debug_and_replay_product_failure() {
     assert!(replay.output.contains("\"execution_error\":null"), "复跑不得出现执行错误: {}", replay.output);
     assert_eq!(replay.exit_code, 0, "两次会话产品语义一致时应无差异复跑: {}", replay.output);
 }
+
+/// 子进程入口：由 `harness_cli_two_process_sessions_are_isolated` 以独立 OS 进程调用，
+/// 分别执行产品 `test` 写报告或 `replay` 读取报告，输出中带结构化边界供父进程校验。
+#[test]
+#[ignore]
+fn cli_process_helper() {
+    use spark_harness::{CliCommand, CliContext, ReplayCommand, TestCommand, execute_cli};
+    let Ok(role) = std::env::var("TR_HARNESS_PROC_ROLE") else { return; };
+    let work = std::path::PathBuf::from(std::env::var("TR_HARNESS_PROC_WORK").expect("work dir"));
+    let report = work.join("product-fail.json");
+    let resolver = crate::TerrariaHarnessResolver;
+    let ctx = CliContext { resolver: Some(&resolver), launcher: None, work_dir: &work };
+    let command = if role == "produce" {
+        CliCommand::Test(TestCommand {
+            game: Some("terraria".to_string()),
+            case: Some("product-fail".to_string()),
+            report: Some(report),
+            json: true,
+            ..Default::default()
+        })
+    } else {
+        CliCommand::Replay(ReplayCommand { from: report, until_tick: None, json: true })
+    };
+    let outcome = execute_cli(command, &ctx).expect("CLI 子进程命令");
+    println!("PROC_ROLE={role}");
+    println!("PROC_CLI_EXIT={}", outcome.exit_code);
+    println!("PROC_OUTPUT_BEGIN\n{}\nPROC_OUTPUT_END", outcome.output);
+}
+
+/// TR-8D：产品失败录制与回放分别运行在两个独立操作系统进程中，回放仍与录制观测零差异。
+#[test]
+fn harness_cli_two_process_sessions_are_isolated() {
+    let work = std::env::temp_dir().join(format!("terraria-harness-two-process-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work).unwrap();
+    let exe = std::env::current_exe().expect("current test exe");
+    let run_child = |role: &str| {
+        let output = std::process::Command::new(&exe)
+            .args(["--exact", "runtime_qa::cli_process_helper", "--ignored", "--nocapture"])
+            .env("TR_HARNESS_PROC_ROLE", role)
+            .env("TR_HARNESS_PROC_WORK", &work)
+            .output()
+            .expect("spawn harness child process");
+        assert!(output.status.success(), "child {role} failed: {:?}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8_lossy(&output.stdout).to_string()
+    };
+    let produced = run_child("produce");
+    assert!(produced.contains("PROC_ROLE=produce"), "{produced}");
+    assert!(produced.contains("PROC_CLI_EXIT=1"), "{produced}");
+    assert!(work.join("product-fail.json").exists(), "子进程必须写出失败报告");
+    let replayed = run_child("replay");
+    assert!(replayed.contains("PROC_ROLE=replay"), "{replayed}");
+    assert!(replayed.contains("PROC_CLI_EXIT=0"), "独立进程回放应无差异通过: {replayed}");
+    assert!(replayed.contains("\"steps_committed\":30"), "{replayed}");
+    assert!(replayed.contains("\"diff\":null"), "独立进程回放必须与录制观测一致: {replayed}");
+    assert!(replayed.contains("\"execution_error\":null"), "{replayed}");
+    let _ = std::fs::remove_dir_all(&work);
+}
