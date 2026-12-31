@@ -841,6 +841,16 @@ fn shared_2d_offscreen_renders_real_textures_and_glyphs() {
     assert!(covered > 50, "真实字形覆盖像素过少: {covered}");
     assert!(text_img.distinct_colors() > 8, "抗锯齿字形必须产生多级灰度，实得 {}", text_img.distinct_colors());
 
+    // 2b) V06 多语言与缺字：中英日韩与生僻字/表情混排必须可渲染且不崩溃，不是只处理 ASCII。
+    let mut multi_ui = UiRenderBatch::new();
+    multi_ui.text(8.0, 8.0, 20.0, Color::rgba(1.0, 1.0, 1.0, 1.0), "生命 100 中文 日本語 한국어 🧪𠀀𪚥 missing-glyph");
+    let multi_draw = DrawList::new(clear);
+    let (multi_img, multi_colors) = spark_renderer::render_2d_offscreen_summary(720, 48, &multi_draw, &multi_ui)
+        .expect("多语言与缺字混排离屏渲染不得失败");
+    let multi_covered = multi_img.pixels.chunks_exact(4).filter(|p| p[0] > 0 || p[1] > 0 || p[2] > 0).count();
+    assert!(multi_covered > 40, "多语言与缺字混排可见字形过少: {multi_covered}");
+    assert!(multi_colors > 8, "多语言与缺字混排必须有多级抗锯齿灰度: {multi_colors}");
+
     // 3) 真实纹理：2x2 四色纹理放大读回必须出现四种不同颜色。
     let rgba: [u8; 16] = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255];
     let upload = spark_renderer::TextureUpload::rgba8(2, 2, rgba.to_vec(), false).expect("RGBA8 上传包");
@@ -861,4 +871,71 @@ fn shared_2d_offscreen_renders_real_textures_and_glyphs() {
     assert_eq!(tex_img.pixel_at(1, 1), Some([255, 0, 0, 255]));
     assert_eq!(tex_img.pixel_at(15, 15), Some([255, 255, 255, 255]));
     empty_ui.clear();
+}
+
+/// TR-8E CPU 参考离屏的 V07/V08：昼夜光照必须真实改变产品帧像素；不同视口与 DPI 必须
+/// 产出对应尺寸和布局差异，不能是固定缓冲或忽略 DPI 的同一张图。
+#[cfg(windows)]
+#[test]
+fn shared_2d_offscreen_lighting_and_viewport_dpi_matrix() {
+    #[allow(clippy::type_complexity)]
+    fn render_case(day_t: f32, w: u32, h: u32, dpi: f32) -> (Vec<u8>, usize, usize, usize, f32) {
+        let mut runtime = SparkRuntime::new().with_loop_config(FrameLoopConfig::fixed_hz(60, 16));
+        let mut fixture = picture_fixture();
+        fixture.play.day_t = day_t;
+        runtime.insert_resource(fixture);
+        runtime.register_native(&TerrariaNativePlugin);
+        let mut host = runtime.into_host();
+        let input = Input::default();
+        for _ in 0..30 {
+            host.simulate(&FrameCtx {
+                input: &input,
+                dt: 1.0 / 60.0,
+                dt_ns: 16_666_667,
+                screen_w: w as f32,
+                screen_h: h as f32,
+                dpi_scale: dpi,
+                timing: Default::default(),
+            });
+        }
+        let mut draw = DrawList::new(Color::rgba(0.12, 0.05, 0.18, 1.0));
+        host.present_world(&mut draw);
+        let mut ui = UiRenderBatch::new();
+        host.present_ui(&mut ui);
+        let observed_day_t = host.runtime.world().resources.get::<TerrariaState>().expect("state").play.day_t;
+        let text_count = ui.texts.len();
+        let (image, colors) = spark_renderer::render_2d_offscreen_summary(w, h, &draw, &ui)
+            .expect("共享 2D 离屏参考渲染");
+        assert_eq!(image.pixels.len(), (w * h * 4) as usize);
+        (image.pixels, colors, text_count, draw.tex_quads.len(), observed_day_t)
+    }
+    let diff_pixels = |a: &[u8], b: &[u8]| -> usize {
+        a.chunks_exact(4).zip(b.chunks_exact(4)).filter(|(x, y)| x != y).count()
+    };
+
+    let (day, day_colors, day_texts, day_tex, day_t_seen) = render_case(90.0, 1280, 720, 1.0);
+    let (night, night_colors, night_texts, _, night_t_seen) = render_case(172.75, 1280, 720, 1.0);
+    let day_night_diff = diff_pixels(&day, &night);
+    assert!((night_t_seen - 172.75).abs() < 1.0, "夜间场景 day_t 未被意外改写: {night_t_seen}");
+    assert!((day_t_seen - 90.0).abs() < 1.0, "白天场景 day_t 未被意外改写: {day_t_seen}");
+    assert!(day_colors > 8 && night_colors > 8, "昼夜帧颜色数过少 day={day_colors} night={night_colors}");
+    assert!(day_texts > 0 && night_texts > 0, "产品帧必须含文本命令");
+    assert!(day_tex > 0, "产品帧必须含真实纹理");
+    assert!(
+        day_night_diff > 100,
+        "昼夜改变必须改变离屏可见光照/日月像素，实际差异像素仅 {day_night_diff}"
+    );
+    let dayness = |t: f32| crate::render::world_view::dayness_for_phase(t / 180.0);
+    assert!((dayness(90.0) - 1.0).abs() < 1e-6, "正午光强应为 1");
+    assert!(dayness(172.75) < 1e-6, "深夜光强应为 0");
+
+    let (wide, wide_colors, _, _, _) = render_case(90.0, 1600, 900, 1.0);
+    assert_eq!(wide.len(), 1600 * 900 * 4);
+    assert!(wide_colors > 8, "1600x900 帧颜色数过少: {wide_colors}");
+    let (scaled, scaled_colors, _, _, _) = render_case(90.0, 1600, 900, 1.5);
+    assert!(scaled_colors > 8, "DPI 1.5 帧颜色数过少: {scaled_colors}");
+    assert_ne!(wide, scaled, "DPI 1.0 与 1.5 产出不得完全相同");
+    println!(
+        "PICTURE_CPU_MATRIX day_night_diff={day_night_diff} colors={day_colors}/{night_colors}/{wide_colors}/{scaled_colors} texts={day_texts} tex={day_tex}"
+    );
 }
