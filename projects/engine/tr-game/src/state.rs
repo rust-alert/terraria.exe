@@ -892,6 +892,56 @@ mod tests {
         assert!(journal.exists(), "损坏日志必须保留供诊断");
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    /// 独立进程崩溃辅助入口：写出 prepared 事务后不复位、不清理直接硬退出，模拟保存中断。
+    #[test]
+    #[ignore]
+    fn save_crash_helper() {
+        let Ok(dir) = std::env::var("TR_SAVE_CRASH_DIR") else { return; };
+        let dir = PathBuf::from(dir);
+        let world = dir.join("World.wld");
+        std::fs::write(&world, b"old-world").unwrap();
+        let pid = std::process::id();
+        let entry = BundleEntry {
+            target: world.clone(),
+            tmp: sidecar(&world, &format!("tr-save.tmp.{pid}")),
+            old: sidecar(&world, &format!("tr-save.old.{pid}")),
+            backup: backup_path(&world),
+            existed: true,
+        };
+        write_synced(&entry.tmp, b"new-world").unwrap();
+        std::fs::copy(&world, &entry.backup).unwrap();
+        write_journal(&journal_path(&world), "prepared", std::slice::from_ref(&entry)).unwrap();
+        std::process::exit(137);
+    }
+
+    /// S28：保存事务中途独立进程硬退出后，新进程走生产目录恢复路径必须回到完整旧代。
+    #[test]
+    fn s28_independent_process_crash_recovers_old_generation() {
+        let dir = test_dir("s28");
+        let exe = std::env::current_exe().expect("test exe");
+        let output = std::process::Command::new(exe)
+            .args(["--exact", "state::tests::save_crash_helper", "--ignored", "--nocapture"])
+            .env("TR_SAVE_CRASH_DIR", &dir)
+            .output()
+            .expect("spawn crash helper");
+        assert!(!output.status.success(), "中断子进程必须以异常状态退出: {:?}", output.status);
+        assert_eq!(output.status.code(), Some(137), "硬退出码应保留 137: {:?}", output.status);
+        let journal = journal_path(&dir.join("World.wld"));
+        assert!(journal.exists(), "硬退出必须留下 prepared 事务日志");
+        assert_eq!(std::fs::read(dir.join("World.wld")).unwrap(), b"old-world");
+        recover_pending_bundles_in(&dir).expect("新进程启动恢复必须成功");
+        assert_eq!(std::fs::read(dir.join("World.wld")).unwrap(), b"old-world", "恢复必须回到完整旧代");
+        assert!(!journal.exists(), "恢复完成后必须清掉事务日志");
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .filter_map(|e| e.file_name().to_string_lossy().into_owned().into())
+            .filter(|name: &String| name.contains("tr-save.tmp.") || name.contains("tr-save.old."))
+            .collect();
+        assert!(leftovers.is_empty(), "恢复后不得遗留临时/旧文件: {leftovers:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     #[test]
     fn formal_save_roundtrip_preserves_slots_equipment_unknown_tail_and_time() {
         use crate::player::{Inventory, ItemStack, Player};
