@@ -32,7 +32,7 @@ jobs:
         run: cargo build --manifest-path tools/save_oracle/Cargo.toml --locked
       - name: Cargo locked check
         run: cargo check --workspace --locked
-      - name: Cargo workspace tests (Linux default: specialized suites are #[ignore]d)
+      - name: "Cargo workspace tests (Linux default: specialized suites are #[ignore]d)"
         env:
           TR_SAVE_ORACLE: ${{ github.workspace }}/tools/save_oracle/target/debug/save_oracle
         run: cargo test --workspace --locked --no-fail-fast
@@ -96,7 +96,7 @@ jobs:
         run: node scripts/acceptance/check-production-deps.mjs
       - name: Build independent save oracle
         run: cargo build --manifest-path tools/save_oracle/Cargo.toml --locked
-      - name: Default acceptance suite (external observation: zero window/device/private-dir/residue)
+      - name: "Default acceptance suite (external observation: zero window/device/private-dir/residue)"
         env:
           TR_SAVE_ORACLE: ${{ github.workspace }}\tools\save_oracle\target\debug\save_oracle.exe
         shell: pwsh
@@ -161,10 +161,10 @@ jobs:
           SPECIALIZED_SUITE: ${{ inputs.specialized }}
         shell: pwsh
         run: |
-          $args = @('-NoProfile', '-File', 'scripts/acceptance/run-suite.ps1', '-Suite', $env:SPECIALIZED_SUITE, '-Report', "artifacts/specialized-$($env:SPECIALIZED_SUITE).json")
-          if ($env:SPECIALIZED_SUITE -eq 'desktop-window') { $args += '-OptInDesktop' }
-          if ($env:SPECIALIZED_SUITE -eq 'device-audio') { $args += '-OptInAudio' }
-          pwsh @args
+          $runArgs = @('-NoProfile', '-File', 'scripts/acceptance/run-suite.ps1', '-Suite', $env:SPECIALIZED_SUITE, '-Report', "artifacts/specialized-$($env:SPECIALIZED_SUITE).json")
+          if ($env:SPECIALIZED_SUITE -eq 'desktop-window') { $runArgs += '-OptInDesktop' }
+          if ($env:SPECIALIZED_SUITE -eq 'device-audio') { $runArgs += '-OptInAudio' }
+          pwsh @runArgs
       - name: Upload specialized acceptance report
         if: always()
         uses: actions/upload-artifact@v4
