@@ -23,7 +23,6 @@ spark-ecs = { workspace = true }
 spark-input = { workspace = true }
 spark-renderer = { workspace = true }
 spark-engine = { workspace = true, features = ["dx12"] }
-spark-harness = { workspace = true, features = ["dx12"] }
 spark-widget = { workspace = true }
 spark-audio = { workspace = true }
 spark-texture = { workspace = true }
@@ -31,4 +30,8 @@ spark-asset = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 serde_json = { workspace = true }
+
+# 仅测试目标可用的 Harness 适配依赖；正式库（tr-napi / tr-wasm 的普通依赖）不得引入。
+[dev-dependencies]
+spark-harness = { workspace = true, features = ["dx12"] }
 

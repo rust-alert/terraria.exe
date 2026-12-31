@@ -28,6 +28,9 @@ mod loot;
 mod minimap;
 mod npc;
 mod observe_product;
+#[cfg(test)]
+mod product_probes;
+#[cfg(test)]
 mod product_scenario;
 mod palette;
 mod play;
@@ -53,7 +56,10 @@ use spark_renderer::WindowConfig;
 
 pub use tr_assets::content_boot::{MOD_LOAD_STATUS, ModLoad, load_original_mods};
 pub use tr_assets::content_export::{extract_content, unpack_content};
-pub use observe_product::{PRODUCT_OBSERVER_SCHEMA, ProductSnapshot, first_snapshot_diff, install_product_probes, product_snapshot};
+pub use observe_product::{PRODUCT_OBSERVER_SCHEMA, ProductSnapshot, first_snapshot_diff, product_snapshot};
+#[cfg(test)]
+pub use product_probes::install_product_probes;
+#[cfg(test)]
 pub use product_scenario::{TerrariaHarnessResolver, TerrariaHarnessScenario, run_terraria_harness_smoke};
 
 use crate::resources::TerrariaState;
