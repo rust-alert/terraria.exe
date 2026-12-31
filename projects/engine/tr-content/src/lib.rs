@@ -32,7 +32,7 @@ pub use boot::register_play_content;
 pub use compiled::{TileSets, install_tile_sets, try_tile_sets};
 pub use module::{
     ContentModule, ItemRegistration, NpcRegistration, TileRegistration, WallRegistration,
-    boot_content_modules, tile_sets_from_registry,
+    boot_content_modules, register_content_modules, tile_sets_from_registry,
 };
 pub use queries::{BlockQueries, ItemQueries, NpcQueries, WallQueries, item_from_net_id};
 pub use recipes::{RecipeDef, RecipeRegistration, RecipeStation};

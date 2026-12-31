@@ -23,6 +23,24 @@ pub trait ContentModule {
     fn register(&self, registry: &mut ContentRegistry) -> Result<(), String>;
 }
 
+/// 按依赖顺序把一组模块登记到给定注册表，但不冻结也不安装全局内容。
+///
+/// [`boot_content_modules`] 与场外夹具共用这一入口；后续模块失败时，本函数
+/// 不安装任何全局内容，调用方可直接丢弃该注册表。
+pub fn register_content_modules(
+    registry: &mut ContentRegistry,
+    modules: &[&dyn ContentModule],
+) -> Result<(), String> {
+    for &index in module_order(modules)?.iter() {
+        let module = modules[index];
+        registry.note_module(module.name());
+        module
+            .register(registry)
+            .map_err(|e| format!("{}: {e}", module.name()))?;
+    }
+    Ok(())
+}
+
 /// 运行一组内容模块，冻结注册表，并派生 [`TileSets`]。
 ///
 /// 进程内只允许成功启动一次。重复调用在已安装时直接返回。
@@ -31,13 +49,7 @@ pub fn boot_content_modules(modules: &[&dyn ContentModule]) -> Result<(), String
         return Ok(());
     }
     let mut registry = ContentRegistry::new();
-    for &index in module_order(modules)?.iter() {
-        let module = modules[index];
-        registry.note_module(module.name());
-        module
-            .register(&mut registry)
-            .map_err(|e| format!("{}: {e}", module.name()))?;
-    }
+    register_content_modules(&mut registry, modules)?;
     let has_tiles = registry.iter_blocks().next().is_some();
     let sets = tile_sets_from_registry(&registry);
     registry.seal();
