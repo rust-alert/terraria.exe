@@ -592,58 +592,171 @@ fn read_journal(path: &Path) -> Result<(String, Vec<BundleEntry>), String> {
     Ok((status, entries))
 }
 
-fn cleanup_bundle_sidecars(entries: &[BundleEntry]) {
-    for e in entries {
-        let _ = std::fs::remove_file(&e.tmp);
-        let _ = std::fs::remove_file(&e.old);
+/// 去重并返回侧车清理失败（阶段名 + 路径 + 原因）；`NotFound` 视为已清理。
+fn remove_sidecar_checked(path: &Path, failures: &mut Vec<String>, stage: &str) {
+    match std::fs::remove_file(path) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => failures.push(format!("{stage}：删除 {} 失败：{err}", path.display())),
     }
 }
 
-fn restore_bundle_backups(entries: &[BundleEntry], journal: &Path) -> Result<(), String> {
+fn cleanup_bundle_sidecars(entries: &[BundleEntry], stage: &str) -> Vec<String> {
+    let mut failures = Vec::new();
+    for e in entries {
+        remove_sidecar_checked(&e.tmp, &mut failures, stage);
+        remove_sidecar_checked(&e.old, &mut failures, stage);
+    }
+    failures
+}
+
+/// 保存事务恢复结果（TR-9D）：提交与清理分开表达，不再用单一 `Ok(())` 吞掉差异。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum RecoveryOutcome {
+    /// 无待恢复事务，或已恢复旧代并清理完毕。
+    Clean,
+    /// 已提交的新代保留，但侧车/日志清理未完成，下次列表刷新重试清理。
+    CommittedCleanupPending(String),
+}
+
+/// 整组可恢复性预检：在改动任何正式文件前确认每份应存在的备份可用、目标父目录可建可用。
+fn precheck_bundle_recovery(entries: &[BundleEntry]) -> Result<(), String> {
     for e in entries {
         if e.existed {
-            if !e.backup.exists() {
-                return Err(format!("保存回滚缺少备份：{}", e.backup.display()));
+            let meta = std::fs::metadata(&e.backup)
+                .map_err(|err| format!("恢复预检失败（缺少备份）：{} 不可用：{err}", e.backup.display()))?;
+            if !meta.is_file() {
+                return Err(format!("恢复预检失败（备份不是文件）：{}", e.backup.display()));
             }
-            if let Some(parent) = e.target.parent() {
-                std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+        }
+        if let Some(parent) = e.target.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|err| format!("恢复预检失败（目标目录不可用）：{}：{err}", parent.display()))?;
+            if !parent.is_dir() {
+                return Err(format!("恢复预检失败（目标目录不可用）：{} 不是目录", parent.display()));
             }
-            std::fs::copy(&e.backup, &e.target)
-                .map_err(|err| format!("恢复 {} 失败：{err}", e.target.display()))?;
-        } else {
-            let _ = std::fs::remove_file(&e.target);
         }
     }
-    cleanup_bundle_sidecars(entries);
-    let _ = std::fs::remove_file(journal);
     Ok(())
 }
 
-/// 恢复单个保存事务日志：prepared 回滚到完整旧代；legacy committed 只清理侧车。
-fn recover_journal_file(journal: &Path) -> Result<(), String> {
-    let (status, entries) = read_journal(journal)?;
-    if status == "committed" {
-        cleanup_bundle_sidecars(&entries);
-        let _ = std::fs::remove_file(journal);
+fn restore_bundle_backups(entries: &[BundleEntry], journal: &Path) -> Result<(), String> {
+    precheck_bundle_recovery(entries)?;
+    for e in entries {
+        if e.existed {
+            std::fs::copy(&e.backup, &e.target)
+                .map_err(|err| format!("恢复阶段（替换正式文件）失败：{}：{err}", e.target.display()))?;
+        } else if e.target.exists() {
+            std::fs::remove_file(&e.target)
+                .map_err(|err| format!("恢复阶段（删除新文件）失败：{}：{err}", e.target.display()))?;
+        }
+    }
+    let failures = cleanup_bundle_sidecars(entries, "恢复清理阶段");
+    if !failures.is_empty() {
+        return Err(format!("恢复未完成，仍需恢复（正式文件已回到旧代，侧车清理失败）：{}", failures.join("; ")));
+    }
+    match std::fs::remove_file(journal) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => return Err(format!("恢复清理阶段（移除日志）失败：{}：{err}", journal.display())),
+    }
+    Ok(())
+}
+
+/// 清理没有日志引用的孤儿侧车（提交点后删日志、清理前硬退出留下的文件）。
+fn cleanup_orphan_sidecars(dir: &Path) -> Result<(), String> {
+    let rd = std::fs::read_dir(dir).map_err(|err| format!("清理阶段（扫描目录）失败：{}：{err}", dir.display()))?;
+    let mut failures = Vec::new();
+    for entry in rd {
+        let entry = entry.map_err(|err| format!("清理阶段（读取目录项）失败：{}：{err}", dir.display()))?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let orphan = name.starts_with('.') && (name.contains(".tr-save.tmp.") || name.contains(".tr-save.old."));
+        if orphan {
+            remove_sidecar_checked(&entry.path(), &mut failures, "清理阶段");
+        }
+    }
+    if failures.is_empty() {
         Ok(())
     } else {
-        restore_bundle_backups(&entries, journal)
+        Err(format!("清理阶段（孤儿侧车清理）失败：{}", failures.join("; ")))
+    }
+}
+
+fn cleanup_committed_transaction(journal: &Path, entries: &[BundleEntry]) -> Result<RecoveryOutcome, String> {
+    let failures = cleanup_bundle_sidecars(entries, "提交后清理阶段");
+    if !failures.is_empty() {
+        return Ok(RecoveryOutcome::CommittedCleanupPending(format!(
+            "已提交，清理待重试：{}",
+            failures.join("; ")
+        )));
+    }
+    match std::fs::remove_file(journal) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => {
+            return Ok(RecoveryOutcome::CommittedCleanupPending(format!(
+                "已提交，清理待重试（移除日志失败）：{}：{err}",
+                journal.display()
+            )));
+        }
+    }
+    Ok(RecoveryOutcome::Clean)
+}
+
+/// 恢复单个保存事务日志：prepared 且尚未全部换入 → 回滚完整旧代；
+/// 提交点 = 全部正式文件已换入（第二份替换完成）。日志仍为 prepared 但 tmp 侧车都已
+/// 消耗、目标齐全，说明在写 committed 标记前中断，按已提交保留新代并补清理。
+fn recover_journal_file(journal: &Path) -> Result<RecoveryOutcome, String> {
+    let (status, entries) = read_journal(journal)?;
+    if status == "committed" {
+        cleanup_committed_transaction(journal, &entries)
+    } else if status == "prepared" {
+        let fully_installed = !entries.is_empty()
+            && entries.iter().all(|e| !e.tmp.exists() && e.target.exists());
+        if fully_installed {
+            write_journal(journal, "committed", &entries)?;
+            cleanup_committed_transaction(journal, &entries)
+        } else {
+            restore_bundle_backups(&entries, journal)?;
+            Ok(RecoveryOutcome::Clean)
+        }
+    } else {
+        Err(format!("恢复预检失败（未知事务日志状态 `{status}`）：{}", journal.display()))
     }
 }
 
 /// 启动/列表刷新前扫描目录中的保存事务日志，先恢复完整代次，再枚举正式角色/世界文件。
-pub(crate) fn recover_pending_bundles_in(dir: &Path) -> Result<(), String> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Ok(());
+///
+/// 目录不存在视为没有待恢复事务；目录存在但不可读必须报出具体阶段，不得静默按空目录处理。
+pub(crate) fn recover_pending_bundles_in_report(dir: &Path) -> Result<Vec<(PathBuf, RecoveryOutcome)>, String> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => return Err(format!("恢复扫描阶段（目录不可读）失败：{}：{err}", dir.display())),
     };
-    for entry in entries.flatten() {
+    let mut reports = Vec::new();
+    let mut had_journal = false;
+    for entry in entries {
+        let entry = entry.map_err(|err| format!("恢复扫描阶段（读取目录项）失败：{}：{err}", dir.display()))?;
         let name = entry.file_name();
         let name = name.to_string_lossy();
         if name.starts_with('.') && name.ends_with(".tr-save-journal") {
-            recover_journal_file(&entry.path())?;
+            had_journal = true;
+            let outcome = recover_journal_file(&entry.path())?;
+            reports.push((entry.path(), outcome));
         }
     }
-    Ok(())
+    if !had_journal {
+        // 提交点后日志已删除、但清理前中断：清掉孤儿侧车；正式文件保持已提交新代。
+        cleanup_orphan_sidecars(dir)?;
+    }
+    Ok(reports)
+}
+
+/// 生产入口：恢复未完成（`Err`）时拒绝开放会话；已提交仅清理待重试时保持可打开。
+pub(crate) fn recover_pending_bundles_in(dir: &Path) -> Result<(), String> {
+    recover_pending_bundles_in_report(dir).map(|_| ())
 }
 
 /// 上次提交被中断时，恢复或清理同一代文件，避免把半代数据带入下一次保存/进档。
@@ -652,8 +765,20 @@ fn recover_pending_bundle(world_path: &Path) -> Result<(), String> {
     if !journal.exists() {
         return Ok(());
     }
-    recover_journal_file(&journal)
+    recover_journal_file(&journal).map(|_| ())
 }
+
+/// 仅测试编译存在的保存中断注入点；正式库与绑定产物不包含此路径。
+#[cfg(test)]
+fn save_interrupt_point(name: &str) {
+    if std::env::var("TR_SAVE_INTERRUPT_POINT").as_deref() == Ok(name) {
+        eprintln!("TR_SAVE_INTERRUPT_TRIGGERED point={name} pid={}", std::process::id());
+        std::process::exit(137);
+    }
+}
+
+#[cfg(not(test))]
+fn save_interrupt_point(_name: &str) {}
 
 fn commit_save_bundle(world_path: &Path, files: &[(PathBuf, Vec<u8>)]) -> Result<(), String> {
     recover_pending_bundle(world_path)?;
@@ -699,7 +824,7 @@ fn commit_save_bundle(world_path: &Path, files: &[(PathBuf, Vec<u8>)]) -> Result
                 }
             })();
             if let Err(err) = prep {
-                cleanup_bundle_sidecars(&entries);
+                let _ = cleanup_bundle_sidecars(&entries, "准备阶段清理");
                 return Err(err);
             }
         }
@@ -710,32 +835,84 @@ fn commit_save_bundle(world_path: &Path, files: &[(PathBuf, Vec<u8>)]) -> Result
         Err(err) => return Err(err),
     };
     if let Err(err) = write_journal(&journal, "prepared", &entries) {
-        cleanup_bundle_sidecars(&entries);
+        let _ = cleanup_bundle_sidecars(&entries, "写日志失败清理");
         return Err(err);
     }
-    for e in &entries {
+    save_interrupt_point("after_journal_written");
+    let mut installed = 0usize;
+    for (idx, e) in entries.iter().enumerate() {
         if let Some(parent) = e.target.parent() {
-            let _ = std::fs::create_dir_all(parent);
+            if let Err(err) = std::fs::create_dir_all(parent) {
+                let _ = restore_bundle_backups(&entries, &journal);
+                return Err(format!("[commit-failed] 创建目标目录 {} 失败：{err}", parent.display()));
+            }
         }
-        let _ = std::fs::remove_file(&e.old);
+        if let Err(err) = std::fs::remove_file(&e.old) {
+            if err.kind() != std::io::ErrorKind::NotFound {
+                let _ = restore_bundle_backups(&entries, &journal);
+                return Err(format!("[commit-failed] 清理旧侧车 {} 失败：{err}", e.old.display()));
+            }
+        }
         if e.existed {
             if let Err(err) = std::fs::rename(&e.target, &e.old) {
-                let _ = restore_bundle_backups(&entries, &journal);
-                return Err(format!("暂存原文件 {} 失败：{err}", e.target.display()));
+                let rollback = restore_bundle_backups(&entries, &journal);
+                return Err(match rollback {
+                    Ok(()) => format!("[commit-failed] 暂存原文件 {} 失败：{err}（已回滚旧代）", e.target.display()),
+                    Err(re) => format!("[needs-recovery] 暂存原文件 {} 失败：{err}；且回滚未完成：{re}", e.target.display()),
+                });
             }
         }
+        save_interrupt_point(&format!("after_old_move_{idx}"));
         if let Err(err) = std::fs::rename(&e.tmp, &e.target) {
             if e.existed {
-                let _ = std::fs::rename(&e.old, &e.target);
+                if let Err(re) = std::fs::rename(&e.old, &e.target) {
+                    let rollback = restore_bundle_backups(&entries, &journal);
+                    return Err(match rollback {
+                        Ok(()) => format!("[commit-failed] 提交文件 {} 失败：{err}（还原旧文件失败：{re}，已按备份回滚）", e.target.display()),
+                        Err(rb) => format!("[needs-recovery] 提交文件 {} 失败：{err}；还原失败：{re}；回滚未完成：{rb}", e.target.display()),
+                    });
+                }
             }
-            let _ = restore_bundle_backups(&entries, &journal);
-            return Err(format!("提交文件 {} 失败：{err}", e.target.display()));
+            let rollback = restore_bundle_backups(&entries, &journal);
+            return Err(match rollback {
+                Ok(()) => format!("[commit-failed] 提交文件 {} 失败：{err}（已回滚旧代）", e.target.display()),
+                Err(re) => format!("[needs-recovery] 提交文件 {} 失败：{err}；且回滚未完成：{re}", e.target.display()),
+            });
+        }
+        installed += 1;
+        save_interrupt_point(&format!("after_new_install_{idx}"));
+    }
+    // 事务提交点 = 第二个（全部）正式文件已替换完成：先把日志状态同步落为 committed，
+    // 再清理侧车并删除日志。提交点前中断按 prepared 回滚完整旧代；提交点后（含清理中）
+    // 中断重启保留完整新代，只补做清理，绝不反向回滚已提交的新代。
+    if installed != entries.len() {
+        return Err("[needs-recovery] 提交阶段内部计数不一致，尚未记录提交状态".into());
+    }
+    if let Err(err) = write_journal(&journal, "committed", &entries) {
+        return Err(format!("[needs-recovery] 正式文件已全部替换但提交状态落盘失败，仍需恢复：{err}"));
+    }
+    save_interrupt_point("after_commit_mark");
+    let mut cleanup_failures = Vec::new();
+    for (idx, e) in entries.iter().enumerate() {
+        remove_sidecar_checked(&e.tmp, &mut cleanup_failures, "提交后清理阶段");
+        remove_sidecar_checked(&e.old, &mut cleanup_failures, "提交后清理阶段");
+        if idx == 0 {
+            save_interrupt_point("during_cleanup");
         }
     }
-    // 事务提交点定义为“日志删除”：两文件替换后若在删除日志前中断，重启按 prepared
-    // 回滚到完整旧代，绝不暴露半代。日志本身只写一次且经临时文件同步后改名。
-    std::fs::remove_file(&journal).map_err(|e| format!("完成保存事务（移除日志）失败：{e}"))?;
-    cleanup_bundle_sidecars(&entries);
+    if !cleanup_failures.is_empty() {
+        // 保留 committed 日志作为待清理标记，下一次正常刷新重试清理；新代已完整可读。
+        return Err(format!("[committed-cleanup-pending] 已提交，清理待重试：{}", cleanup_failures.join("; ")));
+    }
+    save_interrupt_point("before_journal_delete");
+    match std::fs::remove_file(&journal) {
+        Ok(()) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+        Err(err) => {
+            return Err(format!("[committed-cleanup-pending] 已提交，清理待重试（移除日志失败）：{err}"));
+        }
+    }
+    save_interrupt_point("after_journal_delete");
     Ok(())
 }
 
@@ -1108,13 +1285,32 @@ mod tests {
     }
     #[test]
     fn saved_refresh_failure_is_reported_separately_from_save_failure() {
-        use crate::resources::{Screen, TerrariaState};
-        let mut state = TerrariaState::new();
+        use crate::resources::{AudioKit, Screen, TerrariaState};
+        fn headless_state() -> TerrariaState {
+            TerrariaState {
+                ui: Default::default(),
+                view: Default::default(),
+                camera: Default::default(),
+                play: Default::default(),
+                title_world: None,
+                render: Default::default(),
+                audio: AudioKit {
+                    audio: spark_audio::AudioBus::silent(),
+                    sfx: crate::sfx::SfxBank::new(),
+                },
+                session: Default::default(),
+                content_assets: tr_assets::content_boot::ContentAssets::empty(),
+                game_ui: None,
+                hud_ui: None,
+                minimap: Default::default(),
+            }
+        }
+        let mut state = headless_state();
         state.ui.screen = Screen::Playing;
         let outcome = state.save_play_and_exit_with(|_| Err("list disk unavailable".into())).unwrap();
         assert_eq!(outcome, SaveExitOutcome::SavedRefreshFailed("list disk unavailable".into()));
         assert_eq!(state.ui.screen, Screen::Title, "提交成功后刷新失败仍应进入标题页");
-        let mut state = TerrariaState::new();
+        let mut state = headless_state();
         state.ui.screen = Screen::Playing;
         assert_eq!(state.save_play_and_exit_with(|_| Ok(())).unwrap(), SaveExitOutcome::Saved);
     }

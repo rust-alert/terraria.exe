@@ -16,15 +16,27 @@ use std::path::PathBuf;
 const PW: f32 = 1280.0;
 const PH: f32 = 720.0;
 
-/// 无真实 DX12 适配器的 runner（CI 软件适配器/无头 Linux）显式跳过 GPU 专项，
-/// 不把软件设备或纯 CPU 结果当作硬件画面验收。
-fn skip_without_dx12(name: &str) -> bool {
+/// TR-9C：GPU 专项必须显式进入，缺适配器是环境阻塞、适配器存在但初始化失败是失败。
+/// 禁止 catch 后返回成功；真实窗口专项还要求 `TR_ALLOW_DESKTOP=1` 显式 opt-in。
+fn require_dx12(name: &str) -> Dx12OffscreenRenderer {
+    if std::env::var("TR_FORCE_NO_DX12").as_deref() == Ok("1") {
+        panic!("environment blocked: specialized offscreen '{name}' requires a DX12 adapter, forced unavailable by TR_FORCE_NO_DX12");
+    }
     match Dx12OffscreenRenderer::new() {
-        Ok(_) => false,
-        Err(error) => {
-            eprintln!("SKIP {name}: 无可用硬件 DX12 适配器（{error}）");
-            true
+        Ok(renderer) => renderer,
+        Err(spark_harness::OffscreenError::NoAdapter(reason)) => {
+            panic!("environment blocked: specialized offscreen '{name}' requires a DX12 adapter, none available ({reason})")
         }
+        Err(error) => panic!("DX12 device initialization failed for '{name}': {error}"),
+    }
+}
+
+fn require_desktop_opt_in(name: &str) {
+    if std::env::var("TR_FORCE_WINDOW_UNAVAILABLE").as_deref() == Ok("1") {
+        panic!("environment blocked: specialized desktop '{name}' could not create a window (forced unavailable by TR_FORCE_WINDOW_UNAVAILABLE)");
+    }
+    if std::env::var("TR_ALLOW_DESKTOP").as_deref() != Ok("1") {
+        panic!("environment blocked: specialized desktop '{name}' requires explicit TR_ALLOW_DESKTOP=1 opt-in");
     }
 }
 
@@ -72,10 +84,9 @@ fn push_quad(out: &mut Vec<OffscreenQuad>, rect: spark_types::Rect, color: Color
 }
 
 #[test]
+#[ignore = "specialized:offscreen"]
 fn same_snapshot_drawlist_and_offscreen_gpu_first_picture() {
-    if skip_without_dx12("same_snapshot_drawlist_and_offscreen_gpu_first_picture") {
-        return;
-    }
+    let _required = require_dx12("same_snapshot_drawlist_and_offscreen_gpu_first_picture");
     let mut runtime = SparkRuntime::new().with_loop_config(FrameLoopConfig::fixed_hz(60, 5));
     runtime.insert_resource(picture_fixture());
     runtime.register_native(&TerrariaNativePlugin);
@@ -166,10 +177,9 @@ fn same_snapshot_drawlist_and_offscreen_gpu_first_picture() {
 
 /// GPU 共享离屏目标必须真正采样上传纹理与系统字形图集，而不是把命令近似为纯色块。
 #[test]
+#[ignore = "specialized:offscreen"]
 fn shared_gpu_offscreen_samples_real_texture_and_glyph_atlas() {
-    if skip_without_dx12("shared_gpu_offscreen_samples_real_texture_and_glyph_atlas") {
-        return;
-    }
+    let _required = require_dx12("shared_gpu_offscreen_samples_real_texture_and_glyph_atlas");
     let checker = OffscreenTexture {
         width: 2,
         height: 2,
@@ -284,10 +294,9 @@ fn gpu_scene_from_product(draw: &DrawList, ui: &UiRenderBatch, width: u32, heigh
 
 /// 产品真实 DrawList/UI 批次经 DX12 共享离屏渲染：纹理批次保留真实采样、文本批次使用真实系统字形。
 #[test]
+#[ignore = "specialized:offscreen"]
 fn product_drawlist_gpu_offscreen_uses_real_texture_and_glyph_batches() {
-    if skip_without_dx12("product_drawlist_gpu_offscreen_uses_real_texture_and_glyph_batches") {
-        return;
-    }
+    let _required = require_dx12("product_drawlist_gpu_offscreen_uses_real_texture_and_glyph_batches");
     let mut runtime = SparkRuntime::new().with_loop_config(FrameLoopConfig::fixed_hz(60, 5));
     runtime.insert_resource(picture_fixture());
     runtime.register_native(&TerrariaNativePlugin);
@@ -320,10 +329,9 @@ fn product_drawlist_gpu_offscreen_uses_real_texture_and_glyph_batches() {
 /// V10 参考容差门：同一产品快照的 GPU 共享离屏结果必须与共享 CPU 参考接近到容差内；
 /// 去掉全部纹理/字形输入后同一画面判据必须显著失败（防止纯色四图通过）。
 #[test]
+#[ignore = "specialized:offscreen"]
 fn product_gpu_offscreen_reference_tolerance_and_missing_texture_negative() {
-    if skip_without_dx12("product_gpu_offscreen_reference_tolerance_and_missing_texture_negative") {
-        return;
-    }
+    let _required = require_dx12("product_gpu_offscreen_reference_tolerance_and_missing_texture_negative");
     let mut runtime = SparkRuntime::new().with_loop_config(FrameLoopConfig::fixed_hz(60, 5));
     runtime.insert_resource(picture_fixture());
     runtime.register_native(&TerrariaNativePlugin);
@@ -384,10 +392,10 @@ fn product_gpu_offscreen_reference_tolerance_and_missing_texture_negative() {
 ///
 /// 需要交互式桌面会话；若窗口/交换链无法创建必须失败，不得跳过。
 #[test]
+#[ignore = "specialized:desktop"]
 fn real_window_first_frame_from_same_snapshot() {
-    if skip_without_dx12("real_window_first_frame_from_same_snapshot") {
-        return;
-    }
+    require_desktop_opt_in("real_window_first_frame_from_same_snapshot");
+    let _required = require_dx12("real_window_first_frame_from_same_snapshot");
     struct FrameBoundedPump {
         host: RuntimeHost2d,
         frames: u64,
@@ -520,10 +528,10 @@ fn install_path_step_trace(runtime: &mut SparkRuntime) {
 }
 
 #[test]
+#[ignore = "specialized:desktop"]
 fn six_hundred_steps_match_across_four_presentation_paths() {
-    if skip_without_dx12("six_hundred_steps_match_across_four_presentation_paths") {
-        return;
-    }
+    require_desktop_opt_in("six_hundred_steps_match_across_four_presentation_paths");
+    let _required = require_dx12("six_hundred_steps_match_across_four_presentation_paths");
     use spark_engine::{FrameLoopConfig, RuntimeHost2d, SparkRuntime};
 
     let clear = Color::rgba(0.12, 0.05, 0.18, 1.0);
@@ -694,10 +702,9 @@ fn push_quad_in(out: &mut Vec<OffscreenQuad>, rect: spark_types::Rect, color: Co
 /// B4 代表尺寸 × 语言 × DPI 矩阵：同一产品呈现链路（权威快照 → DrawList/UI 批次 → DX12 离屏）
 /// 在每个组合下产出非空画面、本地化装备未实现文案，并写出 PNG；DPI 150 与 100 的结果必须不同。
 #[test]
+#[ignore = "specialized:offscreen"]
 fn representative_size_language_dpi_matrix_renders_png() {
-    if skip_without_dx12("representative_size_language_dpi_matrix_renders_png") {
-        return;
-    }
+    let _required = require_dx12("representative_size_language_dpi_matrix_renders_png");
     use crate::text::{text, GameLang};
     let dir = std::env::var("TR_PICTURE_DIR").map(PathBuf::from).unwrap_or_else(|_| std::env::temp_dir());
     std::fs::create_dir_all(&dir).ok();
@@ -864,10 +871,9 @@ fn capture_topic_frame(
 /// B4 四类专项：视口边缘几何接缝、日出/日落/夜间与地下光照、长文本与字体缺失降级、
 /// UI 重叠与边界命中。每类保留前帧 / 异常帧 / 后帧 PNG 与产品权威快照；点击严格只消费一次。
 #[test]
+#[ignore = "specialized:offscreen"]
 fn b4_special_topics_retain_before_anomaly_after_frames_and_state() {
-    if skip_without_dx12("b4_special_topics_retain_before_anomaly_after_frames_and_state") {
-        return;
-    }
+    let _required = require_dx12("b4_special_topics_retain_before_anomaly_after_frames_and_state");
     use crate::render::hud::{equip_slot_rect, hud_ui_k};
     use spark_input::{ButtonState, MouseBtn};
     use tr_types::ItemId;

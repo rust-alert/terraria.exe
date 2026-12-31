@@ -790,9 +790,10 @@ fn s18_missing_world_is_discovered_and_restored_by_normal_boot() {
     assert_eq!(session.worlds.len(), 1, "恢复后世界必须在正常列表中可见");
 }
 
-/// S19：两文件都已替换但提交日志仍在（日志删除前中断），按声明语义回滚到完整旧代。
+/// S19：两文件都已替换（提交点已过，但 committed 标记尚未写入且日志仍在），
+/// 重启按真实提交点保留完整新代并补完清理，绝不把已提交的新代倒回旧代。
 #[test]
-fn s19_both_replaced_before_journal_removal_rolls_back_whole_generation() {
+fn s19_both_replaced_past_commit_point_keeps_new_generation() {
     let b = DiskBundle::new("s19");
     for e in &b.entries {
         std::fs::rename(&e.target, &e.old).unwrap();
@@ -801,9 +802,12 @@ fn s19_both_replaced_before_journal_removal_rolls_back_whole_generation() {
     assert_eq!(std::fs::read(&b.plr).unwrap(), b"gen2-player");
     assert_eq!(std::fs::read(&b.world).unwrap(), b"gen2-world");
     b.refresh();
-    assert_eq!(std::fs::read(&b.plr).unwrap(), b"gen1-player");
-    assert_eq!(std::fs::read(&b.world).unwrap(), b"gen1-world");
+    assert_eq!(std::fs::read(&b.plr).unwrap(), b"gen2-player", "两文件已换入后提交点已过，应保留新代");
+    assert_eq!(std::fs::read(&b.world).unwrap(), b"gen2-world");
     assert!(!journal_path(&b.world).exists());
+    for e in &b.entries {
+        assert!(!e.tmp.exists() && !e.old.exists(), "提交后清理应删除侧车");
+    }
 }
 
 /// S21：恢复过程可重复进入，第二次正常刷新保持幂等。
@@ -898,7 +902,7 @@ fn s30_real_bundle_crash_point_matrix_is_oracle_equivalent() {
             "replaced_both" => {
                 for e in &entries {
                     std::fs::rename(&e.target, &e.old).unwrap();
-                    std::fs::copy(&e.tmp, &e.target).unwrap();
+                    std::fs::rename(&e.tmp, &e.target).unwrap();
                 }
             }
             "between_old_rename_and_tmp_rename" => {
@@ -917,10 +921,16 @@ fn s30_real_bundle_crash_point_matrix_is_oracle_equivalent() {
         let status = if mode == "legacy_committed_cleanup" { "committed" } else { "prepared" };
         write_journal(&journal_path(&env.wld), status, &entries).unwrap();
         recover_pending_bundles_in(&env.dir).unwrap_or_else(|e| panic!("{mode} 恢复失败: {e}"));
-        assert_eq!(std::fs::read(&env.plr).unwrap(), plr_before, "{mode}: 角色文件必须保持旧代原字节");
-        assert_eq!(std::fs::read(&env.wld).unwrap(), wld_before, "{mode}: 世界文件必须保持旧代原字节");
-        assert_eq!(run_oracle("plr", &[&env.plr]), plr_json, "{mode}: oracle 角色旧代不一致");
-        assert_eq!(run_oracle("wld", &[&env.wld]), wld_json, "{mode}: oracle 世界旧代不一致");
+        if mode == "replaced_both" {
+            // 两文件都已换入 = 提交点已过：保留完整新字节，只补清理，不回滚旧代。
+            assert_eq!(std::fs::read(&env.plr).unwrap(), vec![0x41u8; 96], "{mode}: 角色应保持已换入新代");
+            assert_eq!(std::fs::read(&env.wld).unwrap(), vec![0x42u8; 160], "{mode}: 世界应保持已换入新代");
+        } else {
+            assert_eq!(std::fs::read(&env.plr).unwrap(), plr_before, "{mode}: 角色文件必须保持旧代原字节");
+            assert_eq!(std::fs::read(&env.wld).unwrap(), wld_before, "{mode}: 世界文件必须保持旧代原字节");
+            assert_eq!(run_oracle("plr", &[&env.plr]), plr_json, "{mode}: oracle 角色旧代不一致");
+            assert_eq!(run_oracle("wld", &[&env.wld]), wld_json, "{mode}: oracle 世界旧代不一致");
+        }
         assert!(!journal_path(&env.wld).exists(), "{mode}: 恢复后日志必须删除");
         for e in &entries {
             assert!(!e.tmp.exists() && !e.old.exists(), "{mode}: 残留侧车 {}", e.tmp.display());
@@ -1003,6 +1013,475 @@ fn assert_sample_time_roundtrip(env: &Env, label: &str, day_t: f32, night: f32) 
 
 /// P0-03：Large/Fresh/Spring 留存样本与真实 1.4 世界文件，`sync_props_time` 的提交时间
 /// 必须真正写入属性段（独立检查器读回 = 提交时间），重开后换算回同一 `day_t`。
+// ---------------------------------------------------------------- TR-9D 真实中断事务
+
+/// 子进程专用入口：对真实 A/B 两代文件执行生产 `commit_save_bundle`，由
+/// `TR_SAVE_INTERRUPT_POINT` 在指定位置硬退出（仅测试编译包含注入点）。
+#[test]
+#[ignore = "internal: invoked only as TR-9D crash subprocess"]
+fn save_interrupt_commit_helper() {
+    let Ok(root) = std::env::var("TR_SAVE_CHILD_ROOT") else {
+        return;
+    };
+    let root = PathBuf::from(root);
+    let players = root.join("Players");
+    let worlds = root.join("Worlds");
+    let incoming = root.join("Incoming");
+    let plr = players.join("Hero.plr");
+    let world = worlds.join("World.wld");
+    let b_plr = std::fs::read(incoming.join("B.plr")).unwrap();
+    let b_wld = std::fs::read(incoming.join("B.wld")).unwrap();
+    let result = commit_save_bundle(&world, &[(plr, b_plr), (world.clone(), b_wld)]);
+    match result {
+        Ok(()) => println!("CHILD_COMMIT_OK"),
+        Err(err) => println!("CHILD_COMMIT_ERR {err}"),
+    }
+}
+
+struct GenerationPair {
+    a_plr: Vec<u8>,
+    a_wld: Vec<u8>,
+    b_plr: Vec<u8>,
+    b_wld: Vec<u8>,
+    a_plr_json: String,
+    a_wld_json: String,
+    b_plr_json: String,
+    b_wld_json: String,
+    a_slot11: (i32, i32, u8, bool),
+    b_slot11: (i32, i32, u8, bool),
+    a_time: f64,
+    b_time: f64,
+}
+
+/// 生成可区分、带未知尾部的合法 A/B 两代（均由产品写入器写出，独立 oracle 先确认代别）。
+fn make_generation_pair(tag: &str) -> GenerationPair {
+    let env_a = standard_case(true);
+    let a_plr = std::fs::read(&env_a.plr).unwrap();
+    let a_wld = std::fs::read(&env_a.wld).unwrap();
+    let a_plr_json = run_oracle("plr", &[&env_a.plr]);
+    let a_wld_json = run_oracle("wld", &[&env_a.wld]);
+    let a_slot11 = inv_slot(&a_plr_json, 11);
+    let a_time = jnum(&a_wld_json, "time");
+
+    let env_b = Env::new(&format!("tr9d-b-{tag}"));
+    std::fs::write(&env_b.plr, &a_plr).unwrap();
+    std::fs::write(&env_b.wld, &a_wld).unwrap();
+    let mut state = state_for(&env_b);
+    {
+        let p = state.play.player.as_mut().unwrap();
+        p.inv.bag[1] = Some(ItemStack::with_metadata(ItemId(14), 77, 2, true));
+    }
+    state.play.day_t = 101.0;
+    state.save_play_to_disk().expect("生成 B 代产品保存成功");
+    let b_plr = std::fs::read(&env_b.plr).unwrap();
+    let b_wld = std::fs::read(&env_b.wld).unwrap();
+    let b_plr_json = run_oracle("plr", &[&env_b.plr]);
+    let b_wld_json = run_oracle("wld", &[&env_b.wld]);
+    let b_slot11 = inv_slot(&b_plr_json, 11);
+    let b_time = jnum(&b_wld_json, "time");
+    assert_ne!(a_slot11, b_slot11, "A/B 角色槽位必须可区分");
+    assert!((a_time - b_time).abs() > 100.0, "A/B 世界时间必须可区分: {a_time} vs {b_time}");
+    assert!(a_wld.ends_with(b"UNKNOWN_WLD_TAIL"), "A 世界缺未知尾部");
+    assert!(b_wld.ends_with(b"UNKNOWN_WLD_TAIL"), "B 世界保存后未知尾部丢失");
+    let b_plain = tr_world::decrypt_plr(&b_plr).unwrap();
+    assert!(b_plain.windows(b"UNKNOWN_PLR_TAIL".len()).any(|w| w == b"UNKNOWN_PLR_TAIL"), "B 角色保存后未知尾部丢失");
+    GenerationPair {
+        a_plr,
+        a_wld,
+        b_plr,
+        b_wld,
+        a_plr_json,
+        a_wld_json,
+        b_plr_json,
+        b_wld_json,
+        a_slot11,
+        b_slot11,
+        a_time,
+        b_time,
+    }
+}
+
+fn tr9d_sidecars_under(dir: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return out;
+    };
+    for e in rd.flatten() {
+        let n = e.file_name().to_string_lossy().to_string();
+        if n.starts_with('.') && (n.contains(".tr-save.tmp.") || n.contains(".tr-save.old.")) {
+            out.push(n);
+        }
+    }
+    out
+}
+
+fn tr9d_has_journal(dir: &Path) -> bool {
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    rd.flatten().any(|e| {
+        let n = e.file_name().to_string_lossy().to_string();
+        n.starts_with('.') && n.ends_with(".tr-save-journal")
+    })
+}
+
+/// TR-9D 核心矩阵：真实 `commit_save_bundle` 在 8 个中断点硬退出，两代均为合法可区分存档，
+/// 分「已有文件」与「首次创建」两组。提交点 = 第二份正式文件替换完成；替换前恢复完整 A 代，
+/// 替换后（包括 committed 标记前、删日志前后、清理中）保留完整 B 代并补完清理，二次刷新幂等。
+#[test]
+fn tr9d_real_interrupt_matrix_recovers_full_generation_with_oracle() {
+    let points = [
+        ("after_journal_written", false),
+        ("after_old_move_0", false),
+        ("after_old_move_1", false),
+        ("after_new_install_0", false),
+        ("after_new_install_1", true),
+        ("after_commit_mark", true),
+        ("during_cleanup", true),
+        ("before_journal_delete", true),
+        ("after_journal_delete", true),
+    ];
+    let exe = std::env::current_exe().expect("取得测试可执行文件路径");
+    for group in ["existing", "first_create"] {
+        for (point, committed) in points {
+            // after_commit_mark 之前的点：after_old_move_* / after_new_install_* 仅在对应阶段存在；
+            // 首次创建没有 old rename，after_old_move_* 仍会触发（循环对每项调用）。
+            let pair = make_generation_pair(&format!("{group}-{point}"));
+            let root = std::env::temp_dir().join(format!(
+                "tr9d-crash-{group}-{point}-{}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&root);
+            let players = root.join("Players");
+            let worlds = root.join("Worlds");
+            let incoming = root.join("Incoming");
+            std::fs::create_dir_all(&players).unwrap();
+            std::fs::create_dir_all(&worlds).unwrap();
+            std::fs::create_dir_all(&incoming).unwrap();
+            let plr = players.join("Hero.plr");
+            let world = worlds.join("World.wld");
+            if group == "existing" {
+                std::fs::write(&plr, &pair.a_plr).unwrap();
+                std::fs::write(&world, &pair.a_wld).unwrap();
+            }
+            std::fs::write(incoming.join("B.plr"), &pair.b_plr).unwrap();
+            std::fs::write(incoming.join("B.wld"), &pair.b_wld).unwrap();
+
+            let mut cmd = Command::new(&exe);
+            cmd.arg("--exact")
+                .arg("state::save_matrix::save_interrupt_commit_helper")
+                .arg("--ignored")
+                .arg("--nocapture")
+                .env("TR_SAVE_CHILD_ROOT", &root)
+                .env("TR_SAVE_INTERRUPT_POINT", point)
+                .env("USERPROFILE", root.join("canary-home"));
+            let out = cmd.output().expect("启动保存中断子进程");
+            let text = format!(
+                "{}{}",
+                String::from_utf8_lossy(&out.stdout),
+                String::from_utf8_lossy(&out.stderr)
+            );
+            let child_pid = text
+                .split("TR_SAVE_INTERRUPT_TRIGGERED")
+                .nth(1)
+                .and_then(|s| s.split("pid=").nth(1))
+                .and_then(|s| s.split_whitespace().next())
+                .unwrap_or("?")
+                .to_string();
+            println!(
+                "TR9D_TRIGGER group={group} point={point} parent_pid={} child_pid={child_pid} exit_reason=hard_exit_137 exit_code={:?}",
+                std::process::id(),
+                out.status.code()
+            );
+            assert_eq!(out.status.code(), Some(137), "{group}/{point}: 子进程必须在注入点硬退出，日志：\n{text}");
+            assert!(
+                text.contains(&format!("TR_SAVE_INTERRUPT_TRIGGERED point={point}")),
+                "{group}/{point}: 触发位置缺失：\n{text}"
+            );
+
+            // 恢复前现场：提交点后日志必须存在（after_journal_delete 除外），不伪造日志。
+            if committed && point != "after_journal_delete" {
+                assert!(tr9d_has_journal(&worlds), "{group}/{point}: 提交点后日志应作为清理标记保留");
+            }
+
+            // 正常列表刷新恢复，并立即再刷新一次验幂等。
+            let mut session = GameSession::default();
+            session
+                .refresh_all_in(&players, &worlds)
+                .unwrap_or_else(|e| panic!("{group}/{point}: 正常刷新恢复失败：{e}"));
+            let after_first: (Option<Vec<u8>>, Option<Vec<u8>>) =
+                (std::fs::read(&plr).ok(), std::fs::read(&world).ok());
+            let mut session2 = GameSession::default();
+            session2
+                .refresh_all_in(&players, &worlds)
+                .unwrap_or_else(|e| panic!("{group}/{point}: 第二次刷新失败：{e}"));
+            assert_eq!(
+                (std::fs::read(&plr).ok(), std::fs::read(&world).ok()),
+                after_first,
+                "{group}/{point}: 第二次刷新改变了已恢复文件"
+            );
+            assert!(!tr9d_has_journal(&worlds), "{group}/{point}: 恢复后不得残留日志");
+            assert!(tr9d_sidecars_under(&worlds).is_empty(), "{group}/{point}: 世界目录残留侧车 {:?}", tr9d_sidecars_under(&worlds));
+            assert!(tr9d_sidecars_under(&players).is_empty(), "{group}/{point}: 角色目录残留侧车 {:?}", tr9d_sidecars_under(&players));
+
+            let summary: String;
+            if group == "existing" {
+                assert_eq!(session.characters.len(), 1, "{group}/{point}: 恢复后角色列表");
+                assert_eq!(session.worlds.len(), 1, "{group}/{point}: 恢复后世界列表");
+                let expect = if committed { "B" } else { "A" };
+                let want_plr = if committed { &pair.b_plr } else { &pair.a_plr };
+                let want_wld = if committed { &pair.b_wld } else { &pair.a_wld };
+                assert_eq!(std::fs::read(&plr).unwrap(), *want_plr, "{group}/{point}: 角色字节应为 {expect} 代");
+                assert_eq!(std::fs::read(&world).unwrap(), *want_wld, "{group}/{point}: 世界字节应为 {expect} 代");
+                let (want_plr_json, want_wld_json, want_slot, want_time) = if committed {
+                    (&pair.b_plr_json, &pair.b_wld_json, pair.b_slot11, pair.b_time)
+                } else {
+                    (&pair.a_plr_json, &pair.a_wld_json, pair.a_slot11, pair.a_time)
+                };
+                let got_plr_json = run_oracle("plr", &[&plr]);
+                let got_wld_json = run_oracle("wld", &[&world]);
+                assert_eq!(&got_plr_json, want_plr_json, "{group}/{point}: oracle 角色应为 {expect} 代");
+                assert_eq!(&got_wld_json, want_wld_json, "{group}/{point}: oracle 世界应为 {expect} 代");
+                assert_eq!(inv_slot(&got_plr_json, 11), want_slot, "{group}/{point}: 槽位应为 {expect} 代");
+                assert!((jnum(&got_wld_json, "time") - want_time).abs() < 1e-6, "{group}/{point}: 世界时间应为 {expect} 代");
+                let want_tail = if committed { &pair.b_wld } else { &pair.a_wld };
+                assert!(want_tail.ends_with(b"UNKNOWN_WLD_TAIL"));
+                // 用产品重新打开（正常流程）确认可进游玩且读到对应代别的槽位与时间。
+                let env_reopen = Env::new(&format!("tr9d-open-{group}-{point}"));
+                std::fs::copy(&plr, &env_reopen.plr).unwrap();
+                std::fs::copy(&world, &env_reopen.wld).unwrap();
+                let reopened = state_for(&env_reopen);
+                let p = reopened.play.player.as_ref().unwrap();
+                let stack = p.inv.bag[1].as_ref().unwrap();
+                assert_eq!((stack.id.0 as i32, stack.count as i32, stack.prefix, stack.favorite), want_slot, "{group}/{point}: 重开读到槽位应为 {expect}");
+                if !committed {
+                    assert!((reopened.play.day_t - 33.75).abs() < 0.1, "{group}/{point}: 重开 A 代应为清晨 day_t={}", reopened.play.day_t);
+                } else {
+                    assert!((reopened.play.day_t - 101.0).abs() < 0.05, "{group}/{point}: 重开 B 代 day_t={}", reopened.play.day_t);
+                }
+                summary = format!(
+                    "generation={expect} slot11={:?} world_time={:.3} oracle_plr={} oracle_wld={}",
+                    want_slot, jnum(&got_wld_json, "time"),
+                    if &got_plr_json == want_plr_json { "match" } else { "MISMATCH" },
+                    if &got_wld_json == want_wld_json { "match" } else { "MISMATCH" }
+                );
+            } else {
+                let expect_present = committed;
+                assert_eq!(plr.exists(), expect_present, "{group}/{point}: 首次创建恢复后角色存在性");
+                assert_eq!(world.exists(), expect_present, "{group}/{point}: 首次创建恢复后世界存在性");
+                assert_eq!(session.characters.len(), usize::from(expect_present), "{group}/{point}: 首次创建列表角色数");
+                assert_eq!(session.worlds.len(), usize::from(expect_present), "{group}/{point}: 首次创建列表世界数");
+                if expect_present {
+                    assert_eq!(std::fs::read(&plr).unwrap(), pair.b_plr, "{group}/{point}: 首次创建保留 B 角色");
+                    assert_eq!(std::fs::read(&world).unwrap(), pair.b_wld, "{group}/{point}: 首次创建保留 B 世界");
+                    assert_eq!(run_oracle("plr", &[&plr]), pair.b_plr_json);
+                    assert_eq!(run_oracle("wld", &[&world]), pair.b_wld_json);
+                    summary = format!(
+                        "generation=B-present slot11={:?} world_time={:.3} oracle_plr=match oracle_wld=match",
+                        pair.b_slot11, pair.b_time
+                    );
+                } else {
+                    summary = "generation=A-absent files=none oracle=absent".to_string();
+                }
+            }
+            let reopen_mark = if group == "existing" { "ok" } else { "n/a-first-create" };
+            println!(
+                "TR9D_SUMMARY group={group} point={point} parent_pid={} child_pid={child_pid} exit_reason=hard_exit_137 trigger=test-compiled-injection {summary} journal=absent sidecars=absent second_refresh=idempotent reopen={reopen_mark}",
+                std::process::id()
+            );
+            let _ = std::fs::remove_dir_all(&root);
+        }
+    }
+}
+
+fn tr9d_setup_prepared(tag: &str, pair: &GenerationPair) -> (PathBuf, PathBuf, Vec<BundleEntry>) {
+    let dir = std::env::temp_dir().join(format!("tr9d-fault-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let plr = dir.join("Hero.plr");
+    let world = dir.join("World.wld");
+    std::fs::write(&plr, &pair.a_plr).unwrap();
+    std::fs::write(&world, &pair.a_wld).unwrap();
+    let pid = 4242;
+    let entries: Vec<BundleEntry> = [(&plr, &pair.b_plr), (&world, &pair.b_wld)]
+        .into_iter()
+        .map(|(target, bytes)| {
+            let tmp = sidecar(target, &format!("tr-save.tmp.{pid}"));
+            let old = sidecar(target, &format!("tr-save.old.{pid}"));
+            let backup = backup_path(target);
+            write_synced(&tmp, bytes).unwrap();
+            std::fs::copy(target, &backup).unwrap();
+            BundleEntry { target: target.clone(), tmp, old, backup, existed: true }
+        })
+        .collect();
+    write_journal(&journal_path(&world), "prepared", &entries).unwrap();
+    (dir, world, entries)
+}
+
+/// TR-9D：缺备份在改动任何正式文件前被整组预检拦截，材料保留；补齐后重试成功且二次恢复不改代。
+#[test]
+fn tr9d_precheck_missing_backup_leaves_all_materials_and_retries_idempotent() {
+    let pair = make_generation_pair("precheck");
+    let (dir, world, entries) = tr9d_setup_prepared("precheck", &pair);
+    // 模拟第一份已换入 B：预检必须阻止任何写入（B 角色保持原样不被局部触碰）。
+    std::fs::copy(&entries[0].tmp, &entries[0].target).unwrap();
+    std::fs::remove_file(&entries[1].backup).unwrap();
+    let err = recover_pending_bundles_in_report(&dir).expect_err("缺世界备份必须拒绝恢复");
+    assert!(err.contains("恢复预检失败") && err.contains("缺少备份"), "具体预检阶段缺失: {err}");
+    assert!(err.contains("World.wld"), "应指出缺失备份路径: {err}");
+    assert_eq!(std::fs::read(&entries[0].target).unwrap(), pair.b_plr, "预检失败不得先改动已替换的角色文件");
+    assert_eq!(std::fs::read(&entries[1].target).unwrap(), pair.a_wld, "世界文件未被触碰");
+    assert!(journal_path(&world).exists(), "预检失败必须保留日志");
+    assert!(entries[0].backup.exists() && entries[1].tmp.exists(), "恢复材料不得先清");
+    // 补齐备份后重试。
+    std::fs::copy(&entries[1].target, &entries[1].backup).unwrap();
+    let report = recover_pending_bundles_in_report(&dir).expect("补齐备份后重试成功");
+    assert!(report.iter().all(|(_, o)| *o == RecoveryOutcome::Clean), "{report:?}");
+    assert_eq!(std::fs::read(&entries[0].target).unwrap(), pair.a_plr);
+    assert_eq!(std::fs::read(&entries[1].target).unwrap(), pair.a_wld);
+    assert_eq!(run_oracle("plr", &[&entries[0].target]), pair.a_plr_json);
+    assert_eq!(run_oracle("wld", &[&entries[1].target]), pair.a_wld_json);
+    assert!(!journal_path(&world).exists());
+    assert!(!entries[0].tmp.exists() && !entries[0].old.exists());
+    // 第二次恢复不改代别、不再报错。
+    let again = recover_pending_bundles_in_report(&dir).unwrap();
+    assert!(again.is_empty(), "无事务时第二次恢复应为空: {again:?}");
+    assert_eq!(std::fs::read(&entries[0].target).unwrap(), pair.a_plr);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// TR-9D：扫描目录不可读给具体阶段错误（不按空目录吞掉）；目录不存在才视为无事务。
+#[test]
+fn tr9d_unreadable_scan_directory_is_reported_not_swallowed() {
+    let base = std::env::temp_dir().join(format!("tr9d-scan-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let as_file = base.join("not-a-dir");
+    std::fs::write(&as_file, b"x").unwrap();
+    let err = recover_pending_bundles_in_report(&as_file).expect_err("扫描路径为普通文件必须报错");
+    assert!(err.contains("恢复扫描阶段") && err.contains("目录不可读"), "阶段信息缺失: {err}");
+    let missing = base.join("absent");
+    assert!(recover_pending_bundles_in_report(&missing).expect("目录不存在视为无待恢复事务").is_empty());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// TR-9D：替换正式文件失败报具体阶段，日志/备份/侧车全部保留，解除障碍后重试成功。
+#[test]
+fn tr9d_replace_failure_reports_stage_keeps_materials_and_retries() {
+    let pair = make_generation_pair("replace");
+    let (dir, world, entries) = tr9d_setup_prepared("replace", &pair);
+    // 把角色正式路径换成非空目录，使备份回写失败；此时世界尚未被替换。先把角色目录障碍前
+    // 保留旧文件到 old 模拟世界已被移走的状态（旧代材料仍在备份中）。
+    std::fs::remove_file(&entries[0].target).unwrap();
+    std::fs::create_dir_all(&entries[0].target).unwrap();
+    std::fs::write(entries[0].target.join("child"), b"x").unwrap();
+    let err = recover_pending_bundles_in_report(&dir).expect_err("替换目标不可写必须失败");
+    assert!(err.contains("恢复阶段（替换正式文件）失败"), "具体阶段缺失: {err}");
+    assert!(err.contains("Hero.plr"), "应指出目标路径: {err}");
+    assert!(journal_path(&world).exists(), "恢复失败必须保留日志");
+    assert!(entries[0].backup.exists() && entries[1].backup.exists(), "备份不得先清");
+    assert!(entries[0].tmp.exists() && entries[1].tmp.exists(), "侧车不得先清");
+    // 解除障碍后重试完整恢复 A 代；再来一次不改代别。
+    std::fs::remove_dir_all(&entries[0].target).unwrap();
+    let report = recover_pending_bundles_in_report(&dir).unwrap_or_else(|e| panic!("解除障碍后重试失败: {e}"));
+    assert!(report.iter().all(|(_, o)| *o == RecoveryOutcome::Clean), "{report:?}");
+    assert_eq!(std::fs::read(&entries[0].target).unwrap(), pair.a_plr);
+    assert_eq!(std::fs::read(&entries[1].target).unwrap(), pair.a_wld);
+    assert_eq!(run_oracle("plr", &[&entries[0].target]), pair.a_plr_json);
+    assert_eq!(run_oracle("wld", &[&entries[1].target]), pair.a_wld_json);
+    assert!(!journal_path(&world).exists());
+    recover_pending_bundles_in_report(&dir).unwrap();
+    assert_eq!(std::fs::read(&entries[0].target).unwrap(), pair.a_plr);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// TR-9D：回滚清理失败留日志（仍需恢复），不得宣称完成；解除障碍后重试干净。
+#[test]
+fn tr9d_rollback_cleanup_failure_reports_stage_and_keeps_journal() {
+    let pair = make_generation_pair("cleanfail");
+    let (dir, world, entries) = tr9d_setup_prepared("cleanfail", &pair);
+    // 正式文件已是旧代（模拟回滚覆盖完成），但 old 侧车被目录占位使清理失败。
+    std::fs::create_dir_all(&entries[0].old).unwrap();
+    std::fs::write(entries[0].old.join("child"), b"x").unwrap();
+    std::fs::remove_file(&entries[0].target).unwrap();
+    std::fs::copy(&entries[0].backup, &entries[0].target).unwrap();
+    let err = recover_pending_bundles_in_report(&dir).expect_err("侧车清理失败必须报仍需恢复");
+    assert!(err.contains("恢复未完成") && err.contains("恢复清理阶段") && err.contains("侧车清理失败"), "阶段信息缺失: {err}");
+    assert!(journal_path(&world).exists(), "清理失败必须保留日志以待重试");
+    assert_eq!(std::fs::read(&entries[0].target).unwrap(), pair.a_plr);
+    assert_eq!(std::fs::read(&entries[1].target).unwrap(), pair.a_wld);
+    // 解除障碍后重试清理成功，正式文件保持 A 代。
+    std::fs::remove_dir_all(&entries[0].old).unwrap();
+    let report = recover_pending_bundles_in_report(&dir).unwrap_or_else(|e| panic!("清理障碍解除后重试失败: {e}"));
+    assert!(report.iter().all(|(_, o)| *o == RecoveryOutcome::Clean), "{report:?}");
+    assert!(!journal_path(&world).exists());
+    assert_eq!(run_oracle("plr", &[&entries[0].target]), pair.a_plr_json);
+    assert_eq!(run_oracle("wld", &[&entries[1].target]), pair.a_wld_json);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// TR-9D：已提交、清理未完单独成态（保留新代、可打开、下次刷新重试清理），与提交失败明确区分。
+#[test]
+fn tr9d_committed_cleanup_pending_is_distinct_from_commit_failure() {
+    let pair = make_generation_pair("pending");
+    let (dir, world, entries) = tr9d_setup_prepared("pending", &pair);
+    // 模拟提交点后：两份正式文件均为 B，日志已写 committed，但 tmp 侧车清理失败（目录占位）。
+    for e in &entries {
+        std::fs::copy(&e.tmp, &e.target).unwrap();
+    }
+    std::fs::remove_file(&entries[0].tmp).unwrap();
+    std::fs::create_dir_all(&entries[0].tmp).unwrap();
+    std::fs::write(entries[0].tmp.join("child"), b"x").unwrap();
+    write_journal(&journal_path(&world), "committed", &entries).unwrap();
+
+    let report = recover_pending_bundles_in_report(&dir).expect("已提交清理未完不得判为提交失败");
+    assert_eq!(report.len(), 1);
+    match &report[0].1 {
+        RecoveryOutcome::CommittedCleanupPending(msg) => {
+            assert!(msg.contains("已提交，清理待重试") && msg.contains("提交后清理阶段"), "清理待重试详情缺失: {msg}");
+        }
+        other => panic!("应为 CommittedCleanupPending，实际 {other:?}"),
+    }
+    // 新代完整保留且正常刷新可打开；日志作为待清理标记仍在。
+    assert_eq!(std::fs::read(&entries[0].target).unwrap(), pair.b_plr);
+    assert_eq!(std::fs::read(&entries[1].target).unwrap(), pair.b_wld);
+    assert!(journal_path(&world).exists(), "清理未完成应保留 committed 日志作为标记");
+    let mut session = GameSession::default();
+    session.refresh_all_in(&dir, &dir).unwrap_or_else(|e| panic!("已提交清理待重试应允许打开会话: {e}"));
+    assert_eq!(run_oracle("plr", &[&entries[0].target]), pair.b_plr_json);
+    assert_eq!(run_oracle("wld", &[&entries[1].target]), pair.b_wld_json);
+
+    // 解除障碍后重试清理：转为 Clean，日志删除，B 代不变。
+    std::fs::remove_dir_all(&entries[0].tmp).unwrap();
+    let report = recover_pending_bundles_in_report(&dir).expect("解除障碍后清理成功");
+    assert!(report.iter().all(|(_, o)| *o == RecoveryOutcome::Clean), "{report:?}");
+    assert!(!journal_path(&world).exists());
+    assert!(!entries[0].tmp.exists() && !entries[0].old.exists());
+    assert_eq!(run_oracle("plr", &[&entries[0].target]), pair.b_plr_json);
+    assert_eq!(run_oracle("wld", &[&entries[1].target]), pair.b_wld_json);
+
+    // 对照：真实提交失败路径（第二个目标位于普通文件之下，暂存即失败）给独立错误结果，原文件不变。
+    let dir_fail = std::env::temp_dir().join(format!("tr9d-commitfail-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir_fail);
+    std::fs::create_dir_all(&dir_fail).unwrap();
+    let w2 = dir_fail.join("World.wld");
+    let p2 = dir_fail.join("Hero.plr");
+    std::fs::write(&w2, &pair.a_wld).unwrap();
+    std::fs::write(&p2, &pair.a_plr).unwrap();
+    let blocker = dir_fail.join("blocker");
+    std::fs::write(&blocker, b"x").unwrap();
+    let err = commit_save_bundle(
+        &w2,
+        &[(p2.clone(), pair.b_plr.clone()), (blocker.join("Hero.plr"), pair.b_wld.clone())],
+    )
+    .expect_err("非法第二目标必须提交失败");
+    assert!(err.contains("[commit-failed]") || !err.contains("[committed-cleanup-pending]"), "提交失败应与已提交清理待重试不同: {err}");
+    assert_eq!(std::fs::read(&p2).unwrap(), pair.a_plr);
+    assert_eq!(std::fs::read(&w2).unwrap(), pair.a_wld);
+    let _ = std::fs::remove_dir_all(&dir_fail);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn retained_samples_time_readback_equals_commit() {
     // 1) 合成留存样本：spring / fresh / large（与历史探针同名同尺寸同种子）。

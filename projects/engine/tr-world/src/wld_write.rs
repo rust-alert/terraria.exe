@@ -715,11 +715,20 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "specialized:install-user-profile"]
     fn real_world_preserves_unknown_sections() {
-        let Some(home) = std::env::var_os("USERPROFILE") else { return };
+        if std::env::var("TR_FORCE_MISSING_INSTALL_SAMPLE").as_deref() == Ok("1") {
+            panic!("environment blocked: required user sample missing (forced by TR_FORCE_MISSING_INSTALL_SAMPLE)");
+        }
+        let Some(home) = std::env::var_os("USERPROFILE") else {
+            panic!("environment blocked: specialized install-user-profile requires a user profile with Terraria saves");
+        };
         let dir = std::path::PathBuf::from(home).join("Documents").join("My Games").join("Terraria").join("Worlds");
-        let Ok(rd) = std::fs::read_dir(dir) else { return };
-        let Some(src) = rd.filter_map(|e| e.ok()).map(|e| e.path()).find(|p| p.extension().and_then(|s| s.to_str()) == Some("wld")) else { return };
+        let rd = std::fs::read_dir(&dir)
+            .unwrap_or_else(|error| panic!("environment blocked: required user sample dir unreadable {} ({error})", dir.display()));
+        let Some(src) = rd.filter_map(|e| e.ok()).map(|e| e.path()).find(|p| p.extension().and_then(|s| s.to_str()) == Some("wld")) else {
+            panic!("environment blocked: required user .wld sample missing in {}", dir.display());
+        };
         let path = tmp("real.wld");
         let _ = std::fs::remove_file(&path);
         std::fs::copy(&src, &path).unwrap();

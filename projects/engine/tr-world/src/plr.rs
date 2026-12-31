@@ -942,24 +942,27 @@ mod tests {
     use super::*;
 
     #[test]
+    #[ignore = "specialized:install-user-profile"]
     fn decrypts_user_plr_when_present() {
+        if std::env::var("TR_FORCE_MISSING_INSTALL_SAMPLE").as_deref() == Ok("1") {
+            panic!("environment blocked: required user sample missing (forced by TR_FORCE_MISSING_INSTALL_SAMPLE)");
+        }
         let Ok(home) = std::env::var("USERPROFILE") else {
-            return;
+            panic!("environment blocked: specialized install-user-profile requires a user profile with Terraria saves");
         };
         let dir = std::path::PathBuf::from(home)
             .join("Documents")
             .join("My Games")
             .join("Terraria")
             .join("Players");
-        let Ok(rd) = std::fs::read_dir(&dir) else {
-            return;
-        };
+        let rd = std::fs::read_dir(&dir)
+            .unwrap_or_else(|error| panic!("environment blocked: required user sample dir unreadable {} ({error})", dir.display()));
         let Some(path) = rd
             .flatten()
             .map(|e| e.path())
             .find(|p| p.extension().and_then(|s| s.to_str()) == Some("plr"))
         else {
-            return;
+            panic!("environment blocked: required user .plr sample missing in {}", dir.display());
         };
         let load = load_plr_loadout(&path).expect("应能解析本机 .plr");
         assert!(!load.summary.name.is_empty());
@@ -1058,11 +1061,20 @@ mod write_tests {
     }
 
     #[test]
+    #[ignore = "specialized:install-user-profile"]
     fn real_plr_roundtrip_when_present() {
-        let Some(home) = std::env::var_os("USERPROFILE") else { return };
+        if std::env::var("TR_FORCE_MISSING_INSTALL_SAMPLE").as_deref() == Ok("1") {
+            panic!("environment blocked: required user sample missing (forced by TR_FORCE_MISSING_INSTALL_SAMPLE)");
+        }
+        let Some(home) = std::env::var_os("USERPROFILE") else {
+            panic!("environment blocked: specialized install-user-profile requires a user profile with Terraria saves");
+        };
         let dir = std::path::PathBuf::from(home).join("Documents").join("My Games").join("Terraria").join("Players");
-        let Ok(rd) = std::fs::read_dir(dir) else { return };
-        let Some(src) = rd.filter_map(|e| e.ok()).map(|e| e.path()).find(|p| p.extension().and_then(|s| s.to_str()) == Some("plr")) else { return };
+        let rd = std::fs::read_dir(&dir)
+            .unwrap_or_else(|error| panic!("environment blocked: required user sample dir unreadable {} ({error})", dir.display()));
+        let Some(src) = rd.filter_map(|e| e.ok()).map(|e| e.path()).find(|p| p.extension().and_then(|s| s.to_str()) == Some("plr")) else {
+            panic!("environment blocked: required user .plr sample missing in {}", dir.display());
+        };
         let tmpdir = std::env::temp_dir().join(format!("tr-plr-test-real-{}", std::process::id()));
         std::fs::create_dir_all(&tmpdir).unwrap();
         let path = tmpdir.join("real.plr");

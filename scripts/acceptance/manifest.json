@@ -1,0 +1,71 @@
+{
+  "schema": "terraria.acceptance.manifest/v1",
+  "note": "TR-9C 测试分级清单。默认回归只跑 sim、frame、合成文件与 CPU 参考：零窗口、零设备初始化、零个人存档访问。专项由独立任务显式进入。",
+  "default": {
+    "category": "default",
+    "description": "cargo test --workspace 的默认用例（忽略项均为 specialized: 专项）",
+    "expected_zero": ["windows_created", "device_modules", "private_dir_writes", "process_residue"]
+  },
+  "specialized": {
+    "offscreen-dx12": {
+      "category": "offscreen",
+      "requirements": ["hardware DX12 adapter (WARP not accepted)"],
+      "opt_in_env": {},
+      "tests": [
+        { "package": "tr-game", "name": "picture_qa::same_snapshot_drawlist_and_offscreen_gpu_first_picture" },
+        { "package": "tr-game", "name": "picture_qa::shared_gpu_offscreen_samples_real_texture_and_glyph_atlas" },
+        { "package": "tr-game", "name": "picture_qa::product_drawlist_gpu_offscreen_uses_real_texture_and_glyph_batches" },
+        { "package": "tr-game", "name": "picture_qa::product_gpu_offscreen_reference_tolerance_and_missing_texture_negative" },
+        { "package": "tr-game", "name": "picture_qa::representative_size_language_dpi_matrix_renders_png" },
+        { "package": "tr-game", "name": "picture_qa::b4_special_topics_retain_before_anomaly_after_frames_and_state" }
+      ]
+    },
+    "desktop-window": {
+      "category": "desktop",
+      "requirements": ["interactive desktop session", "hardware DX12 adapter", "explicit TR_ALLOW_DESKTOP=1 opt-in"],
+      "opt_in_env": { "TR_ALLOW_DESKTOP": "1" },
+      "tests": [
+        { "package": "tr-game", "name": "picture_qa::real_window_first_frame_from_same_snapshot" },
+        { "package": "tr-game", "name": "picture_qa::six_hundred_steps_match_across_four_presentation_paths" }
+      ]
+    },
+    "install-user-profile": {
+      "category": "install",
+      "requirements": ["explicit user profile containing installed Terraria saves (.plr/.wld); read-only source, writes only to isolated copies"],
+      "opt_in_env": {},
+      "tests": [
+        { "package": "tr-world", "name": "plr::tests::decrypts_user_plr_when_present" },
+        { "package": "tr-world", "name": "plr::tests::real_plr_roundtrip_when_present" },
+        { "package": "tr-world", "name": "wld_write::tests::real_world_preserves_unknown_sections" }
+      ]
+    },
+    "device-audio": {
+      "category": "device",
+      "requirements": ["default audio output device", "explicit TR_ALLOW_DEVICE_AUDIO=1 opt-in"],
+      "opt_in_env": { "TR_ALLOW_DEVICE_AUDIO": "1" },
+      "tests": [
+        { "package": "tr-game", "name": "audio_qa::device_audio_opens_default_output_and_plays_pcm" }
+      ]
+    }
+  },
+  "negative": [
+    {
+      "name": "missing-dx12-device",
+      "suite": "offscreen-dx12",
+      "env": { "TR_FORCE_NO_DX12": "1" },
+      "expect": "blocked"
+    },
+    {
+      "name": "missing-required-install-sample",
+      "suite": "install-user-profile",
+      "env": { "TR_FORCE_MISSING_INSTALL_SAMPLE": "1" },
+      "expect": "blocked"
+    },
+    {
+      "name": "window-cannot-open",
+      "suite": "desktop-window",
+      "env": { "TR_ALLOW_DESKTOP": "1", "TR_FORCE_WINDOW_UNAVAILABLE": "1" },
+      "expect": "blocked"
+    }
+  ]
+}
