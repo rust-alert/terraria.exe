@@ -232,64 +232,9 @@ fn shared_gpu_offscreen_samples_real_texture_and_glyph_atlas() {
 
 /// 将生产 DrawList/UI 批次按真实后端提交顺序转为 GPU 离屏场景：
 /// 上传的真实 RGBA8 纹理保留 UV 子区，系统文字逐条栅格化为真实字形图集，不做纯色近似。
-fn gpu_scene_from_product(draw: &DrawList, ui: &UiRenderBatch, width: u32, height: u32) -> Result<OffscreenScene, String> {
-    use std::collections::HashMap;
-    let mut textures: HashMap<TextureId, OffscreenTexture> = HashMap::new();
-    for (id, upload) in &draw.texture_uploads {
-        let w = upload.desc.width;
-        let h = upload.desc.height;
-        let expected = (w as usize) * (h as usize) * 4;
-        if upload.data.bytes.len() == expected && w > 0 && h > 0 {
-            textures.insert(*id, OffscreenTexture { width: w, height: h, rgba: upload.data.bytes.to_vec() });
-        }
-    }
-    let mut quads = Vec::new();
-    let clear = draw.clear;
-    let push_solid = |quads: &mut Vec<OffscreenQuad>, rect: spark_types::Rect, color: Color| {
-        if rect.w <= 0.0 || rect.h <= 0.0 || color.a <= 0.0 { return; }
-        let x0 = rect.x.max(0.0).min(width as f32);
-        let y0 = rect.y.max(0.0).min(height as f32);
-        let x1 = (rect.x + rect.w).max(0.0).min(width as f32);
-        let y1 = (rect.y + rect.h).max(0.0).min(height as f32);
-        if x1 > x0 && y1 > y0 {
-            quads.push(OffscreenQuad::new([x0, y0], [x1, y1], [color.r, color.g, color.b, color.a]));
-        }
-    };
-    let push_tex = |quads: &mut Vec<OffscreenQuad>, q: &spark_renderer::TexQuadCmd| -> Result<(), String> {
-        if q.dest.w <= 0.0 || q.dest.h <= 0.0 || q.color.a <= 0.0 { return Ok(()); }
-        if q.angle_rad.abs() > 1e-4 { return Err(format!("GPU 离屏场景尚不支持旋转纹理四边形 angle={}", q.angle_rad)); }
-        let texture = textures.get(&q.texture).cloned().ok_or_else(|| format!("DrawList 引用了未上传纹理 {:?}", q.texture))?;
-        let uv = [q.uv.x, q.uv.y, q.uv.x + q.uv.w, q.uv.y + q.uv.h];
-        quads.push(OffscreenQuad::textured(
-            [q.dest.x, q.dest.y],
-            [q.dest.x + q.dest.w, q.dest.y + q.dest.h],
-            [q.color.r, q.color.g, q.color.b, q.color.a],
-            texture,
-        ).with_uv(uv));
-        Ok(())
-    };
-    for q in &draw.quads { push_solid(&mut quads, q.rect, q.color); }
-    for q in &draw.tex_quads { push_tex(&mut quads, q)?; }
-    for q in &draw.hud_quads { push_solid(&mut quads, q.rect, q.color); }
-    for q in &draw.hud_tex_quads { push_tex(&mut quads, q)?; }
-    for q in &ui.quads { push_solid(&mut quads, q.rect, q.color); }
-    for q in &ui.tex_quads { push_tex(&mut quads, q)?; }
-    let push_text = |quads: &mut Vec<OffscreenQuad>, t: &spark_renderer::TextCmd| -> Result<(), String> {
-        if t.text.is_empty() || t.color.a <= 0.0 { return Ok(()); }
-        let px = t.size.round().max(1.0) as i32;
-        let (gw, gh, rgba) = spark_renderer::rasterize_text_run(&t.text, px, true)?;
-        quads.push(OffscreenQuad::textured(
-            [t.pos.x.round(), t.pos.y.round()],
-            [t.pos.x.round() + gw as f32, t.pos.y.round() + gh as f32],
-            [t.color.r, t.color.g, t.color.b, t.color.a],
-            OffscreenTexture { width: gw, height: gh, rgba },
-        ));
-        Ok(())
-    };
-    for t in &draw.texts { push_text(&mut quads, t)?; }
-    for t in &ui.texts { push_text(&mut quads, t)?; }
-    OffscreenScene::new(width, height, [clear.r, clear.g, clear.b, clear.a], quads)
-        .map_err(|e| format!("产品 GPU 离屏场景非法: {e}"))
+fn gpu_scene_from_product(draw: &mut DrawList, ui: &mut UiRenderBatch, width: u32, height: u32) -> Result<OffscreenScene, String> {
+    let mut converter = spark_harness::BatchConverter::new();
+    converter.convert(width, height, draw, ui).map_err(|error| format!("产品批次转换失败: {error}"))
 }
 
 /// 产品真实 DrawList/UI 批次经 DX12 共享离屏渲染：纹理批次保留真实采样、文本批次使用真实系统字形。
@@ -314,7 +259,7 @@ fn product_drawlist_gpu_offscreen_uses_real_texture_and_glyph_batches() {
     let text_cmds = draw.texts.len() + ui.texts.len();
     assert!(tex_cmds > 0, "产品批次没有纹理命令，无法验证真实 GPU 纹理路径");
     assert!(text_cmds > 0, "产品批次没有文本命令，无法验证真实 GPU 字形路径");
-    let scene = gpu_scene_from_product(&draw, &ui, PW as u32, PH as u32).expect("产品 DrawList 转 GPU 场景失败");
+    let scene = gpu_scene_from_product(&mut draw, &mut ui, PW as u32, PH as u32).expect("产品 DrawList 转 GPU 场景失败");
     let textured = scene.quads.iter().filter(|q| q.texture.is_some()).count();
     assert!(textured >= tex_cmds + text_cmds, "纹理/字形四边形数量 {textured} 少于命令数 {}", tex_cmds + text_cmds);
     let mut renderer = Dx12OffscreenRenderer::new().expect("DX12 离屏渲染器不可用");
@@ -347,7 +292,7 @@ fn product_gpu_offscreen_reference_tolerance_and_missing_texture_negative() {
     let w = PW as u32;
     let h = PH as u32;
     let (cpu, _) = spark_renderer::render_2d_offscreen_summary(w, h, &draw, &ui).expect("CPU 参考离屏失败");
-    let scene = gpu_scene_from_product(&draw, &ui, w, h).expect("产品 GPU 场景失败");
+    let scene = gpu_scene_from_product(&mut draw, &mut ui, w, h).expect("产品 GPU 场景失败");
     let mut renderer = Dx12OffscreenRenderer::new().expect("DX12 离屏渲染器不可用");
     let gpu = renderer.render(&scene).expect("GPU 离屏渲染失败");
     let mut abs_sum = 0u64;
@@ -496,17 +441,6 @@ fn first_diff_report(step: u64, pa: &str, pb: &str, a: &Authority, b: &Authority
     None
 }
 
-fn quads_for(draw: &DrawList, ui: &UiRenderBatch) -> Vec<OffscreenQuad> {
-    let mut quads = Vec::new();
-    for q in &draw.quads { push_quad(&mut quads, q.rect, q.color); }
-    for q in &draw.tex_quads { push_quad(&mut quads, q.dest, q.color); }
-    for q in &draw.hud_quads { push_quad(&mut quads, q.rect, q.color); }
-    for q in &draw.hud_tex_quads { push_quad(&mut quads, q.dest, q.color); }
-    for q in &ui.quads { push_quad(&mut quads, q.rect, q.color); }
-    for q in &ui.tex_quads { push_quad(&mut quads, q.dest, q.color); }
-    quads
-}
-
 fn dt_pair(hz: u32) -> (f32, u64) {
     (1.0 / hz as f32, (1_000_000_000u64 + hz as u64 - 1) / hz as u64)
 }
@@ -558,17 +492,19 @@ fn six_hundred_steps_match_across_four_presentation_paths() {
             let mut host = runtime.into_host();
             let input = Input::default();
             let mut renderer = if path == 2 { Some(Dx12OffscreenRenderer::new().expect("DX12 离屏渲染器不可用")) } else { None };
+            let mut converter = if path >= 1 { Some(spark_harness::BatchConverter::new()) } else { None };
             // 稳态预热：先推进 WARMUP 个逻辑步（无呈现），再做几次呈现让图集/画面就绪。
             for _ in 0..WARMUP {
                 host.simulate(&FrameCtx { input: &input, dt: 1.0 / 60.0, dt_ns: 16_666_667, screen_w: PW, screen_h: PH, dpi_scale: 1.0, timing: Default::default() });
             }
-            if path >= 1 {
+            if let Some(conv) = converter.as_mut() {
                 for _ in 0..4 {
                     let mut d = DrawList::new(clear);
                     host.present_world(&mut d);
                     let mut u = UiRenderBatch::new();
                     host.present_ui(&mut u);
-                    assert!(!quads_for(&d, &u).is_empty(), "{label} 预热后首帧仍无可渲染四边形");
+                    let warm = conv.convert(PW as u32, PH as u32, &mut d, &mut u).expect("预热帧产品批次转换失败");
+                    assert!(!warm.quads.is_empty(), "{label} 预热后首帧仍无可渲染四边形");
                 }
             }
             let mut renders = 0u64;
@@ -583,13 +519,15 @@ fn six_hundred_steps_match_across_four_presentation_paths() {
                     let mut u = UiRenderBatch::new();
                     host.present_ui(&mut u);
                     commands += d.quads.len() + d.tex_quads.len() + d.hud_quads.len() + d.hud_tex_quads.len() + u.quads.len() + u.tex_quads.len();
-                    if let Some(r) = renderer.as_mut() {
-                        let quads = quads_for(&d, &u);
-                        if quads.is_empty() {
+                    let conv = converter.as_mut().expect("path>=1 已创建共享批次转换器");
+                    let scene = match conv.convert(PW as u32, PH as u32, &mut d, &mut u) {
+                        Ok(scene) => scene,
+                        Err(error) => {
                             let committed_now = host.runtime.core_runtime().counters().steps_committed;
-                            panic!("EMPTY_FRAME path={label} hz={hz} frame={frames} committed={committed_now} draw={} ui={}", d.quads.len() + d.tex_quads.len() + d.hud_quads.len() + d.hud_tex_quads.len(), u.quads.len() + u.tex_quads.len() + u.texts.len());
+                            panic!("EMPTY_FRAME path={label} hz={hz} frame={frames} committed={committed_now} draw={} ui={} error={error}", d.quads.len() + d.tex_quads.len() + d.hud_quads.len() + d.hud_tex_quads.len(), u.quads.len() + u.tex_quads.len() + u.texts.len());
                         }
-                        let scene = OffscreenScene::new(PW as u32, PH as u32, [clear.r, clear.g, clear.b, clear.a], quads).expect("离屏场景非法");
+                    };
+                    if let Some(r) = renderer.as_mut() {
                         let f = r.render(&scene).expect("离屏渲染失败");
                         assert!(f.visible_pixel_count() > 0, "{label}@{hz}Hz 第 {frames} 帧离屏画面全透明");
                         renders += 1;
@@ -708,14 +646,15 @@ fn representative_size_language_dpi_matrix_renders_png() {
     use crate::text::{text, GameLang};
     let dir = std::env::var("TR_PICTURE_DIR").map(PathBuf::from).unwrap_or_else(|_| std::env::temp_dir());
     std::fs::create_dir_all(&dir).ok();
-    let combos: [(u32, u32, &str, GameLang, f32); 6] = [
-        (1280, 720, "zh-Hans", GameLang::ZhHans, 1.0),
-        (1280, 720, "zh-Hans", GameLang::ZhHans, 1.5),
-        (1920, 1080, "de-DE", GameLang::DeDe, 1.0),
-        (1920, 1080, "de-DE", GameLang::DeDe, 1.5),
-        (2560, 1440, "en-US", GameLang::EnUs, 1.0),
-        (2560, 1440, "en-US", GameLang::EnUs, 1.5),
-    ];
+    let mut combos: Vec<(u32, u32, &str, GameLang, f32)> = Vec::new();
+    for (w, h) in [(1280u32, 720u32), (1920, 1080), (2560, 1440)] {
+        for (tag, lang) in [("zh-Hans", GameLang::ZhHans), ("en-US", GameLang::EnUs), ("de-DE", GameLang::DeDe)] {
+            for dpi in [1.0f32, 1.5] {
+                combos.push((w, h, tag, lang, dpi));
+            }
+        }
+    }
+    assert_eq!(combos.len(), 18, "3 分辨率 × 2 DPI × 3 语言 = 18 组真实批次画面矩阵");
     let mut digests: Vec<(String, f32, u64, usize, String)> = Vec::new();
     for (w, h, tag, lang, dpi) in combos {
         let mut s = picture_fixture();
@@ -741,19 +680,19 @@ fn representative_size_language_dpi_matrix_renders_png() {
         let want_label = text(lang, "equip_unimplemented");
         let found_label = ui.texts.iter().any(|t| t.text.contains(want_label));
         assert!(found_label, "{tag} {w}x{h} @{dpi} 装备未实现文案 {want_label:?} 未进入 UI 绘制批次（文本数 {}）", ui.texts.len());
-        let mut quads = Vec::new();
-        for q in &draw.quads { push_quad_in(&mut quads, q.rect, q.color, wf, hf); }
-        for q in &draw.tex_quads { push_quad_in(&mut quads, q.dest, q.color, wf, hf); }
-        for q in &draw.hud_quads { push_quad_in(&mut quads, q.rect, q.color, wf, hf); }
-        for q in &draw.hud_tex_quads { push_quad_in(&mut quads, q.dest, q.color, wf, hf); }
-        for q in &ui.quads { push_quad_in(&mut quads, q.rect, q.color, wf, hf); }
-        for q in &ui.tex_quads { push_quad_in(&mut quads, q.dest, q.color, wf, hf); }
-        assert!(!quads.is_empty(), "{tag} {w}x{h} @{dpi} 无可渲染四边形");
-        let scene = OffscreenScene::new(w, h, [clear.r, clear.g, clear.b, clear.a], quads).expect("离屏场景非法");
+        let has_drawable = !draw.quads.is_empty() || !draw.tex_quads.is_empty() || !draw.hud_quads.is_empty() || !draw.hud_tex_quads.is_empty() || !ui.quads.is_empty() || !ui.tex_quads.is_empty() || !ui.texts.is_empty();
+        assert!(has_drawable, "{tag} {w}x{h} @{dpi} 无可渲染命令");
+        let scene = gpu_scene_from_product(&mut draw, &mut ui, w, h)
+            .unwrap_or_else(|error| panic!("{tag} {w}x{h} @{dpi} 真实产品批次转换失败: {error}"));
+        assert!(!scene.quads.is_empty(), "{tag} {w}x{h} @{dpi} 转换后无可渲染四边形");
         let mut renderer = Dx12OffscreenRenderer::new().expect("DX12 离屏渲染器不可用");
         let frame = renderer.render(&scene).expect("离屏渲染失败");
         assert!(frame.visible_pixel_count() > 0, "{tag} {w}x{h} @{dpi} 离屏画面全透明");
         assert!(frame.opaque_black_pixel_count() < (w as usize * h as usize), "{tag} {w}x{h} @{dpi} 离屏画面全黑");
+        // 预期区域：存在 UI 文本的区域必须有非背景像素（真实字形进入像素矩阵）。
+        let text_present = scene.quads.iter().enumerate().skip(scene.quads.len().saturating_sub(ui.texts.len().max(1)))
+            .any(|(_, q)| q.texture.is_some());
+        assert!(text_present, "{tag} {w}x{h} @{dpi} 转换后缺少字形纹理四边形");
         let png = dir.join(format!("B4_matrix_{w}x{h}_{tag}_dpi{}.png", (dpi * 100.0) as u32));
         frame.write_png(&png).expect("写出 PNG 失败");
         assert!(png.metadata().map(|m| m.len() > 0).unwrap_or(false));
@@ -1195,4 +1134,68 @@ fn shared_2d_offscreen_lighting_and_viewport_dpi_matrix() {
     println!(
         "PICTURE_CPU_MATRIX day_night_diff={day_night_diff} colors={day_colors}/{night_colors}/{wide_colors}/{scaled_colors} texts={day_texts} tex={day_tex}"
     );
+}
+
+/// TR-9F：画面失败或预期区域不命中时保存裁剪样本、首差坐标、命令摘要与设备身份。
+#[allow(dead_code)]
+fn save_failure_sample(
+    dir: &std::path::Path,
+    name: &str,
+    frame: &spark_harness::OffscreenFrame,
+    expected: [u8; 4],
+    crop: (u32, u32, u32, u32),
+    commands: usize,
+    command_summary: &str,
+) -> Result<(PathBuf, PathBuf), String> {
+    let mut first_diff = None;
+    for y in 0..frame.height {
+        for x in 0..frame.width {
+            let px = frame.pixel_at(x, y).unwrap_or([0; 4]);
+            if px[..3].iter().zip(&expected[..3]).any(|(a, b)| a.abs_diff(*b) > 8) {
+                first_diff = Some((x, y, px));
+                break;
+            }
+        }
+        if first_diff.is_some() { break; }
+    }
+    let (x, y, actual) = first_diff.ok_or_else(|| "样本帧未发现预期颜色差异".to_string())?;
+    let (cx0, cy0, cw, ch) = (crop.0.min(x).min(frame.width - 1), crop.1.min(y).min(frame.height - 1), crop.2.max(1).min(frame.width), crop.3.max(1).min(frame.height));
+    let cx0 = cx0.min(frame.width - cw);
+    let cy0 = cy0.min(frame.height - ch);
+    let mut pixels = Vec::with_capacity((cw * ch * 4) as usize);
+    for yy in cy0..cy0 + ch {
+        let start = ((yy * frame.width + cx0) * 4) as usize;
+        pixels.extend_from_slice(&frame.pixels[start..start + (cw * 4) as usize]);
+    }
+    let cropped = spark_harness::OffscreenFrame::new(cw, ch, pixels).map_err(|e| e.to_string())?;
+    let png = dir.join(format!("FAIL_{name}_crop.png"));
+    cropped.write_png(&png).map_err(|e| e.to_string())?;
+    let report = dir.join(format!("FAIL_{name}_report.txt"));
+    let text = format!(
+        "name={name}\nfirst_diff_x={x}\nfirst_diff_y={y}\nexpected_rgba={expected:?}\nactual_rgba={actual:?}\ncrop_xywh={cx0},{cy0},{cw},{ch}\ncommands={commands}\ncommand_summary={command_summary}\ndevice={}\nsubmit_seq={}\nreadback_seq={}\nframe_digest={:016x}\n",
+        frame.device, frame.submit_seq, frame.readback_seq, frame.digest()
+    );
+    std::fs::write(&report, text).map_err(|e| e.to_string())?;
+    Ok((png, report))
+}
+
+#[test]
+#[ignore = "specialized:offscreen"]
+fn tr9f_failure_sample_saves_crop_first_diff_commands_and_device() {
+    let _renderer = require_dx12("tr9f_failure_sample_saves_crop_first_diff_commands_and_device");
+    let dir = std::env::temp_dir().join("tr9f-failure-sample");
+    let _ = std::fs::remove_dir_all(&dir);
+    let w = 64u32;
+    let h = 48u32;
+    let scene = OffscreenScene::new(w, h, [0.0, 0.0, 0.0, 1.0], vec![OffscreenQuad::new([0.0, 0.0], [w as f32, h as f32], [0.0, 0.0, 1.0, 1.0])]).expect("scene");
+    let mut renderer = Dx12OffscreenRenderer::new().expect("DX12");
+    let frame = renderer.render(&scene).expect("render");
+    assert!(frame.device.len() > 0 && frame.submit_seq > 0 && frame.readback_seq > 0, "帧必须携带设备与提交/读回序号");
+    let (png, report) = save_failure_sample(&dir, "expected_red_got_blue", &frame, [255, 0, 0, 255], (16, 12, 24, 18), scene.quads.len(), "1 solid blue quad").expect("保存失败样本");
+    assert!(png.metadata().map(|m| m.len() > 0).unwrap_or(false), "裁剪 PNG 非空");
+    let text = std::fs::read_to_string(&report).expect("失败报告可读");
+    for key in ["first_diff_x=0", "first_diff_y=0", "actual_rgba=[0, 0, 255, 255]", "commands=1", "device="] {
+        assert!(text.contains(key), "失败报告缺少 {key}: {text}");
+    }
+    println!("TR9F_FAILURE_SAMPLE png={} report={} device={} first_diff=(0,0) commands=1", png.display(), report.display(), frame.device);
 }

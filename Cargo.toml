@@ -23,20 +23,20 @@ tr-world = { path = "projects/engine/tr-world" }
 tr-game = { path = "projects/engine/tr-game" }
 tr-napi = { path = "projects/bindings/tr-napi" }
 tr-wasm = { path = "projects/bindings/tr-wasm" }
-# Spark 依赖固定到 Boost 已签发修订 e95a538d5e91f3e5d056946a8b39034cb9537889（TR-7 正式锁定源；升级须成组更新并重新验证）。
-spark-types = { package = "sparkle-types", git = "https://github.com/oovm/boost.rs.git", rev = "e95a538d5e91f3e5d056946a8b39034cb9537889" }
-spark-ecs = { package = "sparkle-ecs", git = "https://github.com/oovm/boost.rs.git", rev = "e95a538d5e91f3e5d056946a8b39034cb9537889" }
-spark-input = { package = "sparkle-input", git = "https://github.com/oovm/boost.rs.git", rev = "e95a538d5e91f3e5d056946a8b39034cb9537889" }
-spark-localization = { package = "sparkle-localization", git = "https://github.com/oovm/boost.rs.git", rev = "e95a538d5e91f3e5d056946a8b39034cb9537889" }
-spark-renderer = { package = "sparkle-renderer", git = "https://github.com/oovm/boost.rs.git", rev = "e95a538d5e91f3e5d056946a8b39034cb9537889" }
-spark-engine = { package = "sparkle-runtime", git = "https://github.com/oovm/boost.rs.git", rev = "e95a538d5e91f3e5d056946a8b39034cb9537889" }
-spark-harness = { package = "sparkle-harness", git = "https://github.com/oovm/boost.rs.git", rev = "e95a538d5e91f3e5d056946a8b39034cb9537889" }
-spark-widget = { package = "sparkle-widget", git = "https://github.com/oovm/boost.rs.git", rev = "e95a538d5e91f3e5d056946a8b39034cb9537889" }
-spark-audio = { package = "sparkle-audio", git = "https://github.com/oovm/boost.rs.git", rev = "e95a538d5e91f3e5d056946a8b39034cb9537889" }
-spark-texture = { package = "sparkle-texture", git = "https://github.com/oovm/boost.rs.git", rev = "e95a538d5e91f3e5d056946a8b39034cb9537889" }
-media-image = { git = "https://github.com/oovm/boost.rs.git", rev = "e95a538d5e91f3e5d056946a8b39034cb9537889" }
-data-binary-png = { package = "data-binary-png", git = "https://github.com/oovm/boost.rs.git", rev = "e95a538d5e91f3e5d056946a8b39034cb9537889" }
-spark-asset = { package = "sparkle-asset", git = "https://github.com/oovm/boost.rs.git", rev = "e95a538d5e91f3e5d056946a8b39034cb9537889" }
+# Spark 依赖固定到 Boost 已签发修订 f9c2361cbf99de8fd9459ffe151a7dccdb47eff2（TR-9F 共享批次转换与持久驻留源；升级须成组更新并重新验证）。
+spark-types = { package = "sparkle-types", git = "https://github.com/oovm/boost.rs.git", rev = "f9c2361cbf99de8fd9459ffe151a7dccdb47eff2" }
+spark-ecs = { package = "sparkle-ecs", git = "https://github.com/oovm/boost.rs.git", rev = "f9c2361cbf99de8fd9459ffe151a7dccdb47eff2" }
+spark-input = { package = "sparkle-input", git = "https://github.com/oovm/boost.rs.git", rev = "f9c2361cbf99de8fd9459ffe151a7dccdb47eff2" }
+spark-localization = { package = "sparkle-localization", git = "https://github.com/oovm/boost.rs.git", rev = "f9c2361cbf99de8fd9459ffe151a7dccdb47eff2" }
+spark-renderer = { package = "sparkle-renderer", git = "https://github.com/oovm/boost.rs.git", rev = "f9c2361cbf99de8fd9459ffe151a7dccdb47eff2" }
+spark-engine = { package = "sparkle-runtime", git = "https://github.com/oovm/boost.rs.git", rev = "f9c2361cbf99de8fd9459ffe151a7dccdb47eff2" }
+spark-harness = { package = "sparkle-harness", git = "https://github.com/oovm/boost.rs.git", rev = "f9c2361cbf99de8fd9459ffe151a7dccdb47eff2" }
+spark-widget = { package = "sparkle-widget", git = "https://github.com/oovm/boost.rs.git", rev = "f9c2361cbf99de8fd9459ffe151a7dccdb47eff2" }
+spark-audio = { package = "sparkle-audio", git = "https://github.com/oovm/boost.rs.git", rev = "f9c2361cbf99de8fd9459ffe151a7dccdb47eff2" }
+spark-texture = { package = "sparkle-texture", git = "https://github.com/oovm/boost.rs.git", rev = "f9c2361cbf99de8fd9459ffe151a7dccdb47eff2" }
+media-image = { git = "https://github.com/oovm/boost.rs.git", rev = "f9c2361cbf99de8fd9459ffe151a7dccdb47eff2" }
+data-binary-png = { package = "data-binary-png", git = "https://github.com/oovm/boost.rs.git", rev = "f9c2361cbf99de8fd9459ffe151a7dccdb47eff2" }
+spark-asset = { package = "sparkle-asset", git = "https://github.com/oovm/boost.rs.git", rev = "f9c2361cbf99de8fd9459ffe151a7dccdb47eff2" }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 serde_json = "1"

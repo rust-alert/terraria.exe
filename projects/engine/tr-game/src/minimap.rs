@@ -292,9 +292,10 @@ fn overlay_head(
 }
 impl TerrariaState {
     /// 每帧绘制前按当前地图视图重栅格化并上传/更新小地图贴图。
-    /// 贴图尺寸取物理像素（`240 * dpi_scale`），使 HUD 1:1 显示不模糊。
+    /// 贴图尺寸取 HUD 有效缩放后的物理像素（`240 * hud_ui_k`），使 HUD 1:1 显示不模糊；
+    /// 低高度窗口下受最小布局高度钳制，不能用原始 DPI 另行放大。
     pub(crate) fn sync_minimap_texture(&mut self, draw: &mut DrawList) {
-        let k = self.view.dpi_scale.max(0.01);
+        let k = crate::render::hud::hud_ui_k(self.view.screen_h, self.view.dpi_scale);
         let size = (MINIMAP_SIZE * k).round().max(1.0) as u32;
         let view_w = view_extent(self.view.screen_w);
         let view_h = view_extent(self.view.screen_h);
