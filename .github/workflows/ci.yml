@@ -26,6 +26,8 @@ jobs:
           components: rustfmt, clippy
       - name: Install Linux audio headers
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - name: Production dependency graph excludes sparkle-harness (TR-9B negative gate)
+        run: node scripts/acceptance/check-production-deps.mjs
       - name: Build independent save oracle
         run: cargo build --manifest-path tools/save_oracle/Cargo.toml --locked
       - name: Cargo locked check
@@ -90,6 +92,8 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
+      - name: Production dependency graph excludes sparkle-harness (TR-9B negative gate)
+        run: node scripts/acceptance/check-production-deps.mjs
       - name: Build independent save oracle
         run: cargo build --manifest-path tools/save_oracle/Cargo.toml --locked
       - name: Default acceptance suite (external observation: zero window/device/private-dir/residue)
